@@ -17,10 +17,44 @@ PARE-FEU WINDOWS
   Au premier lancement, Windows peut demander une autorisation
   reseau pour node.exe : accepte (reseaux prives suffisant).
 
-MISE A JOUR
-  Telecharge le nouveau zip, dezippe-le, puis copie ton ancien
-  dossier app\data dans le nouveau avant de relancer.
+TARIF D'ELECTRICITE
+  Parametres > Preferences > Tarif de l'electricite.
+  Choisis ton offre (EDF Base, Heures Pleines/Creuses, Tempo) et le
+  prix moyen du kWh est calcule pour un fonctionnement 24h/24, pondere
+  par les heures reellement passees dans chaque poste tarifaire.
+  Un champ de remise en pourcentage couvre les offres de marche, qui
+  se vendent presque toutes comme " tarif reglemente moins X % ".
+  Grille en vigueur : 1er aout 2026. Le tarif reglemente est revise
+  deux fois par an, en fevrier et en aout.
 
 ALERTES (optionnel)
   Cree un fichier app\.env avec par exemple :
     ALERT_WEBHOOK_URL=https://discord.com/api/webhooks/...
+
+MISE A JOUR
+  Telecharge le nouveau zip, dezippe-le, puis copie ton ancien
+  dossier app\data dans le nouveau avant de relancer.
+
+
+-----------------------------------------------------
+POUR MODIFIER LE CODE (optionnel)
+-----------------------------------------------------
+  Cette partie ne sert que si tu veux toucher au code. Pour utiliser
+  l'application, la section DEMARRAGE ci-dessus suffit.
+
+  Il te faut Node.js installe sur la machine (le node.exe embarque
+  dans le dossier node\ sert a executer l'appli, pas a la compiler).
+
+  " Dev-FindMyMiners.bat "
+    Lance le serveur de developpement. Les modifications du code sont
+    prises en compte a chaud, sans recompiler. Adresse habituelle :
+    http://localhost:3000
+
+  " Build-FindMyMiners.bat "
+    Compile la version de production. A lancer apres avoir modifie le
+    code, pour que Demarrer-FindMyMiners.bat serve la nouvelle version.
+    Important : arrete d'abord le serveur de developpement s'il tourne,
+    il verrouille le dossier .next que la compilation veut effacer.
+
+  Le dossier est un depot Git : " git log " pour l'historique,
+  " git diff " pour voir tes modifications en cours.
