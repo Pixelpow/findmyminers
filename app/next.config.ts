@@ -13,7 +13,7 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     // 'data/**' est CRITIQUE : sans ça, next build embarque les données locales
     // (config, comptes, clés, télémétrie) dans le bundle standalone → fuite.
-    '*': ['data/**', 'agent/**', 'docs/**', 'release/**'],
+    '*': ['data/**'],
   },
 };
 

@@ -3,6 +3,9 @@ node_modules/
 .next/
 *.tsbuildinfo
 
+# Serveur standalone genere par `next build`, embarque dans le zip Windows
+app/server.js
+
 # Runtime Node embarque dans la distribution (binaire, ~100 Mo)
 node/
 
