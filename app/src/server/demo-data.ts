@@ -226,7 +226,7 @@ export const DEMO_FLEET = {
 
 export const DEMO_WALLETS = {
   wallets: [
-    { address: 'bc1q42lja79elem0anu8q860g3ez9wnf9p0v2hl7yx', balanceSats: 4_192_834_00, balanceBtc: 4.19283400, error: null },
+    { address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', balanceSats: 4_192_834_00, balanceBtc: 4.19283400, error: null },
     { address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', balanceSats: 82_410_000, balanceBtc: 0.82410000, error: null },
   ],
 };
