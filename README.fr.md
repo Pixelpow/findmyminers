@@ -16,6 +16,8 @@ Il découvre les mineurs de ton réseau local, les surveille en temps réel et t
 laisse piloter toute la flotte depuis un seul écran. Rien ne sort de ta machine :
 pas de compte, pas de cloud, aucune télémétrie.
 
+![Tableau de bord FindMyMiners — indicateurs de flotte, tableau des mineurs et hashrate 24 h](docs/dashboard.jpg)
+
 ## Fonctionnalités
 
 - **Tableau de bord temps réel** — indicateurs de flotte, tableau triable,
@@ -32,6 +34,8 @@ pas de compte, pas de cloud, aucune télémétrie.
   heures pleines/creuses, Tempo). Un mineur tournant 24 h/24, le prix affiché est
   la moyenne réellement payée sur l'année, pas un prix d'affiche
 - **Agent Windows optionnel** pour les réseaux distants
+
+![Overclock et undervolt — paliers par puce et application rapide](docs/overclock.jpg)
 
 > Pensé pour le solo : les estimations de rentabilité sont masquées par défaut et
 > s'activent dans les Paramètres. Le tableau de bord met en avant ton meilleur

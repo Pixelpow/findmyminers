@@ -15,6 +15,8 @@ It discovers the miners on your local network, watches them in real time, and
 lets you control the whole fleet from a single screen. Nothing leaves your
 machine: no account, no cloud, no telemetry.
 
+![FindMyMiners dashboard — fleet KPIs, miner table and 24h hashrate](docs/dashboard.jpg)
+
 ## Features
 
 - **Real-time dashboard** — fleet KPIs, sortable table, 24h hashrate, per-miner reboot
@@ -30,6 +32,8 @@ machine: no account, no cloud, no telemetry.
   Tempo). Because a miner runs around the clock, the price shown is the weighted
   average actually paid over a year, not a headline rate
 - **Optional Windows agent** for remote networks
+
+![Overclock and undervolt — per-chip tiers and quick apply](docs/overclock.jpg)
 
 > Built for solo mining: profitability estimates are hidden by default and can be
 > enabled in Settings. The dashboard highlights your best difficulty instead —
