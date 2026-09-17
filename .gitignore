@@ -10,8 +10,12 @@ node/
 # next.config.ts les exclut deja du bundle — elles ne doivent pas non plus
 # entrer dans l'historique Git.
 data/
-.env.local
-.env*.local
+
+# Secrets : webhook, token Telegram, cles VAPID. Le modele commente
+# (.env.example) est versionne, jamais le fichier reel.
+.env
+.env.*
+!.env.example
 
 # Sauvegardes de la session de re-theme du 17 septembre 2026
 _backup-theme/
