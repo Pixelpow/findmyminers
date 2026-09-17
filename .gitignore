@@ -1,0 +1,21 @@
+# Dependances et sorties de build
+node_modules/
+.next/
+*.tsbuildinfo
+
+# Runtime Node embarque dans la distribution (binaire, ~100 Mo)
+node/
+
+# Donnees locales : configuration, comptes, cles, telemetrie.
+# next.config.ts les exclut deja du bundle — elles ne doivent pas non plus
+# entrer dans l'historique Git.
+data/
+.env.local
+.env*.local
+
+# Sauvegardes de la session de re-theme du 17 septembre 2026
+_backup-theme/
+
+# Divers
+Thumbs.db
+desktop.ini

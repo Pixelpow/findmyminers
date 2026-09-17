@@ -1,0 +1,26 @@
+FindMyMiners - dashboard de minage solo auto-heberge
+=====================================================
+
+DEMARRAGE
+  1. Double-clique sur " Demarrer-FindMyMiners.bat "
+  2. Le navigateur s'ouvre sur http://localhost:3000
+  3. Laisse la fenetre noire ouverte (c'est le serveur)
+
+  Tes mineurs doivent etre sur le meme reseau local que ce PC.
+  Toutes les donnees (config, historique) restent dans le dossier app\data.
+
+LANGUE
+  L'interface est en anglais par defaut. Pour la passer en francais :
+  Parametres > Preferences > Langue > FR.
+
+PARE-FEU WINDOWS
+  Au premier lancement, Windows peut demander une autorisation
+  reseau pour node.exe : accepte (reseaux prives suffisant).
+
+MISE A JOUR
+  Telecharge le nouveau zip, dezippe-le, puis copie ton ancien
+  dossier app\data dans le nouveau avant de relancer.
+
+ALERTES (optionnel)
+  Cree un fichier app\.env avec par exemple :
+    ALERT_WEBHOOK_URL=https://discord.com/api/webhooks/...
