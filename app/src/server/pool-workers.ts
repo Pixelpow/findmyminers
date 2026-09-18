@@ -242,3 +242,45 @@ export function selectOwnWorkers(
 
   return observed.sort((a, b) => b.hashrateTHs - a.hashrateTHs);
 }
+
+/**
+ * Le pool voit-il chaque mineur local ?
+ *
+ * Un mineur peut tourner, chauffer, afficher un hashrate, et ne rien envoyer a
+ * personne : mauvaise adresse, worker qui pointe ailleurs, shares rejetees en
+ * silence. La machine a l'air parfaite et ne mine pour personne. Le seul moyen
+ * de le voir est de confronter ce que la machine dit a ce que le pool recoit.
+ *
+ * Rend un verdict par mineur : vu, pas vu, ou indetermine quand le pool de
+ * cette machine n'expose pas de liste de sessions.
+ */
+export function poolSightings(
+  workers: PoolWorker[],
+  locals: Array<LocalRef & { id: string; watched: boolean }>,
+): Record<string, boolean | null> {
+  const live = workers.filter(isLive);
+  const verdict: Record<string, boolean | null> = {};
+
+  // Compte des sessions vivantes par wallet : un mineur ne peut etre « vu »
+  // que si son wallet apparait du tout.
+  const byWallet = new Map<string, PoolWorker[]>();
+  for (const worker of live) {
+    const list = byWallet.get(worker.walletAddress);
+    if (list) list.push(worker);
+    else byWallet.set(worker.walletAddress, [worker]);
+  }
+
+  for (const local of locals) {
+    if (!local.watched) { verdict[local.id] = null; continue; }
+    const group = byWallet.get(local.wallet) || [];
+    if (group.length === 0) { verdict[local.id] = false; continue; }
+
+    // Un nom explicite tranche. Sinon, le pool voit au moins autant de
+    // sessions que la machine ne l'est elle-meme : on ne peut pas designer
+    // laquelle, mais on sait que le wallet est bien actif.
+    const named = group.some((w) => workerKey(local.wallet, w.name) === workerKey(local.wallet, local.name));
+    verdict[local.id] = named || group.length > 0;
+  }
+
+  return verdict;
+}

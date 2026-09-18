@@ -280,6 +280,9 @@ export default function DashboardPage() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   // Ajout manuel d'un mineur par IP (fonctionne même quand le scan échoue).
   const [showAdd, setShowAdd] = useState(false);
+  // Selection multiple : agir sur plusieurs machines sans repeter le geste.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [addIp, setAddIp] = useState('');
   const [addPort, setAddPort] = useState('');
   const [addBusy, setAddBusy] = useState(false);
@@ -418,6 +421,61 @@ export default function DashboardPage() {
   };
 
   const fleet = useMemo(() => fleetData?.fleet ?? [], [fleetData]);
+
+  const toggleSelected = useCallback((id: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  /** Applique une action a toute la selection, une machine a la fois. */
+  const runBulk = useCallback(async (kind: 'mining' | 'idle' | 'stopped' | 'reboot') => {
+    const ids = [...selected];
+    if (!ids.length || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      if (kind === 'reboot') {
+        const res = await fetch('/api/miner/batch-control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reboot', minerIds: ids }),
+        });
+        if (!res.ok) throw new Error('batch failed');
+        toast('success', t(`Redémarrage lancé sur ${ids.length} mineur(s)`, `Reboot sent to ${ids.length} miner(s)`));
+      } else {
+        // Une requete par machine : l'etat de veille est memorise mineur par
+        // mineur, avec les reglages a restaurer.
+        const byId = new Map(fleet.map((m) => [m.id, m]));
+        const outcomes = await Promise.all(ids.map(async (id) => {
+          const miner = byId.get(id);
+          const res = await fetch('/api/miner/power', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              minerId: id,
+              mode: kind,
+              frequencyMHz: miner?.frequencyMHz,
+              coreVoltageMV: miner?.coreVoltageMV,
+            }),
+          });
+          return res.ok;
+        }));
+        const ok = outcomes.filter(Boolean).length;
+        toast(ok === ids.length ? 'success' : ok > 0 ? 'warning' : 'error',
+          t(`${ok}/${ids.length} mineur(s) mis à jour`, `${ok}/${ids.length} miner(s) updated`));
+      }
+      setSelected(new Set());
+      void refetch();
+    } catch {
+      toast('error', t('Action groupée échouée', 'Bulk action failed'));
+    } finally {
+      setBulkBusy(false);
+    }
+  }, [selected, bulkBusy, fleet, refetch, toast, t]);
+
   const poolWorkers = useMemo(() => fleetData?.poolWorkers ?? [], [fleetData]);
   const totals = fleetData?.totals;
   const total = totals?.miners || 0;
@@ -762,6 +820,47 @@ export default function DashboardPage() {
           </div>
 
 
+          {/* Actions groupees : n'apparait qu'une fois une machine cochee, pour
+              ne pas occuper la place en permanence. */}
+          {selected.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 px-5 sm:px-6 py-3 border-b border-white/[0.07] bg-btc-500/[0.04]">
+              <span className="text-xs font-mono text-btc-400 mr-1">
+                {selected.size} {t('sélectionné', 'selected')}{selected.size > 1 ? 's' : ''}
+              </span>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void runBulk('idle')}
+                className="focus-ring inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 text-xs text-slate-300 hover:bg-white/[0.05] transition-colors disabled:opacity-40"
+              >
+                <Pause className="w-3.5 h-3.5" /> {t('Mettre en veille', 'Set idle')}
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void runBulk('mining')}
+                className="focus-ring inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 text-xs text-slate-300 hover:bg-white/[0.05] transition-colors disabled:opacity-40"
+              >
+                <Play className="w-3.5 h-3.5" /> {t('Reprendre', 'Resume')}
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void runBulk('reboot')}
+                className="focus-ring inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 text-xs text-slate-300 hover:bg-white/[0.05] transition-colors disabled:opacity-40"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> {t('Redémarrer', 'Reboot')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelected(new Set())}
+                className="focus-ring ml-auto text-[11px] text-slate-500 hover:text-slate-200 transition-colors"
+              >
+                {t('Tout désélectionner', 'Clear selection')}
+              </button>
+            </div>
+          )}
+
           {/* Liste en cartes, sous md : huit colonnes en « nowrap » ne tiennent
               pas sur un telephone, et un defilement horizontal cache la moitie
               des chiffres. Meme donnees, empilees. */}
@@ -782,6 +881,14 @@ export default function DashboardPage() {
                   className={`px-5 py-4 active:bg-white/[0.03] transition-colors ${!miner.online ? 'opacity-60' : ''}`}
                 >
                   <div className="flex items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      aria-label={t(`Sélectionner ${miner.name}`, `Select ${miner.name}`)}
+                      checked={selected.has(miner.id)}
+                      onChange={() => toggleSelected(miner.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-4 h-4 accent-btc-500 shrink-0"
+                    />
                     <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                       !miner.online ? 'bg-slate-600'
                       : health > 0 && health < 70 ? 'bg-rose-500'
@@ -836,6 +943,15 @@ export default function DashboardPage() {
             <table className="nova-table w-full text-left font-mono text-xs whitespace-nowrap">
               <thead className="text-[10px] uppercase tracking-wider text-slate-500 sticky top-0 z-10">
                 <tr>
+                  <th className="py-4 pl-5 pr-2 w-9">
+                    <input
+                      type="checkbox"
+                      aria-label={t('Tout sélectionner', 'Select all')}
+                      checked={visibleFleet.length > 0 && visibleFleet.every((m) => selected.has(m.id))}
+                      onChange={(e) => setSelected(e.target.checked ? new Set(visibleFleet.map((m) => m.id)) : new Set())}
+                      className="w-3.5 h-3.5 accent-btc-500 cursor-pointer align-middle"
+                    />
+                  </th>
                   <th className="py-4 px-5 w-10 font-semibold">{t('Ét', 'St')}</th>
                   {([
                     ['name', 'Mineur', 'Miner', ''],
@@ -868,7 +984,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-white/[0.03]">
                   {[0, 1, 2, 3].map((i) => (
                     <tr key={i} className="nova-shimmer">
-                      <td className="py-4 px-4" colSpan={8}>
+                      <td className="py-4 px-4" colSpan={9}>
                         <div className={`h-4 bg-white/5 rounded ${i === 1 ? 'w-11/12' : i === 3 ? 'w-10/12' : 'w-full'}`} />
                       </td>
                     </tr>
@@ -877,7 +993,7 @@ export default function DashboardPage() {
               ) : total === 0 ? (
                 <tbody>
                   <tr>
-                    <td colSpan={8} className="py-24 text-center">
+                    <td colSpan={9} className="py-24 text-center">
                       <div className="inline-flex items-center justify-center w-12 h-12 rounded-full border border-dashed border-slate-600 mb-4 bg-obsidian-950">
                         <Radar className="w-5 h-5 text-slate-500" />
                       </div>
@@ -913,7 +1029,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-white/[0.03]">
                   {visibleFleet.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="py-12 text-center text-slate-500 font-sans text-xs">
+                      <td colSpan={9} className="py-12 text-center text-slate-500 font-sans text-xs">
                         {t('Aucun mineur ne correspond à ce filtre.', 'No miner matches this filter.')}
                       </td>
                     </tr>
@@ -950,6 +1066,15 @@ export default function DashboardPage() {
                         onClick={() => router.push(`/miners/${miner.id}`)}
                         className={`hover:bg-white/[0.02] transition-colors group cursor-pointer ${!miner.online ? 'opacity-60 bg-white/[0.01]' : ''}`}
                       >
+                        <td className="py-4 pl-5 pr-2" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={t(`Sélectionner ${miner.name}`, `Select ${miner.name}`)}
+                            checked={selected.has(miner.id)}
+                            onChange={() => toggleSelected(miner.id)}
+                            className="w-3.5 h-3.5 accent-btc-500 cursor-pointer align-middle"
+                          />
+                        </td>
                         <td className="py-4 px-5">
                           {/* La sante tenait une colonne entiere pour un score
                               qui vaut 95 a 100 sur toute la flotte. Elle tient
@@ -1035,6 +1160,7 @@ export default function DashboardPage() {
                       restent vides plutôt que remplies de zéros trompeurs. */}
                   {poolWorkers.map((worker) => (
                     <tr key={worker.id} className="hover:bg-white/[0.02] transition-colors">
+                      <td className="py-4 pl-5 pr-2" />
                       <td className="py-4 px-5">
                         <div className="w-1.5 h-1.5 rounded-full bg-copper-500" />
                       </td>
