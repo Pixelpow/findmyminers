@@ -14,6 +14,7 @@
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { createSocket } from 'node:dgram';
+import { networkInterfaces } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { getDefaultSubnet } from '@/server/discovery/prescan';
@@ -54,7 +55,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     await udpSweep(subnet);
     const arp = await arpTable(subnet);
-    res.status(200).json({ subnet, count: arp.length, arp });
+    // Adresses du serveur lui-meme : c'est celle-ci qu'on tape depuis un
+    // telephone, « localhost » designant toujours l'appareil qui l'ecrit.
+    const self: string[] = [];
+    for (const list of Object.values(networkInterfaces())) {
+      for (const entry of list || []) {
+        if (entry.family === 'IPv4' && !entry.internal) self.push(entry.address);
+      }
+    }
+    res.status(200).json({ subnet, self, count: arp.length, arp });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
   }
