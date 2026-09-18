@@ -270,7 +270,10 @@ textarea {
   line-height: 1.1;
   letter-spacing: -0.6px;
   color: #efe8e0;
-  margin-top: 2px;
+  /* Meme respiration que les KPI, ou le kicker est suivi d'un mt-4 avant le
+     chiffre. Le titre de panneau etant plus petit que le chiffre hero, l'ecart
+     est proportionnellement reduit. */
+  margin-top: 12px;
 }
 
 /* ── Kicker : micro-libellé mono cuivré (signature findmyblock) ── */
