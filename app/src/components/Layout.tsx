@@ -416,7 +416,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         {/* Header & Economics Strip */}
         <header className="flex flex-col sticky top-0 z-30 bg-obsidian-950/80 backdrop-blur-xl border-b border-white/5">
           {/* Top Bar */}
-          <div className="h-[72px] flex items-center justify-between px-6 lg:px-8">
+          <div className="h-[72px] flex items-center justify-between px-4 sm:px-6 lg:px-8">
             <div className="flex items-center gap-4">
               <button
                 type="button"
@@ -447,7 +447,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Slim Economics Row */}
-          <div className="py-2.5 px-6 lg:px-8 border-t border-white/5 bg-white/[0.01] overflow-x-auto">
+          <div className="py-2.5 px-4 sm:px-6 lg:px-8 border-t border-white/5 bg-white/[0.01] overflow-x-auto">
             <div className="flex items-center space-x-8 text-[13px] whitespace-nowrap min-w-max">
               <div className="flex items-baseline gap-2">
                 <span className="text-slate-500 uppercase text-[10px] tracking-wider font-semibold">{t('Prix BTC', 'BTC price')}</span>
@@ -495,7 +495,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <div className="flex-1 p-6 lg:p-8 space-y-6">
+        <div className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6">
           {children}
         </div>
       </main>

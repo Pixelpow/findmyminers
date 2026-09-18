@@ -679,7 +679,7 @@ export default function DashboardPage() {
         <div className="xl:col-span-8 nova-glass flex flex-col overflow-hidden relative min-h-[260px]">
 
           {/* Table Toolbar */}
-          <div className="min-h-[76px] flex items-center justify-between gap-4 px-6 py-4 border-b border-white/[0.07] bg-white/[0.01] shrink-0">
+          <div className="min-h-[76px] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 px-5 sm:px-6 py-4 border-b border-white/[0.07] bg-white/[0.01] shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <div className="shrink-0">
                 <div className="kicker">{t('Flotte en ligne', 'Online fleet')}</div>
@@ -704,15 +704,15 @@ export default function DashboardPage() {
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-3">
-              <div className="relative">
+            <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+              <div className="relative flex-1 min-w-[140px] sm:flex-none">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={t('Rechercher un mineur...', 'Search a miner...')}
-                  className="focus-ring bg-obsidian-950 border border-white/10 rounded-md py-1 pl-8 pr-3 text-xs text-slate-200 w-48 md:w-64 placeholder:text-slate-600"
+                  className="focus-ring bg-obsidian-950 border border-white/10 rounded-md py-1 pl-8 pr-3 text-xs text-slate-200 w-full sm:w-48 md:w-64 placeholder:text-slate-600"
                 />
               </div>
               <div className="flex items-center rounded border border-white/10 overflow-hidden" role="group" aria-label={t('Filtrer la flotte', 'Filter the fleet')}>
@@ -732,7 +732,7 @@ export default function DashboardPage() {
                   </button>
                 ))}
               </div>
-              <div className="w-px h-5 bg-white/10 mx-0.5" />
+              <div className="hidden sm:block w-px h-5 bg-white/10 mx-0.5" />
               <button
                 type="button"
                 onClick={() => setShowAdd(true)}
@@ -761,8 +761,78 @@ export default function DashboardPage() {
             </div>
           </div>
 
+
+          {/* Liste en cartes, sous md : huit colonnes en « nowrap » ne tiennent
+              pas sur un telephone, et un defilement horizontal cache la moitie
+              des chiffres. Meme donnees, empilees. */}
+          <div className="md:hidden divide-y divide-white/[0.06]">
+            {visibleFleet.map((miner) => {
+              const temp = miner.latest?.tempAvg || 0;
+              const hr = miner.latest?.hashrateTHs || 0;
+              const power = miner.latest?.powerW || 0;
+              const health = miner.stats?.healthScore || 0;
+              const efficiency = hr > 0 && power > 0 ? power / hr : null;
+              const diff = miner.latest?.bestShare || 0;
+              const warn = miner.online && (temp >= 80 || (health > 0 && health < 60));
+
+              return (
+                <div
+                  key={miner.id}
+                  onClick={() => router.push(`/miners/${miner.id}`)}
+                  className={`px-5 py-4 active:bg-white/[0.03] transition-colors ${!miner.online ? 'opacity-60' : ''}`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      !miner.online ? 'bg-slate-600'
+                      : health > 0 && health < 70 ? 'bg-rose-500'
+                      : warn || (health > 0 && health < 90) ? 'bg-amber-500'
+                      : 'bg-btc-500'
+                    }`} />
+                    <span className="font-sans font-medium text-slate-200 truncate">{miner.name}</span>
+                    {!miner.online && (
+                      <span className="bg-rose-500/10 text-rose-500 text-[9px] px-1 rounded border border-rose-500/20 shrink-0">{t('PANNE', 'DOWN')}</span>
+                    )}
+                    <span className="ml-auto font-mono text-sm text-slate-100 shrink-0">{miner.online ? fmtHash(hr) : '—'}</span>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center gap-4 font-mono text-[11px] text-slate-500 flex-wrap">
+                    <span className={temp >= 85 ? 'text-rose-500 font-bold' : temp >= 75 ? 'text-amber-400' : ''}>
+                      {temp > 0 ? `${temp.toFixed(0)}°C` : '—'}
+                    </span>
+                    <span>{power > 0 ? `${power.toFixed(0)} W` : '—'}</span>
+                    {efficiency !== null && <span>{efficiency.toFixed(1)} J/TH</span>}
+                    {diff > 0 && <span className="text-gold-400 font-semibold">{formatDiff(diff)}</span>}
+                    <span className="truncate">{miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}</span>
+                  </div>
+
+                  <div className="mt-3 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                    <PowerButton miner={miner} onChange={handlePower} />
+                    <RebootButton miner={miner} onReboot={handleReboot} />
+                    <DeleteButton miner={miner} onRemove={handleRemove} />
+                  </div>
+                </div>
+              );
+            })}
+
+            {poolWorkers.map((worker) => (
+              <div key={worker.id} className="px-5 py-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-copper-500 shrink-0" />
+                  <span className="font-sans font-medium text-slate-300 truncate">{worker.name}</span>
+                  <span className="kicker-sm shrink-0" style={{ letterSpacing: '1px' }}>{t('vu par le pool', 'seen by pool')}</span>
+                  <span className="ml-auto font-mono text-sm text-slate-100 shrink-0">{fmtHash(worker.hashrateTHs)}</span>
+                </div>
+                <div className="mt-2.5 flex items-center gap-4 font-mono text-[11px] text-slate-500 flex-wrap">
+                  <span>{worker.userAgent}</span>
+                  {worker.bestShare > 0 && <span className="text-gold-400 font-semibold">{formatDiff(worker.bestShare)}</span>}
+                  <span className="truncate">{worker.walletAddress.slice(0, 8)}…{worker.walletAddress.slice(-4)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
           {/* Table Container (Scrollable) */}
-          <div className="flex-1 min-h-0 overflow-auto relative">
+          <div className="hidden md:block flex-1 min-h-0 overflow-auto relative">
             <table className="nova-table w-full text-left font-mono text-xs whitespace-nowrap">
               <thead className="text-[10px] uppercase tracking-wider text-slate-500 sticky top-0 z-10">
                 <tr>
