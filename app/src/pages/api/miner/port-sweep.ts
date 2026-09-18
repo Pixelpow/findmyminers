@@ -34,7 +34,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const from = Number(req.query.from) || 1;
   const to = Math.min(Number(req.query.to) || 10_000, 65_535);
   const timeoutMs = Number(req.query.timeoutMs) || 900;
-  const concurrency = 400;
+  // Un ESP32 ne tient pas des centaines de connexions simultanees : il les
+  // jette, et le balayage conclut a tort qu'aucun port n'est ouvert. D'ou un
+  // parallelisme reglable, et volontairement bas par defaut.
+  const concurrency = Math.max(1, Math.min(400, Number(req.query.concurrency) || 8));
 
   const open: number[] = [];
   let cursor = from;
