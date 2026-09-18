@@ -20,6 +20,7 @@ import {
 } from '@/lib/advisor';
 import { useSmartPolling } from '@/lib/use-smart-polling';
 import { useT } from '@/lib/i18n';
+import RecordPanels from '@/components/RecordPanels';
 
 type FleetData = {
   fleet: AdvisorFleetMiner[];
@@ -32,15 +33,6 @@ type FleetData = {
     avgTempC?: number;
   };
 };
-
-function KpiSkeleton() {
-  return (
-    <div className="nova-glass p-5 min-h-[120px]">
-      <div className="nova-shimmer h-3 w-20 rounded mb-4" />
-      <div className="nova-shimmer h-8 w-24 rounded" />
-    </div>
-  );
-}
 
 export default function AdvisorPage() {
   const router = useRouter();
@@ -94,7 +86,7 @@ export default function AdvisorPage() {
 
   return (
     <>
-      <Head><title>{t('Conseiller', 'Advisor')} · FindMyMiners</title></Head>
+      <Head><title>Analyse · FindMyMiners</title></Head>
 
       <div className="space-y-8">
 
@@ -102,53 +94,6 @@ export default function AdvisorPage() {
       <p className="text-sm text-slate-500 font-sans m-0 max-w-2xl">
         {t('Ce qui mérite ton attention sur la flotte : surchauffe, baisse de hashrate, mineurs hors ligne. Rien ici = tout va bien.', 'What needs your attention on the fleet: overheating, hashrate drops, offline miners. Nothing here = all good.')}
       </p>
-
-      {/* Rangée KPI */}
-      <section className="grid grid-cols-2 xl:grid-cols-4 gap-5">
-        {loading ? (
-          <>
-            <KpiSkeleton /><KpiSkeleton /><KpiSkeleton /><KpiSkeleton />
-          </>
-        ) : (
-          <>
-            <div className="nova-glass p-5 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-              <div className="kicker mb-4">{t('Hashrate flotte', 'Fleet hashrate')}</div>
-              <div className="font-mono text-3xl text-slate-100 font-bold tracking-tight flex items-baseline gap-1">
-                {(fleetData?.totals.hashrateTHs || 0).toFixed(1)} <span className="text-xs text-slate-500 font-sans tracking-normal">TH/s</span>
-              </div>
-              <div className="text-[11px] font-mono text-slate-400 mt-3">{online} / {total} {t('mineurs en ligne', 'miners online')}</div>
-            </div>
-
-            <div className="nova-glass p-5 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-              <div className="kicker mb-4">{t('Mineurs hors ligne', 'Offline miners')}</div>
-              <div className={`font-mono text-3xl font-bold tracking-tight ${offlineCount > 0 ? 'text-rose-500 glow-rose' : 'text-slate-100'}`}>
-                {offlineCount}
-              </div>
-              <div className="text-[11px] font-mono text-slate-400 mt-3">
-                {offlineCount ? t('Détail dans les actions ci-dessous', 'See details in the actions below') : t('Toute la flotte répond', 'The whole fleet responds')}
-              </div>
-            </div>
-
-            <div className="nova-glass p-5 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-              <div className="kicker mb-4">{t('Temp moyenne', 'Avg temp')}</div>
-              <div className={`font-mono text-3xl font-bold tracking-tight flex items-baseline gap-1 ${
-                avgTemp >= 85 ? 'text-rose-500 glow-rose' : avgTemp >= 70 ? 'text-amber-400 glow-amber' : 'text-slate-100'
-              }`}>
-                {avgTemp > 0 ? avgTemp.toFixed(1) : '—'} <span className="text-xs font-sans tracking-normal">°C</span>
-              </div>
-              <div className="text-[11px] font-mono text-slate-500 mt-3">{t('Idéal sous 70°C · critique à 85°C', 'Ideal under 70°C · critical at 85°C')}</div>
-            </div>
-
-            <div className="nova-glass p-5 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-              <div className="kicker mb-4">{t('Uptime moyen', 'Avg uptime')}</div>
-              <div className="font-mono text-3xl text-slate-100 font-bold tracking-tight flex items-baseline gap-1">
-                {avgUptime ? (avgUptime * 100).toFixed(1) : '—'} <span className="text-xs text-slate-500 font-sans tracking-normal">%</span>
-              </div>
-              <div className="text-[11px] font-mono text-slate-500 mt-3">{t('Temps passé en ligne sur 24h', 'Time online over 24h')}</div>
-            </div>
-          </>
-        )}
-      </section>
 
       {/* Actions prioritaires */}
       <div className="nova-glass p-6">
@@ -294,6 +239,9 @@ export default function AdvisorPage() {
         </div>
 
       </div>
+
+      {/* Les records : ce que la flotte a deja fait de mieux. */}
+      <RecordPanels />
 
       </div>
     </>

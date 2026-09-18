@@ -31,7 +31,7 @@ const spaceMono = Space_Mono({
 const LAYOUT_PAGES = ['/miners', '/pools', '/dashboard', '/advisor', '/settings', '/alerts', '/discover', '/records', '/overclock'];
 
 // Keyboard shortcut page map (1-based) — aligné sur l'ordre de la barre latérale
-const SHORTCUT_PAGES = ['/dashboard', '/alerts', '/overclock', '/pools', '/settings?tab=automation', '/advisor', '/records'];
+const SHORTCUT_PAGES = ['/dashboard', '/alerts', '/overclock', '/pools', '/settings?tab=automation', '/advisor'];
 
 export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();

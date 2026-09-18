@@ -5,7 +5,6 @@ import {
   LayoutGrid,
   Bot,
   Droplet,
-  BarChart3,
   Settings,
   Menu,
   LogOut,
@@ -60,8 +59,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'Analyser', titleEn: 'Analyze',
     items: [
-      { label: 'Conseiller', labelEn: 'Advisor', href: '/advisor', icon: Bot, badgeKey: 'criticalAdvice', badgeTone: 'blue' },
-      { label: 'Records', labelEn: 'Records', href: '/records', icon: BarChart3 },
+      { label: 'Analyse', labelEn: 'Analysis', href: '/advisor', icon: Bot, badgeKey: 'criticalAdvice', badgeTone: 'blue' },
     ],
   },
 ];
@@ -71,7 +69,7 @@ const PAGE_TITLES: Record<string, [string, string]> = {
   dashboard: ['Tableau de bord', 'Dashboard'],
   miners: ['Mineurs', 'Miners'],
   overclock: ['Overclock', 'Overclock'],
-  advisor: ['Conseiller', 'Advisor'],
+  advisor: ['Analyse', 'Analysis'],
   pools: ['Pools', 'Pools'],
   records: ['Records', 'Records'],
   alerts: ['Alertes', 'Alerts'],
