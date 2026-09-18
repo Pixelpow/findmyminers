@@ -107,7 +107,7 @@ function poolHost(url: string): string {
 const FILTERS = ['all', 'online', 'issues'] as const;
 type Filter = typeof FILTERS[number];
 
-type SortKey = 'name' | 'hashrate' | 'temp' | 'power' | 'health';
+type SortKey = 'name' | 'hashrate' | 'temp' | 'power' | 'efficiency' | 'health';
 
 /** Bouton de redémarrage à double clic (évite les accidents). */
 function RebootButton({ miner, onReboot }: { miner: FleetMiner; onReboot: (m: FleetMiner) => Promise<void> }) {
@@ -389,6 +389,13 @@ export default function DashboardPage() {
           case 'hashrate': return m.latest?.hashrateTHs || 0;
           case 'temp': return m.latest?.tempAvg || 0;
           case 'power': return m.latest?.powerW || 0;
+          // Efficacite : J/TH, plus bas = meilleur. Un mineur sans hashrate
+          // n'a pas d'efficacite definie — il part en fin de classement.
+          case 'efficiency': {
+            const hr = m.latest?.hashrateTHs || 0;
+            const w = m.latest?.powerW || 0;
+            return hr > 0 && w > 0 ? w / hr : Number.POSITIVE_INFINITY;
+          }
           case 'health': return m.stats?.healthScore || 0;
         }
       };
@@ -737,6 +744,7 @@ export default function DashboardPage() {
                     ['hashrate', 'Hashrate', 'Hashrate', 'text-right'],
                     ['temp', 'Temp', 'Temp', 'text-right'],
                     ['power', 'Conso', 'Power', 'text-right'],
+                    ['efficiency', 'Effic.', 'Effic.', 'text-right'],
                     [null, 'RPM', 'RPM', 'text-right'],
                     [null, 'Diff', 'Diff', 'text-right'],
                     [null, 'Shares', 'Shares', 'text-right'],
@@ -765,7 +773,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-white/[0.03]">
                   {[0, 1, 2, 3].map((i) => (
                     <tr key={i} className="nova-shimmer">
-                      <td className="py-4 px-4" colSpan={11}>
+                      <td className="py-4 px-4" colSpan={12}>
                         <div className={`h-4 bg-white/5 rounded ${i === 1 ? 'w-11/12' : i === 3 ? 'w-10/12' : 'w-full'}`} />
                       </td>
                     </tr>
@@ -774,7 +782,7 @@ export default function DashboardPage() {
               ) : total === 0 ? (
                 <tbody>
                   <tr>
-                    <td colSpan={11} className="py-24 text-center">
+                    <td colSpan={12} className="py-24 text-center">
                       <div className="inline-flex items-center justify-center w-12 h-12 rounded-full border border-dashed border-slate-600 mb-4 bg-obsidian-950">
                         <Radar className="w-5 h-5 text-slate-500" />
                       </div>
@@ -810,7 +818,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-white/[0.03]">
                   {visibleFleet.length === 0 && (
                     <tr>
-                      <td colSpan={11} className="py-12 text-center text-slate-500 font-sans text-xs">
+                      <td colSpan={12} className="py-12 text-center text-slate-500 font-sans text-xs">
                         {t('Aucun mineur ne correspond à ce filtre.', 'No miner matches this filter.')}
                       </td>
                     </tr>
@@ -823,6 +831,15 @@ export default function DashboardPage() {
                     const health = miner.stats?.healthScore || 0;
                     const power = miner.latest?.powerW || 0;
                     const rpm = miner.fanRpm || 0;
+                    // J/TH = W / (TH/s). Indefini sans hashrate ou sans mesure de conso.
+                    const efficiency = hr > 0 && power > 0 ? power / hr : null;
+                    // Reperes usuels du minage domestique SHA-256 : sous 20 J/TH
+                    // on est dans le haut du panier, au-dela de 40 c'est une
+                    // machine ancienne ou mal reglee.
+                    const effTone = efficiency === null ? 'text-slate-500'
+                      : efficiency <= 20 ? 'text-emerald-400'
+                      : efficiency <= 40 ? 'text-slate-300'
+                      : 'text-amber-400';
                     const diff = miner.latest?.bestShare || 0;
                     const acc = miner.latest?.accepted || 0;
                     const rej = miner.latest?.rejected || 0;
@@ -885,6 +902,9 @@ export default function DashboardPage() {
                         </td>
                         <td className={`py-4 px-5 text-right ${tempTone}`}>{temp > 0 ? `${temp.toFixed(0)}°C` : '—'}</td>
                         <td className={`py-4 px-5 text-right ${!miner.online ? 'text-slate-500' : 'text-slate-400'}`}>{power > 0 ? <>{power.toFixed(0)}<span className="text-slate-600"> W</span></> : '—'}</td>
+                        <td className={`py-4 px-5 text-right ${!miner.online ? 'text-slate-500' : effTone}`} title={efficiency !== null ? t(`${efficiency.toFixed(1)} joules par terahash — plus bas est meilleur`, `${efficiency.toFixed(1)} joules per terahash — lower is better`) : undefined}>
+                          {efficiency !== null ? <>{efficiency.toFixed(1)}<span className="text-slate-600"> J/TH</span></> : '—'}
+                        </td>
                         <td className={`py-4 px-5 text-right ${!miner.online ? 'text-slate-500' : 'text-slate-400'}`}>{rpm > 0 ? rpm.toLocaleString() : '—'}</td>
                         <td className={`py-4 px-5 text-right font-semibold ${diff > 0 ? 'text-gold-400' : 'text-slate-500'}`}>{diff > 0 ? formatDiff(diff) : '—'}</td>
                         <td className="py-4 px-5 text-right">

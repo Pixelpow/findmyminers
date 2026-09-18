@@ -5,12 +5,14 @@
  * here, so adding a new miner family is just: write a driver, append it to
  * `DRIVERS`. Nothing else changes.
  *
- * Order matters for detection: more specific TCP drivers (Antminer, Whatsminer)
- * are listed before the generic cgminer driver, which is the catch-all for any
- * remaining cgminer-API device (Avalon, etc.).
+ * Order matters for detection: the two HTTP drivers (AxeOS, ThorOS) probe
+ * different paths on port 80 and never collide. The specific TCP drivers
+ * (Antminer, Whatsminer) come before the generic cgminer driver, which is the
+ * catch-all for any remaining cgminer-API device (Avalon, etc.).
  */
 import type { MinerNode } from '@/server/miner-config';
 import { axeosDriver } from './axeos-driver';
+import { thorosDriver } from './thoros-driver';
 import { antminerDriver } from './antminer-driver';
 import { whatsminerDriver } from './whatsminer-driver';
 import { cgminerDriver } from './cgminer-driver';
@@ -21,6 +23,7 @@ export { normaliseName } from './device-names';
 
 export const DRIVERS: MinerDriver[] = [
   axeosDriver,      // HTTP, port 80
+  thorosDriver,     // HTTP, port 80, API /v2 (ThorOS : Hammer THOR X1 et suivants)
   antminerDriver,   // TCP 4028, GH/s, specific
   whatsminerDriver, // TCP 4028, MH/s, specific
   cgminerDriver,    // TCP 4028, generic catch-all (Avalon + others)
@@ -61,15 +64,31 @@ export function isActionSupported(miner: Pick<MinerNode, 'protocol'>, action: Dr
  * Probes every driver on its declared ports; first match wins.
  * Returns the matched driver protocol + identity, or null.
  */
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Pause entre deux sondes sur le MÊME port.
+ *
+ * Certains firmwares embarqués ne servent qu'une connexion HTTP à la fois — le
+ * THOR X1 (Hammer) en fait partie. Deux drivers qui se partagent le port 80
+ * (AxeOS puis Hammer) s'y sondent coup sur coup : le second se voit refuser la
+ * connexion et l'appareil passe pour absent. Mesuré sur un THOR X1 : échec
+ * systématique sans pause, détection fiable à partir de 300 ms.
+ */
+const SAME_PORT_COOLDOWN_MS = 300;
+
 export async function identifyMiner(
   ip: string,
   timeoutMs = 700,
   openPorts?: Set<number>,
 ): Promise<(MinerIdentity & { label: string }) | null> {
+  let previousPort: number | null = null;
   for (const driver of DRIVERS) {
     for (const port of driver.ports) {
       // If we already know which ports are open, skip the rest.
       if (openPorts && !openPorts.has(port)) continue;
+      if (previousPort === port) await delay(SAME_PORT_COOLDOWN_MS);
+      previousPort = port;
       const identity = await driver.detect(ip, port, timeoutMs);
       if (identity) return { ...identity, label: driver.label };
     }

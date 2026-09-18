@@ -9,7 +9,11 @@
  * Hashrate is reported in GH/s by AxeOS.
  */
 import http from 'http';
-import { normaliseName } from './discover-miners';
+// Import direct du module feuille : passer par './discover-miners' creait un
+// cycle (drivers/index -> axeos-driver -> axeos -> discover-miners -> drivers),
+// qui laissait un driver non initialise dans le registre selon l'ordre de
+// chargement, et faisait echouer la detection sans aucun message d'erreur.
+import { normaliseName } from './drivers/device-names';
 import type { MinerSnapshot } from './telemetry-store';
 
 /* ---------- low-level HTTP helper ---------- */

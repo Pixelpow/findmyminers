@@ -13,7 +13,7 @@
 import type { MinerSnapshot } from '@/server/telemetry-store';
 
 /** Wire protocol used to reach a miner. */
-export type MinerProtocol = 'cgminer' | 'axeos' | 'whatsminer' | 'antminer';
+export type MinerProtocol = 'cgminer' | 'axeos' | 'whatsminer' | 'antminer' | 'thoros';
 
 /**
  * A capability is an action a driver knows how to perform.

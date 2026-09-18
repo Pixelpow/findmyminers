@@ -6,7 +6,7 @@ import { pollAxeOs } from '@/server/axeos';
 import { appendTelemetry, average, getPointsForRange, readTelemetry } from '@/server/telemetry-store';
 import { requireAuth } from '@/server/saas-auth';
 import { computeProfitability } from '@/server/profitability';
-import { normaliseName } from '@/server/discover-miners';
+import { normaliseName } from '@/server/drivers/device-names';
 import { appendMinerEvent } from '@/server/event-history';
 import { computeMaintenanceInsights } from '@/server/maintenance-insights';
 import { extractAccountKeyFromMiningData, readMinerDiffSummary, recordDiffSample } from '@/server/miner-diff-db';

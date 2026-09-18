@@ -2,7 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 
 /** Wire protocol used to reach a miner (matches a registered driver). */
-export type MinerProtocol = 'cgminer' | 'axeos' | 'whatsminer' | 'antminer';
+export type MinerProtocol = 'cgminer' | 'axeos' | 'whatsminer' | 'antminer' | 'thoros';
 
 export type MinerNode = {
   id: string;
