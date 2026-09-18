@@ -8,6 +8,7 @@ import { appCardStyle } from '@/lib/styles';
 import { useLang } from '@/lib/i18n';
 import { TARIFFS, findTariff, effectiveEurKwh, TARIFF_GRID_DATE } from '@/lib/energy-tariffs';
 import { notifyConfigChanged } from '@/lib/use-smart-polling';
+import OcScheduler from '@/components/OcScheduler';
 
 type IdleWindowForm = {
   id: string;
@@ -653,17 +654,9 @@ export default function SettingsPage() {
                     </button>
                   </div>
                 </section>
-                <Link href="/overclock" style={{ textDecoration: 'none' }}>
-                  <section style={{ ...appCardStyle(28, '20px'), display: 'flex', alignItems: 'center', gap: 14, cursor: 'pointer' }}>
-                    <div style={{ flexShrink: 0, width: 42, height: 42, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(247,147,26,0.12)', border: '1px solid rgba(247,147,26,0.22)' }}>
-                      <Gauge style={{ width: 20, height: 20, color: 'var(--accent-strong)' }} />
-                    </div>
-                    <div style={{ minWidth: 0 }}>
-                      <h3 style={{ margin: '0 0 4px', fontSize: 16, color: 'var(--foreground)' }}>{t('Mode nuit & planification', 'Night mode & scheduling')}</h3>
-                      <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.6 }}>{t('La réduction nocturne fait désormais partie de l’onglet Overclock : créneaux horaires, undervolt et profils par puce au même endroit.', 'Night throttling is now part of the Overclock tab: time slots, undervolt and per-chip profiles in one place.')}</p>
-                    </div>
-                  </section>
-                </Link>
+                {/* Le planning des paliers d'overclock, rapatrie ici : programmer
+                    releve de l'automatisation, pas du reglage d'une machine. */}
+                <OcScheduler />
               </>
             )}
 

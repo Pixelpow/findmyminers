@@ -16,7 +16,7 @@
  */
 
 export type OcTier = 'eco' | 'balanced' | 'turbo' | 'extreme';
-export type ChipFamily = 'BM1370' | 'BM1368' | 'BM1366' | 'BM1397' | 'generic';
+export type ChipFamily = 'BM1373' | 'BM1370' | 'BM1368' | 'BM1366' | 'BM1397' | 'generic';
 
 export type OcProfile = {
   /** Fréquence ASIC en MHz. */
@@ -106,6 +106,7 @@ export const TIER_META: Record<OcTier, TierMeta> = {
 
 /** Étiquette lisible de la famille de puce (carte la plus connue). */
 export const CHIP_LABELS: Record<ChipFamily, string> = {
+  BM1373: 'BM1373 — Hammer THOR X1 (3 nm)',
   BM1370: 'BM1370 — Bitaxe Gamma / NerdQAxe++',
   BM1368: 'BM1368 — Bitaxe Supra (60x)',
   BM1366: 'BM1366 — Bitaxe Ultra (40x)',
@@ -115,6 +116,7 @@ export const CHIP_LABELS: Record<ChipFamily, string> = {
 
 /** Modèles connus utilisant chaque puce — référence pour repérer son mineur. */
 export const CHIP_MODELS: Record<ChipFamily, string> = {
+  BM1373: 'Hammer THOR X1 · Zyber Blanc',
   BM1370: 'Bitaxe Gamma 601 · Gamma Turbo · NerdQAxe++ · NerdOCTAXE-Gamma',
   BM1368: 'Bitaxe Supra 602/601 · NerdQAxe+ · NerdHaxe',
   BM1366: 'Bitaxe Ultra 401/204 · NerdAxe Ultra',
@@ -124,6 +126,9 @@ export const CHIP_MODELS: Record<ChipFamily, string> = {
 
 /** Tension maximale recommandée en fonctionnement continu (mV). */
 export const CHIP_MAX_VOLTAGE: Record<ChipFamily, number> = {
+  // Le BM1373 travaille bien plus bas que les Bitaxe : 1000 mV est la tension
+  // du palier le plus haut publie par son firmware, pas une marge arbitraire.
+  BM1373: 1000,
   BM1370: 1300,
   BM1368: 1300,
   BM1366: 1300,
@@ -133,6 +138,7 @@ export const CHIP_MAX_VOLTAGE: Record<ChipFamily, number> = {
 
 /** Plage de fréquence autorisée pour le réglage manuel (MHz). */
 export const CHIP_FREQ_RANGE: Record<ChipFamily, { min: number; max: number }> = {
+  BM1373: { min: 300, max: 455 },
   BM1370: { min: 400, max: 900 },
   BM1368: { min: 400, max: 700 },
   BM1366: { min: 400, max: 650 },
@@ -142,7 +148,35 @@ export const CHIP_FREQ_RANGE: Record<ChipFamily, { min: number; max: number }> =
 
 export const VOLTAGE_MIN_MV = 1000;
 
+/**
+ * Tension de coeur minimale, par puce.
+ *
+ * Le plancher unique de 1000 mV vaut pour les Bitaxe, mais il est plus HAUT
+ * que le point de fonctionnement nominal du BM1373, qui tourne a 920 mV. Le
+ * lui appliquer reviendrait a monter sa tension en croyant la descendre.
+ */
+export const CHIP_MIN_VOLTAGE: Record<ChipFamily, number> = {
+  BM1373: 920,
+  BM1370: VOLTAGE_MIN_MV,
+  BM1368: VOLTAGE_MIN_MV,
+  BM1366: VOLTAGE_MIN_MV,
+  BM1397: VOLTAGE_MIN_MV,
+  generic: VOLTAGE_MIN_MV,
+};
+
 const PROFILES: Record<ChipFamily, Record<OcTier, OcProfile>> = {
+  // Paliers repris tels quels du firmware du THOR X1, qui publie ses trois
+  // consignes : Customize 300 MHz / 920 mV, Normal 400 / 960, Over 455 / 1000.
+  // Debits et consommations mesures sur l'appareil a 300 MHz (1,78 TH/s pour
+  // 16,6 W), puis mis a l'echelle de la frequence et du carre de la tension.
+  // Le constructeur ne publie rien au-dela de 455 MHz : le palier extreme n'
+  // invente donc pas de valeur, il reprend celle du turbo.
+  BM1373: {
+    eco: { freqMHz: 300, coreVoltageMV: 920, perChipTHs: 1.78, perChipW: 16.6 },
+    balanced: { freqMHz: 400, coreVoltageMV: 960, perChipTHs: 2.37, perChipW: 24.1 },
+    turbo: { freqMHz: 455, coreVoltageMV: 1000, perChipTHs: 2.70, perChipW: 29.7 },
+    extreme: { freqMHz: 455, coreVoltageMV: 1000, perChipTHs: 2.70, perChipW: 29.7 },
+  },
   BM1370: {
     eco: { freqMHz: 490, coreVoltageMV: 1100, perChipTHs: 0.98, perChipW: 12 },
     balanced: { freqMHz: 525, coreVoltageMV: 1150, perChipTHs: 1.07, perChipW: 15 },
@@ -191,12 +225,14 @@ export function profilesForChip(chip: ChipFamily): Array<{ tier: OcTier; profile
  */
 export function detectChipFamily(opts: { chipType?: string; model?: string }): ChipFamily {
   const hay = `${opts.chipType || ''} ${opts.model || ''}`.toUpperCase();
+  if (/BM1373/.test(hay)) return 'BM1373';
   if (/BM1370/.test(hay)) return 'BM1370';
   if (/BM1368/.test(hay)) return 'BM1368';
   if (/BM1366/.test(hay)) return 'BM1366';
   if (/BM1397/.test(hay)) return 'BM1397';
   // Repli par nom de carte si la puce n'est pas exposée.
   if (/GAMMA|NERDQ?AXE\+\+|NERDOCTAXE|\bDUO\b|\bGT\b|\b60[12]\b|\b8\d{2}\b/.test(hay)) return 'BM1370';
+  if (/THOR/.test(hay)) return 'BM1373';
   if (/SUPRA/.test(hay)) return 'BM1368';
   if (/ULTRA/.test(hay)) return 'BM1366';
   if (/\bMAX\b/.test(hay)) return 'BM1397';

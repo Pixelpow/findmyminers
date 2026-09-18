@@ -14,7 +14,7 @@ import {
   type OcTier,
   CHIP_FREQ_RANGE,
   CHIP_MAX_VOLTAGE,
-  VOLTAGE_MIN_MV,
+  CHIP_MIN_VOLTAGE,
   clamp,
   detectChipFamily,
   resolveProfile,
@@ -54,12 +54,12 @@ export async function applyOverclock(args: { miner: MinerNode; orgId: string } &
       let coreVoltageMV: number;
       if (custom) {
         freqMHz = clamp(Math.round(custom.freqMHz), range.min, range.max);
-        coreVoltageMV = clamp(Math.round(custom.coreVoltageMV), VOLTAGE_MIN_MV, CHIP_MAX_VOLTAGE[chip]);
+        coreVoltageMV = clamp(Math.round(custom.coreVoltageMV), CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]);
       } else {
         const profile = resolveProfile(chip, tier || 'balanced');
         freqMHz = profile.freqMHz;
         // Garde-fou : ne jamais dépasser la limite 24/7 de la puce.
-        coreVoltageMV = clamp(profile.coreVoltageMV, VOLTAGE_MIN_MV, CHIP_MAX_VOLTAGE[chip]);
+        coreVoltageMV = clamp(profile.coreVoltageMV, CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]);
       }
       // Tension d'abord (marge), puis fréquence.
       const v = await executeMinerAction({ miner, orgId, action: 'voltage', value: String(coreVoltageMV) });

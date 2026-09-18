@@ -24,7 +24,7 @@ import {
   CHIP_MODELS,
   CHIP_FREQ_RANGE,
   CHIP_MAX_VOLTAGE,
-  VOLTAGE_MIN_MV,
+  CHIP_MIN_VOLTAGE,
   detectChipFamily,
   detectChipCount,
   resolveProfile,
@@ -56,25 +56,7 @@ type FleetData = {
   ocActiveTier?: ActiveTier | null;
 };
 
-type ScheduleWindow = {
-  id: string;
-  label: string;
-  startHour: number;
-  endHour: number;
-  tier: OcTier;
-  days: number[];
-  fanPercent?: number;
-};
-
-type OcSchedule = {
-  enabled: boolean;
-  defaultTier: OcTier;
-  windows: ScheduleWindow[];
-};
-
-const DAY_LABELS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
-const DAY_LABELS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const CHIP_ORDER: ChipFamily[] = ['BM1370', 'BM1368', 'BM1366', 'BM1397'];
+const CHIP_ORDER: ChipFamily[] = ['BM1373', 'BM1370', 'BM1368', 'BM1366', 'BM1397'];
 
 /** Le mineur peut-il être piloté en overclock (freq/volt) ou via workmode ? */
 function ocSupport(m: FleetMiner): 'freqvolt' | 'mode' | 'none' {
@@ -82,25 +64,6 @@ function ocSupport(m: FleetMiner): 'freqvolt' | 'mode' | 'none' {
   if (caps.includes('frequency') && caps.includes('voltage')) return 'freqvolt';
   if (caps.includes('mode')) return 'mode';
   return 'none';
-}
-
-function newWindowId() {
-  return `oc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-/** Palier actif pour une heure/un jour donné (miroir client du scheduler). */
-function tierAtHour(windows: ScheduleWindow[], defaultTier: OcTier, hour: number, day: number): OcTier {
-  for (const w of windows) {
-    const dayOk = !w.days || w.days.length === 0 || w.days.includes(day);
-    if (!dayOk) continue;
-    const inWindow = w.startHour === w.endHour
-      ? true
-      : w.startHour < w.endHour
-        ? hour >= w.startHour && hour < w.endHour
-        : hour >= w.startHour || hour < w.endHour;
-    if (inWindow) return w.tier;
-  }
-  return defaultTier;
 }
 
 export default function OverclockPage() {
@@ -155,7 +118,7 @@ export default function OverclockPage() {
       chip,
       support,
       freqMHz: profile.freqMHz,
-      coreVoltageMV: clamp(profile.coreVoltageMV, VOLTAGE_MIN_MV, CHIP_MAX_VOLTAGE[chip]),
+      coreVoltageMV: clamp(profile.coreVoltageMV, CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]),
       targetTHs: profile.perChipTHs * count,
       currentTHs: m.latest?.hashrateTHs || 0,
     };
@@ -217,7 +180,7 @@ export default function OverclockPage() {
     setManualBusy(true);
     try {
       const freqMHz = clamp(manualFreq, manualRange.min, manualRange.max);
-      const coreVoltageMV = clamp(manualVolt, VOLTAGE_MIN_MV, manualMaxV);
+      const coreVoltageMV = clamp(manualVolt, CHIP_MIN_VOLTAGE[manualChip], manualMaxV);
       const res = await fetch('/api/overclock/apply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -244,81 +207,6 @@ export default function OverclockPage() {
     setManualVolt(stock.coreVoltageMV);
   };
 
-  // ---- Planification ------------------------------------------------------
-  const [schedule, setSchedule] = useState<OcSchedule>({ enabled: false, defaultTier: 'balanced', windows: [] });
-  const [savingSchedule, setSavingSchedule] = useState(false);
-  const [previewDay, setPreviewDay] = useState(new Date().getDay());
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch('/api/miner/config');
-        if (!res.ok) return;
-        const config = await res.json();
-        if (config.ocSchedule) {
-          setSchedule({
-            enabled: !!config.ocSchedule.enabled,
-            defaultTier: config.ocSchedule.defaultTier || 'balanced',
-            windows: Array.isArray(config.ocSchedule.windows) ? config.ocSchedule.windows : [],
-          });
-        } else if (config.nightSchedule?.enabled) {
-          // Migration douce : reprend l'ancien mode nuit comme créneau Éco.
-          setSchedule({
-            enabled: false,
-            defaultTier: 'balanced',
-            windows: [{
-              id: newWindowId(),
-              label: 'Nuit (repris du mode nuit)',
-              startHour: config.nightSchedule.startHour ?? 22,
-              endHour: config.nightSchedule.endHour ?? 7,
-              tier: 'eco',
-              days: [],
-              fanPercent: config.nightSchedule.fanPercent,
-            }],
-          });
-        }
-      } catch { /* ignore */ }
-    })();
-  }, []);
-
-  const addWindow = () =>
-    setSchedule((s) => ({
-      ...s,
-      windows: [...s.windows, { id: newWindowId(), label: 'Nuit', startHour: 22, endHour: 7, tier: 'eco', days: [], fanPercent: 40 }],
-    }));
-
-  const updateWindow = (id: string, patch: Partial<ScheduleWindow>) =>
-    setSchedule((s) => ({ ...s, windows: s.windows.map((w) => (w.id === id ? { ...w, ...patch } : w)) }));
-
-  const removeWindow = (id: string) =>
-    setSchedule((s) => ({ ...s, windows: s.windows.filter((w) => w.id !== id) }));
-
-  const toggleWindowDay = (id: string, day: number) =>
-    setSchedule((s) => ({
-      ...s,
-      windows: s.windows.map((w) => {
-        if (w.id !== id) return w;
-        const days = w.days.includes(day) ? w.days.filter((d) => d !== day) : [...w.days, day].sort();
-        return { ...w, days };
-      }),
-    }));
-
-  const saveSchedule = async () => {
-    setSavingSchedule(true);
-    try {
-      const res = await fetch('/api/miner/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ocSchedule: schedule }),
-      });
-      if (!res.ok) throw new Error('Échec de l’enregistrement');
-      toast('success', schedule.enabled ? t('Planification enregistrée et active', 'Schedule saved and active') : t('Planification enregistrée (désactivée)', 'Schedule saved (disabled)'));
-    } catch (error) {
-      toast('error', error instanceof Error ? error.message : t('Enregistrement échoué', 'Save failed'));
-    } finally {
-      setSavingSchedule(false);
-    }
-  };
 
   const needsConfirm = selectedTier === 'extreme' || selectedMiners.length > 1;
   const onApplyClick = () => {
@@ -343,8 +231,8 @@ export default function OverclockPage() {
                 <Gauge className="w-5 h-5 text-btc-500" />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-slate-100">Overclock & undervolt</h2>
-                <p className="text-[13px] text-slate-400">{t('Règle la fréquence (hashrate) et la tension (stabilité) de tes mineurs, ou programme des paliers selon l’heure.', 'Tune your miners’ frequency (hashrate) and voltage (stability), or schedule tiers by time of day.')}</p>
+                <h2 className="text-lg font-semibold text-slate-100">{t('Régler la puissance de tes mineurs', 'Tune your miners’ power')}</h2>
+                <p className="text-[13px] text-slate-400">{t('Deux réglages, et deux seulement.', 'Two settings, and only two.')}</p>
               </div>
               {activeTier && (
                 <span className={`ml-auto flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold ${TIER_META[activeTier.tier].chip} ${TIER_META[activeTier.tier].text}`}>
@@ -353,6 +241,21 @@ export default function OverclockPage() {
                 </span>
               )}
             </div>
+            <div className="grid sm:grid-cols-2 gap-3 max-w-3xl mb-4">
+              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3">
+                <div className="kicker-sm mb-1.5">{t('La fréquence', 'Frequency')}</div>
+                <p className="text-[12.5px] text-slate-400 leading-relaxed">
+                  {t('C’est la vitesse de la puce, en MHz. Plus haut, plus de hashrate — et plus de chaleur et de consommation.', 'The chip’s speed, in MHz. Higher means more hashrate — and more heat and power.')}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3">
+                <div className="kicker-sm mb-1.5">{t('La tension', 'Voltage')}</div>
+                <p className="text-[12.5px] text-slate-400 leading-relaxed">
+                  {t('C’est ce qui tient la puce stable à cette vitesse, en mV. Trop bas, elle plante ; trop haut, elle s’use.', 'What keeps the chip stable at that speed, in mV. Too low it crashes; too high it wears out.')}
+                </p>
+              </div>
+            </div>
+
             <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/[0.07] px-4 py-3 max-w-3xl">
               <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
               <p className="text-[12.5px] text-rose-200/90 leading-relaxed">
@@ -369,8 +272,8 @@ export default function OverclockPage() {
         <section className="nova-glass rounded-2xl p-6">
           <div className="flex items-center gap-2 mb-4">
             <Zap className="w-[18px] h-[18px] text-btc-500" />
-            <h3 className="text-sm font-semibold text-slate-200">{t('Application rapide', 'Quick apply')}</h3>
-            <span className="text-xs text-slate-500">{t('choisis un palier, applique-le à la sélection', 'pick a tier, apply it to the selection')}</span>
+            <h3 className="text-sm font-semibold text-slate-200">{t('1 · Choisir un palier', '1 · Pick a tier')}</h3>
+            <span className="text-xs text-slate-500">{t('quatre réglages tout faits, du plus sobre au plus agressif', 'four ready-made settings, from tamest to most aggressive')}</span>
           </div>
 
           {/* Sélecteur de palier */}
@@ -419,7 +322,7 @@ export default function OverclockPage() {
                 const support = ocSupport(m);
                 const profile = resolveProfile(chip, selectedTier);
                 const isSel = selected.has(m.id);
-                const v = clamp(profile.coreVoltageMV, VOLTAGE_MIN_MV, CHIP_MAX_VOLTAGE[chip]);
+                const v = clamp(profile.coreVoltageMV, CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]);
                 return (
                   <div key={m.id} className={`flex items-center gap-3 px-4 py-3 border-b border-white/5 last:border-0 transition-colors ${isSel ? 'bg-btc-500/[0.04]' : 'hover:bg-white/[0.02]'}`}>
                     <input type="checkbox" checked={isSel} onChange={() => toggleMiner(m.id)} className="accent-btc-500 w-3.5 h-3.5" />
@@ -475,7 +378,7 @@ export default function OverclockPage() {
           <section className="nova-glass rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-4">
               <Cpu className="w-[18px] h-[18px] text-blue-400" />
-              <h3 className="text-sm font-semibold text-slate-200">{t('Catalogue par puce', 'Per-chip catalog')}</h3>
+              <h3 className="text-sm font-semibold text-slate-200">{t('Ce que chaque palier donne, puce par puce', 'What each tier gives, chip by chip')}</h3>
             </div>
             <div className="space-y-5">
               {CHIP_ORDER.map((chip) => (
@@ -507,7 +410,7 @@ export default function OverclockPage() {
           <section className="nova-glass rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-4">
               <Wand2 className="w-[18px] h-[18px] text-btc-500" />
-              <h3 className="text-sm font-semibold text-slate-200">{t('Réglage manuel (expert)', 'Manual tuning (expert)')}</h3>
+              <h3 className="text-sm font-semibold text-slate-200">{t('Régler une seule machine à la main', 'Tune one machine by hand')}</h3>
             </div>
             {freqVoltMiners.length === 0 ? (
               <div className="text-sm text-slate-500 py-8 text-center border border-dashed border-white/10 rounded-xl">
@@ -538,8 +441,8 @@ export default function OverclockPage() {
                     <label className="text-[12px] text-slate-400">{t('Tension cœur', 'Core voltage')}</label>
                     <span className={`text-[12px] font-mono ${manualVolt > manualMaxV - 50 ? 'text-rose-400' : 'text-slate-300'}`}>{manualVolt} mV</span>
                   </div>
-                  <input type="range" min={VOLTAGE_MIN_MV} max={manualMaxV} step={5} value={clamp(manualVolt, VOLTAGE_MIN_MV, manualMaxV)} onChange={(e) => setManualVolt(Number(e.target.value))} className="w-full accent-btc-500" />
-                  <div className="flex justify-between text-[10px] text-slate-600 mt-0.5"><span>{VOLTAGE_MIN_MV}</span><span>{manualMaxV} mV (max {manualChip})</span></div>
+                  <input type="range" min={CHIP_MIN_VOLTAGE[manualChip]} max={manualMaxV} step={5} value={clamp(manualVolt, CHIP_MIN_VOLTAGE[manualChip], manualMaxV)} onChange={(e) => setManualVolt(Number(e.target.value))} className="w-full accent-btc-500" />
+                  <div className="flex justify-between text-[10px] text-slate-600 mt-0.5"><span>{CHIP_MIN_VOLTAGE[manualChip]}</span><span>{manualMaxV} mV (max {manualChip})</span></div>
                 </div>
 
                 {manualVolt > manualMaxV - 50 && (
@@ -561,114 +464,6 @@ export default function OverclockPage() {
             )}
           </section>
         </div>
-
-        {/* Planification horaire */}
-        <section className="nova-glass rounded-2xl p-6">
-          <div className="flex flex-wrap items-center gap-3 mb-4">
-            <Clock className="w-[18px] h-[18px] text-blue-400" />
-            <h3 className="text-sm font-semibold text-slate-200">{t('Planification horaire', 'Time scheduling')}</h3>
-            <label className="ml-auto flex items-center gap-2 text-[13px] text-slate-300 cursor-pointer">
-              <input type="checkbox" checked={schedule.enabled} onChange={(e) => setSchedule((s) => ({ ...s, enabled: e.target.checked }))} className="accent-btc-500 w-4 h-4" />
-              {t('Activer le planning', 'Enable schedule')}
-            </label>
-          </div>
-          <p className="text-[12px] text-slate-400 mb-4 leading-relaxed max-w-3xl">
-            {t('Programme des créneaux (ex. Éco la nuit, Turbo en journée). Le palier est appliqué automatiquement côté serveur — même navigateur fermé. Hors créneau, le palier par défaut s’applique. Le mode vacances suspend le planning.', 'Schedule time windows (e.g. Eco at night, Turbo during the day). The tier is applied automatically server-side — even with the browser closed. Outside any window, the default tier applies. Vacation mode pauses the schedule.')}
-          </p>
-
-          {/* Timeline 24h */}
-          <div className="mb-5">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-[11px] text-slate-500">{t('Aperçu', 'Preview')}</span>
-              <select value={previewDay} onChange={(e) => setPreviewDay(Number(e.target.value))} className="bg-obsidian-950 border border-white/10 rounded-md py-0.5 px-1.5 text-[11px] text-slate-300">
-                {DAY_LABELS.map((d, i) => <option key={i} value={i} style={{ background: '#0a0a0c' }}>{t(d, DAY_LABELS_EN[i])}</option>)}
-              </select>
-            </div>
-            <div className="flex rounded-lg overflow-hidden border border-white/5">
-              {Array.from({ length: 24 }, (_, h) => {
-                const tier = schedule.enabled ? tierAtHour(schedule.windows, schedule.defaultTier, h, previewDay) : schedule.defaultTier;
-                const meta = TIER_META[tier];
-                return (
-                  <div key={h} className={`flex-1 h-9 border-r border-obsidian-950/50 last:border-0 ${meta.chip}`} title={`${String(h).padStart(2, '0')}:00 — ${meta.label}`} />
-                );
-              })}
-            </div>
-            <div className="flex justify-between text-[9px] text-slate-600 mt-1 px-0.5"><span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>24h</span></div>
-          </div>
-
-          {/* Palier par défaut */}
-          <div className="flex flex-wrap items-center gap-3 mb-4">
-            <span className="text-[12px] text-slate-400">{t('Hors créneau', 'Outside windows')} :</span>
-            <div className="flex gap-1.5">
-              {TIER_ORDER.map((tier) => (
-                <button key={tier} onClick={() => setSchedule((s) => ({ ...s, defaultTier: tier }))} className={`focus-ring px-2.5 py-1 rounded-md text-[12px] border transition-colors ${schedule.defaultTier === tier ? `${TIER_META[tier].chip} ${TIER_META[tier].text}` : 'border-white/5 text-slate-400 hover:bg-white/[0.04]'}`}>
-                  {TIER_META[tier].emoji} {TIER_META[tier].label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Créneaux */}
-          <div className="space-y-3">
-            {schedule.windows.map((w) => (
-              <div key={w.id} className="rounded-xl border border-white/5 bg-white/[0.02] p-4">
-                <div className="flex flex-wrap items-end gap-3">
-                  <div className="flex-1 min-w-[140px]">
-                    <label className="block text-[11px] text-slate-500 mb-1">{t('Nom', 'Name')}</label>
-                    <input value={w.label} onChange={(e) => updateWindow(w.id, { label: e.target.value })} className="focus-ring w-full bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2.5 text-[13px] text-slate-200" />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">{t('De', 'From')}</label>
-                    <select value={w.startHour} onChange={(e) => updateWindow(w.id, { startHour: Number(e.target.value) })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
-                      {Array.from({ length: 24 }, (_, i) => <option key={i} value={i} style={{ background: '#0a0a0c' }}>{String(i).padStart(2, '0')}:00</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">{t('À', 'To')}</label>
-                    <select value={w.endHour} onChange={(e) => updateWindow(w.id, { endHour: Number(e.target.value) })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
-                      {Array.from({ length: 24 }, (_, i) => <option key={i} value={i} style={{ background: '#0a0a0c' }}>{String(i).padStart(2, '0')}:00</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">{t('Palier', 'Tier')}</label>
-                    <select value={w.tier} onChange={(e) => updateWindow(w.id, { tier: e.target.value as OcTier })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
-                      {TIER_ORDER.map((t) => <option key={t} value={t} style={{ background: '#0a0a0c' }}>{TIER_META[t].label}</option>)}
-                    </select>
-                  </div>
-                  <div className="w-20">
-                    <label className="block text-[11px] text-slate-500 mb-1">{t('Ventilo %', 'Fan %')}</label>
-                    <input type="number" min={0} max={100} value={w.fanPercent ?? ''} placeholder="auto" onChange={(e) => updateWindow(w.id, { fanPercent: e.target.value === '' ? undefined : Number(e.target.value) })} className="focus-ring w-full bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200" />
-                  </div>
-                  <button onClick={() => removeWindow(w.id)} className="focus-ring p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors" title={t('Supprimer ce créneau', 'Remove this window')}>
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="flex items-center gap-1.5 mt-3">
-                  <span className="text-[11px] text-slate-500 mr-1">{t('Jours', 'Days')} :</span>
-                  {DAY_LABELS.map((d, i) => {
-                    const on = w.days.length === 0 || w.days.includes(i);
-                    const allDays = w.days.length === 0;
-                    return (
-                      <button key={i} onClick={() => toggleWindowDay(w.id, i)} className={`focus-ring px-2 py-0.5 rounded text-[11px] border transition-colors ${on ? 'bg-btc-500/10 border-btc-500/25 text-btc-400' : 'border-white/5 text-slate-500 hover:bg-white/[0.04]'}`} title={allDays ? t('Tous les jours (clique pour restreindre)', 'Every day (click to restrict)') : undefined}>
-                        {t(d, DAY_LABELS_EN[i])}
-                      </button>
-                    );
-                  })}
-                  {w.days.length === 0 && <span className="text-[10px] text-slate-600 ml-1">{t('tous les jours', 'every day')}</span>}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 mt-4">
-            <button onClick={addWindow} className="focus-ring inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] text-slate-300 border border-white/10 hover:bg-white/[0.04] transition-colors">
-              <Plus className="w-4 h-4" /> {t('Ajouter un créneau', 'Add a window')}
-            </button>
-            <button onClick={saveSchedule} disabled={savingSchedule} className="focus-ring inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[13px] font-semibold bg-btc-500/15 text-btc-400 border border-btc-500/30 hover:bg-btc-500/25 transition-colors disabled:opacity-50 ml-auto">
-              <Save className="w-4 h-4" /> {savingSchedule ? t('Enregistrement…', 'Saving…') : t('Enregistrer la planification', 'Save schedule')}
-            </button>
-          </div>
-        </section>
       </div>
 
       {/* Confirmation d'application (flotte / extrême) */}

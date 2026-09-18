@@ -19,7 +19,7 @@
 import type { MinerNode } from '@/server/miner-config';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { appendMinerEvent } from '@/server/event-history';
-import { CHIP_FREQ_RANGE, VOLTAGE_MIN_MV, detectChipFamily } from '@/lib/overclock';
+import { CHIP_FREQ_RANGE, CHIP_MIN_VOLTAGE, detectChipFamily } from '@/lib/overclock';
 
 export type MinerPowerMode = 'mining' | 'idle' | 'stopped';
 
@@ -109,7 +109,7 @@ const lastApplied = new Map<string, MinerPowerMode>();
 /** Le minimum supporte par la puce de ce mineur. */
 function floorFor(miner: MinerNode, chipType?: string): { freqMHz: number; coreVoltageMV: number } {
   const chip = detectChipFamily({ chipType, model: miner.model });
-  return { freqMHz: CHIP_FREQ_RANGE[chip].min, coreVoltageMV: VOLTAGE_MIN_MV };
+  return { freqMHz: CHIP_FREQ_RANGE[chip].min, coreVoltageMV: CHIP_MIN_VOLTAGE[chip] };
 }
 
 async function push(miner: MinerNode, orgId: string, freqMHz: number, coreVoltageMV: number): Promise<void> {
