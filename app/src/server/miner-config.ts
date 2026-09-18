@@ -102,7 +102,7 @@ export type DashboardConfig = {
    * `extraWallets` couvre les mineurs dont aucune machine locale ne partage
    * le wallet.
    */
-  poolWatch?: { enabled: boolean; apiUrl?: string; extraWallets?: string[] };
+  poolWatch?: { enabled: boolean; apiUrl?: string; apiUrls?: string[]; extraWallets?: string[] };
   walletAddresses?: string[];
 };
 

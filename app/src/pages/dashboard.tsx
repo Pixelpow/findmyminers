@@ -752,7 +752,7 @@ export default function DashboardPage() {
           </div>
 
           {/* Table Container (Scrollable) */}
-          <div className="flex-1 overflow-auto relative max-h-[640px]">
+          <div className="flex-1 min-h-0 overflow-auto relative">
             <table className="nova-table w-full text-left font-mono text-xs whitespace-nowrap">
               <thead className="text-[10px] uppercase tracking-wider text-slate-500 sticky top-0 z-10">
                 <tr>

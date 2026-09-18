@@ -10,7 +10,7 @@ import { notifyRecordDiffChanges } from '@/server/push-notifications';
 import { pollMiner, getDriverForMiner } from '@/server/drivers';
 import { ensureMinerProtocols } from '@/server/detect-protocols';
 import { enforceOcSchedule, activeTierForSchedule } from '@/server/overclock-scheduler';
-import { fetchPoolWorkers, selectOwnWorkers, workerKey, DEFAULT_POOL_API, type ObservedMiner } from '@/server/pool-workers';
+import { fetchPoolWorkersFrom, selectOwnWorkers, DEFAULT_POOL_APIS, type ObservedMiner } from '@/server/pool-workers';
 
 /**
  * In-memory tracking of when miners were last seen online (for auto-reboot).
@@ -267,13 +267,23 @@ async function buildFleetPayload(orgId: string) {
           if (extra.trim()) wallets.add(extra.trim());
         }
 
-        const localKeys = new Set<string>();
-        for (const miner of fleet) {
-          if (miner.accountKey) localKeys.add(workerKey(walletOf(miner.accountKey), miner.name));
-        }
+        const locals = fleet
+          .filter((miner) => miner.accountKey)
+          .map((miner) => ({
+            wallet: walletOf(miner.accountKey as string),
+            name: miner.name,
+            hashrateTHs: miner.latest?.hashrateTHs || 0,
+          }));
 
-        const all = await fetchPoolWorkers(poolWatch?.apiUrl || DEFAULT_POOL_API);
-        poolWorkers = selectOwnWorkers(all, wallets, localKeys);
+        // Un seul pool configure, une liste, ou rien : on retombe sur les deux
+        // endpoints findmyblock (BTC et BCH), la flotte etant repartie sur les deux.
+        const endpoints = poolWatch?.apiUrls?.length
+          ? poolWatch.apiUrls
+          : poolWatch?.apiUrl
+            ? [poolWatch.apiUrl]
+            : DEFAULT_POOL_APIS;
+        const all = await fetchPoolWorkersFrom(endpoints);
+        poolWorkers = selectOwnWorkers(all, wallets, locals);
       } catch {
         // Le pool ne doit jamais faire échouer l'affichage de la flotte locale.
         poolWorkers = [];

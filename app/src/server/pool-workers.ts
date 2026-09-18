@@ -46,30 +46,50 @@ export type ObservedMiner = {
 
 export const DEFAULT_POOL_API = 'https://findmyblock.xyz/api/pool/miners';
 
-const CACHE_TTL_MS = 60_000;
-let cache: { at: number; url: string; workers: PoolWorker[] } | null = null;
+/** Pools surveilles par defaut : findmyblock cote BTC et cote BCH. */
+export const DEFAULT_POOL_APIS = [
+  DEFAULT_POOL_API,
+  'https://bch.findmyblock.xyz/api/pool/miners',
+];
 
-/** Lit la liste des sessions du pool, avec un cache d'une minute. */
+const CACHE_TTL_MS = 60_000;
+/** Une entree de cache par endpoint : une flotte peut miner sur plusieurs pools. */
+const cache = new Map<string, { at: number; workers: PoolWorker[] }>();
+
+/** Lit la liste des sessions d'un pool, avec un cache d'une minute. */
 export async function fetchPoolWorkers(apiUrl = DEFAULT_POOL_API, timeoutMs = 8000): Promise<PoolWorker[]> {
-  if (cache && cache.url === apiUrl && Date.now() - cache.at < CACHE_TTL_MS) {
-    return cache.workers;
-  }
+  const known = cache.get(apiUrl);
+  if (known && Date.now() - known.at < CACHE_TTL_MS) return known.workers;
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(apiUrl, { signal: controller.signal });
-    if (!response.ok) return cache?.workers ?? [];
+    if (!response.ok) return known?.workers ?? [];
     const payload = await response.json();
     const workers: PoolWorker[] = Array.isArray(payload) ? payload : (payload?.miners ?? []);
-    cache = { at: Date.now(), url: apiUrl, workers };
+    cache.set(apiUrl, { at: Date.now(), workers });
     return workers;
   } catch {
-    // Pool injoignable : on garde la dernière liste connue plutôt que de faire
-    // disparaître les mineurs observés à la moindre coupure réseau.
-    return cache?.workers ?? [];
+    // Pool injoignable : on garde la derniere liste connue plutot que de faire
+    // disparaitre les mineurs observes a la moindre coupure reseau.
+    return known?.workers ?? [];
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Meme lecture, sur plusieurs pools a la fois.
+ *
+ * Une flotte peut etre repartie entre plusieurs chaines : ici du BTC et du BCH.
+ * Un pool en panne n'empeche pas les autres de repondre.
+ */
+export async function fetchPoolWorkersFrom(apiUrls: string[], timeoutMs = 8000): Promise<PoolWorker[]> {
+  const unique = Array.from(new Set(apiUrls.filter((url) => url.trim())));
+  if (unique.length === 0) return [];
+  const lists = await Promise.all(unique.map((url) => fetchPoolWorkers(url, timeoutMs)));
+  return lists.flat();
 }
 
 /** Normalise un worker du pool. */
@@ -99,15 +119,84 @@ export function workerKey(wallet: string, name: string): string {
   return `${wallet}|${(name || '').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
 }
 
+/** Mineur local, réduit à ce qui sert à l'appariement. */
+/** Mineur local, reduit a ce qui sert a l'apparaiement. */
+export type LocalRef = { wallet: string; name: string; hashrateTHs: number };
+
+/**
+ * Age maximal d'une session pour qu'elle compte comme vivante.
+ *
+ * Un pool garde en liste des sessions stratum mortes : un mineur qui redemarre
+ * en laisse une derriere lui, a zero hashrate. Sans ce filtre, le tableau
+ * affiche un fantome a cote de la machine bien vivante qui l'a laisse.
+ */
+const STALE_SESSION_MS = 15 * 60_000;
+
+/** Un worker qui hashe vraiment, et qu'on a vu recemment. */
+function isLive(worker: PoolWorker): boolean {
+  if ((Number(worker.hashRate) || 0) <= 0) return false;
+  const seenAt = Date.parse(worker.lastSeen);
+  return !Number.isFinite(seenAt) || Date.now() - seenAt <= STALE_SESSION_MS;
+}
+
+/**
+ * Workers du pool appartenant a l'utilisateur et absents de la flotte locale.
+ *
+ * L'apparaiement se fait d'abord par nom. Mais la plupart des firmwares laissent
+ * le nom de worker par defaut - « worker » - si bien que plusieurs machines
+ * partagent le meme nom sur le pool : impossible de les distinguer ainsi.
+ *
+ * On ne devine pas machine par machine. Pour un wallet donne, on classe les
+ * workers du pool et les mineurs locaux par hashrate decroissant, puis on les
+ * apparie rang par rang : le plus gros avec le plus gros, et ainsi de suite.
+ * Seul le surplus - les workers sans equivalent local - est expose.
+ *
+ * Ce classement compte, parce que le pool publie une moyenne glissante qui
+ * derive de la mesure instantanee locale. Un apparaiement par proximite de
+ * valeur changeait de resultat a chaque rafraichissement, et les memes machines
+ * apparaissaient puis disparaissaient du tableau. Le rang, lui, ne bouge pas.
+ */
 export function selectOwnWorkers(
   workers: PoolWorker[],
   wallets: Set<string>,
-  localKeys: Set<string>,
+  locals: LocalRef[],
 ): ObservedMiner[] {
   if (wallets.size === 0) return [];
-  return workers
-    .filter((worker) => wallets.has(worker.walletAddress))
-    .filter((worker) => !localKeys.has(workerKey(worker.walletAddress, worker.name)))
-    .map(toObserved)
-    .sort((a, b) => b.hashrateTHs - a.hashrateTHs);
+
+  const namedLocally = new Set(locals.map((local) => workerKey(local.wallet, local.name)));
+
+  // Regroupement par wallet : on ne compare que ce qui est comparable.
+  const mine = workers.filter((worker) => wallets.has(worker.walletAddress) && isLive(worker));
+  const byWallet = new Map<string, PoolWorker[]>();
+  for (const worker of mine) {
+    const list = byWallet.get(worker.walletAddress);
+    if (list) list.push(worker);
+    else byWallet.set(worker.walletAddress, [worker]);
+  }
+
+  const seen = new Set<string>();
+  const observed: ObservedMiner[] = [];
+
+  for (const [wallet, group] of byWallet) {
+    // Un nom de worker explicite qui correspond a une machine locale tranche
+    // tout de suite : pas besoin de passer par le classement.
+    const anonymous = group.filter((worker) => !namedLocally.has(workerKey(wallet, worker.name)));
+
+    const localCount = locals.filter(
+      (local) => local.wallet === wallet && !group.some((worker) => workerKey(wallet, worker.name) === workerKey(wallet, local.name)),
+    ).length;
+
+    const ranked = [...anonymous].sort(
+      (a, b) => (Number(b.hashRate) || 0) - (Number(a.hashRate) || 0),
+    );
+
+    for (const worker of ranked.slice(localCount)) {
+      const entry = toObserved(worker);
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      observed.push(entry);
+    }
+  }
+
+  return observed.sort((a, b) => b.hashrateTHs - a.hashrateTHs);
 }
