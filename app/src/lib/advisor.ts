@@ -3,6 +3,8 @@ export type AdvisorFleetMiner = {
   name: string;
   online: boolean;
   poolUrl?: string;
+  /** Le pool voit-il cette machine ? null quand il n'expose rien. */
+  seenByPool?: boolean | null;
   latest?: {
     hashrateTHs?: number;
     tempAvg?: number;
@@ -40,6 +42,26 @@ export function buildFleetRecommendations(
   t: Translate = (_fr, en) => en,
 ): AdvisorRecommendation[] {
   const items: AdvisorRecommendation[] = [];
+
+  // Un mineur qui tourne mais dont le pool ne recoit rien : mauvaise adresse,
+  // worker qui pointe ailleurs, shares rejetees en silence. La machine a l'air
+  // parfaite, elle chauffe, et elle ne mine pour personne. C'est la panne la
+  // plus couteuse parce qu'elle est invisible.
+  for (const miner of fleet) {
+    if (!miner.online || miner.seenByPool !== false) continue;
+    if ((miner.latest?.hashrateTHs || 0) <= 0) continue;
+    items.push({
+      id: `unseen-${miner.id}`,
+      severity: 'critical',
+      title: `${miner.name} ${t('hashe dans le vide', 'is hashing into the void')}`,
+      detail: t(
+        `La machine produit ${(miner.latest?.hashrateTHs || 0).toFixed(2)} TH/s, mais le pool ne voit aucune session pour son adresse. Vérifie l'adresse de paiement et le pool configurés dessus : tout ce qu'elle calcule est perdu.`,
+        `The machine reports ${(miner.latest?.hashrateTHs || 0).toFixed(2)} TH/s, but the pool sees no session for its address. Check the payout address and pool configured on it: everything it computes is lost.`,
+      ),
+      href: `/miners/${miner.id}`,
+      actionLabel: t('Ouvrir le mineur', 'Open miner'),
+    });
+  }
 
   const hottestMiner = fleet
     .filter((miner) => miner.online && (miner.latest?.tempAvg || 0) > 0)

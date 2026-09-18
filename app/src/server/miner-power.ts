@@ -20,6 +20,7 @@ import type { MinerNode } from '@/server/miner-config';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { appendMinerEvent } from '@/server/event-history';
 import { CHIP_FREQ_RANGE, CHIP_MIN_VOLTAGE, detectChipFamily } from '@/lib/overclock';
+import type { TempoIdleConfig } from '@/server/tempo';
 
 export type MinerPowerMode = 'mining' | 'idle' | 'stopped';
 
@@ -59,6 +60,8 @@ export type IdleSchedule = {
 export type MinerPowerConfig = {
   states?: Record<string, MinerPowerState>;
   schedule?: IdleSchedule;
+  /** Veille selon la couleur Tempo du jour (France, EDF). Optionnel. */
+  tempo?: TempoIdleConfig;
 };
 
 /** Une heure tombe-t-elle dans le creneau, minuit traverse compris ? */
@@ -97,9 +100,11 @@ export function desiredMode(
   minerId: string,
   power: MinerPowerConfig | undefined,
   now = new Date(),
+  tempoIdle = false,
 ): MinerPowerMode {
   const state = power?.states?.[minerId];
   if (state?.mode === 'stopped') return 'stopped';
+  if (tempoIdle) return 'idle';
   return activeIdleWindow(power?.schedule, minerId, now) ? 'idle' : 'mining';
 }
 
@@ -168,11 +173,13 @@ export async function enforceMinerPower(args: {
   chipByMiner?: Record<string, string>;
   /** Reglages courants releves au poll, pour savoir quoi restaurer ensuite. */
   currentByMiner?: Record<string, PowerRestorePoint>;
+  /** La couleur Tempo du jour impose-t-elle la veille ? */
+  tempoIdle?: boolean;
   /** Persiste l'etat mis a jour (mode, horodatage, point de restauration). */
   persist?: (minerId: string, state: MinerPowerState) => Promise<void>;
 }): Promise<void> {
   for (const miner of args.miners) {
-    const wanted = desiredMode(miner.id, args.power);
+    const wanted = desiredMode(miner.id, args.power, new Date(), args.tempoIdle);
     const key = `${args.orgId}:${miner.id}`;
     const known = lastApplied.get(key) ?? args.power?.states?.[miner.id]?.mode ?? 'mining';
     if (known === wanted) continue;

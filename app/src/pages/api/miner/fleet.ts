@@ -11,7 +11,8 @@ import { pollMiner, getDriverForMiner } from '@/server/drivers';
 import { ensureMinerProtocols } from '@/server/detect-protocols';
 import { enforceOcSchedule, activeTierForSchedule } from '@/server/overclock-scheduler';
 import { enforceMinerPower, desiredMode, type PowerRestorePoint } from '@/server/miner-power';
-import { fetchPoolWorkersFrom, selectOwnWorkers, poolApisForFleet, type ObservedMiner } from '@/server/pool-workers';
+import { tempoWantsIdle } from '@/server/tempo';
+import { fetchPoolWorkersFrom, selectOwnWorkers, poolApisForFleet, poolSightings, poolApiForHost, type ObservedMiner } from '@/server/pool-workers';
 
 /**
  * In-memory tracking of when miners were last seen online (for auto-reboot).
@@ -292,6 +293,25 @@ async function buildFleetPayload(orgId: string) {
         );
         const all = await fetchPoolWorkersFrom(endpoints);
         poolWorkers = selectOwnWorkers(all, wallets, locals);
+
+        // Verdict par mineur : le pool recoit-il ce que cette machine dit
+        // produire ? Une divergence signale un mineur qui hashe dans le vide.
+        const sightings = poolSightings(
+          all,
+          fleet
+            .filter((miner) => miner.accountKey)
+            .map((miner) => ({
+              id: miner.id,
+              wallet: walletOf(miner.accountKey as string),
+              name: miner.name,
+              hashrateTHs: miner.latest?.hashrateTHs || 0,
+              // Indetermine quand le pool de cette machine n'expose rien.
+              watched: Boolean(miner.poolUrl && poolApiForHost(miner.poolUrl)),
+            })),
+        );
+        for (const miner of fleet) {
+          (miner as { seenByPool?: boolean | null }).seenByPool = sightings[miner.id] ?? null;
+        }
       } catch {
         // Le pool ne doit jamais faire échouer l'affichage de la flotte locale.
         poolWorkers = [];
@@ -343,6 +363,9 @@ async function buildFleetPayload(orgId: string) {
     // poll : le calendrier tient meme navigateur ferme. Le mode vacances,
     // lui, prend la main sur tout le reste.
     if (!config.vacationMode?.enabled) {
+      // Couleur Tempo du jour : un jour rouge coute six fois un jour bleu
+      // pour le meme nombre de satoshis. Desactive par defaut.
+      const tempoIdle = await tempoWantsIdle(config.minerPower?.tempo).catch(() => false);
       const chipOf: Record<string, string> = {};
       const currentByMiner: Record<string, PowerRestorePoint> = {};
       for (const m of fleet) {
@@ -358,6 +381,7 @@ async function buildFleetPayload(orgId: string) {
         miners: enabledMiners,
         chipByMiner: chipOf,
         currentByMiner,
+        tempoIdle,
         persist: async (minerId, state) => {
           await updateDashboardConfig({ minerPower: { states: { [minerId]: state } } }, orgId);
         },

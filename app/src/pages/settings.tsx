@@ -80,6 +80,10 @@ export default function SettingsPage() {
   const [idleEnabled, setIdleEnabled] = useState(false);
   const [idleWindows, setIdleWindows] = useState<IdleWindowForm[]>([]);
   const [savingIdle, setSavingIdle] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  // Veille selon la couleur Tempo : optionnel, et franco-francais.
+  const [tempoEnabled, setTempoEnabled] = useState(false);
+  const [tempoColours, setTempoColours] = useState<string[]>(['rouge']);
   const [showProfitability, setShowProfitability] = useState(false);
   const [tariffId, setTariffId] = useState('custom');
   const [tariffDiscount, setTariffDiscount] = useState('0');
@@ -188,6 +192,8 @@ export default function SettingsPage() {
         setAutoRebootEnabled(!!config.autoReboot?.enabled);
         setIdleEnabled(!!config.minerPower?.schedule?.enabled);
         setIdleWindows((config.minerPower?.schedule?.windows || []) as IdleWindowForm[]);
+        setTempoEnabled(!!config.minerPower?.tempo?.enabled);
+        setTempoColours(config.minerPower?.tempo?.colours?.length ? config.minerPower.tempo.colours : ['rouge']);
         setVacationModeEnabled(!!config.vacationMode?.enabled);
         setShowProfitability(!!config.ui?.showProfitability);
         if (config.profitability) {
@@ -272,6 +278,34 @@ export default function SettingsPage() {
     finally { setSavingAutomation(false); toast('success', t('Réglages d’automatisation enregistrés', 'Automation settings saved')); }
   };
 
+  /** Telecharge la configuration complete dans un fichier. */
+  const exportConfig = () => {
+    // L'API renvoie deja le bon Content-Disposition : le navigateur s'occupe
+    // du telechargement.
+    window.location.href = '/api/miner/backup';
+  };
+
+  /** Restaure une configuration depuis un fichier choisi par l'utilisateur. */
+  const importConfig = async (file: File) => {
+    setRestoring(true);
+    try {
+      const payload = JSON.parse(await file.text());
+      const res = await fetch('/api/miner/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || t('Restauration échouée', 'Restore failed'));
+      notifyConfigChanged();
+      toast('success', t(`Configuration restaurée — ${json.miners} mineur(s)`, `Configuration restored — ${json.miners} miner(s)`));
+    } catch (error) {
+      toast('error', error instanceof Error ? error.message : t('Fichier illisible', 'Unreadable file'));
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   const saveIdleSchedule = async () => {
     setSavingIdle(true);
     try {
@@ -279,7 +313,10 @@ export default function SettingsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          minerPower: { schedule: { enabled: idleEnabled, windows: idleWindows } },
+          minerPower: {
+            schedule: { enabled: idleEnabled, windows: idleWindows },
+            tempo: { enabled: tempoEnabled, colours: tempoColours },
+          },
         }),
       });
       if (!res.ok) throw new Error('save failed');
@@ -499,6 +536,33 @@ export default function SettingsPage() {
                   </div>
                 </section>
 
+                <section style={appCardStyle(28, '24px')}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <Download style={{ width: 18, height: 18, color: 'var(--accent-strong)' }} />
+                    <h2 style={{ margin: 0, fontSize: 22, color: 'var(--foreground)' }}>{t('Sauvegarde de la configuration', 'Configuration backup')}</h2>
+                  </div>
+                  <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.65 }}>
+                    {t('Mineurs, pools, tarifs, alertes et créneaux dans un fichier. La veille en cours n’y est pas : elle décrit ce que fait la flotte maintenant, pas comment elle est réglée, et la restaurer arrêterait des machines qui tournent.', 'Miners, pools, tariffs, alerts and windows in one file. Current idle state is left out: it describes what the fleet is doing now, not how it is set up, and restoring it would stop running machines.')}
+                  </p>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <button onClick={exportConfig} style={primaryButton}>{t('Télécharger', 'Download')}</button>
+                    <label style={{ ...ghostButton, display: 'inline-flex', alignItems: 'center', cursor: restoring ? 'default' : 'pointer', opacity: restoring ? 0.5 : 1 }}>
+                      {restoring ? t('Restauration...', 'Restoring...') : t('Restaurer un fichier', 'Restore a file')}
+                      <input
+                        type="file"
+                        accept="application/json,.json"
+                        disabled={restoring}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = '';
+                          if (file) void importConfig(file);
+                        }}
+                        style={{ display: 'none' }}
+                      />
+                    </label>
+                  </div>
+                </section>
+
                 <section style={{ ...appCardStyle(28, '24px'), border: '1px solid rgba(248,113,113,0.18)', background: 'linear-gradient(180deg, rgba(53,18,21,0.55) 0%, rgba(21,13,16,0.92) 100%)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
                     <ShieldAlert style={{ width: 16, height: 16, color: '#fca5a5' }} />
@@ -654,6 +718,50 @@ export default function SettingsPage() {
                     </button>
                   </div>
                 </section>
+                <section style={appCardStyle(28, '24px')}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <Moon style={{ width: 18, height: 18, color: 'var(--accent-strong)' }} />
+                    <h2 style={{ margin: 0, fontSize: 22, color: 'var(--foreground)' }}>{t('Veille selon le tarif Tempo', 'Idle on Tempo days')}</h2>
+                  </div>
+                  <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.65 }}>
+                    {t('Pour les contrats EDF Tempo, en France. Un jour rouge coûte jusqu’à six fois un jour bleu pour exactement le même nombre de satoshis. La couleur est lue chaque heure sur une API publique ; une journée Tempo court de 6 h à 6 h. Si l’API ne répond pas, la flotte continue de miner — dans le doute, on mine.', 'For EDF Tempo contracts, in France. A red day costs up to six times a blue one for exactly the same satoshis. The colour is read hourly from a public API; a Tempo day runs 6am to 6am. If the API is unreachable the fleet keeps mining — when in doubt, mine.')}
+                  </p>
+
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--foreground)', marginBottom: 16 }}>
+                    <input type="checkbox" checked={tempoEnabled} onChange={(event) => setTempoEnabled(event.target.checked)} style={{ width: 16, height: 16, accentColor: '#6aa7ff' }} />
+                    {t('Mettre la flotte en veille selon la couleur du jour', 'Idle the fleet by the day’s colour')}
+                  </label>
+
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    {([['rouge', 'Rouge', 'Red', '#f87171'], ['blanc', 'Blanc', 'White', '#e2e8f0'], ['bleu', 'Bleu', 'Blue', '#6aa7ff']] as const).map(([key, fr, en, colour]) => {
+                      const on = tempoColours.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          onClick={() => setTempoColours((current) => current.includes(key) ? current.filter((c) => c !== key) : [...current, key])}
+                          style={{
+                            padding: '7px 14px', borderRadius: 8, fontSize: 13, cursor: 'pointer',
+                            background: on ? `${colour}22` : 'transparent',
+                            border: `1px solid ${on ? colour : '#2c2926'}`,
+                            color: on ? colour : '#8b827a',
+                          }}
+                        >
+                          {t(fr, en)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p style={{ margin: '14px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                    {t('Les jours cochés mettent la flotte en veille. Par défaut, seuls les rouges.', 'Ticked days idle the fleet. Red only, by default.')}
+                  </p>
+
+                  <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
+                    <button onClick={saveIdleSchedule} disabled={savingIdle} style={primaryButton}>
+                      {savingIdle ? t('Enregistrement...', 'Saving...') : t('Enregistrer', 'Save')}
+                    </button>
+                  </div>
+                </section>
+
                 {/* Le planning des paliers d'overclock, rapatrie ici : programmer
                     releve de l'automatisation, pas du reglage d'une machine. */}
                 <OcScheduler />

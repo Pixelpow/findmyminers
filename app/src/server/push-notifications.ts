@@ -95,7 +95,7 @@ export async function notifyRecordDiffChanges(orgId: string, changes: RecordDiff
     await sendPushNotificationToOrg(orgId, {
       title: 'New fleet diff record',
       body: `${changes.minerName} reached ${changes.bestDiff.toLocaleString()} diff on ${changes.accountKey}.`,
-      url: '/records',
+      url: '/advisor',
       tag: `fleet-record-${changes.minerId}`,
     });
     return;
