@@ -1,13 +1,27 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
-import { Download, RotateCcw, PlaneTakeoff, Wallet, Plus, Trash2, Settings2, Bot, ShieldAlert, Sliders, Gauge } from 'lucide-react';
+import { Download, RotateCcw, PlaneTakeoff, Wallet, Plus, Trash2, Settings2, Bot, ShieldAlert, Sliders, Gauge, Moon } from 'lucide-react';
 import Link from 'next/link';
 import { useToast } from '@/components/ToastProvider';
 import { appCardStyle } from '@/lib/styles';
 import { useLang } from '@/lib/i18n';
 import { TARIFFS, findTariff, effectiveEurKwh, TARIFF_GRID_DATE } from '@/lib/energy-tariffs';
 import { notifyConfigChanged } from '@/lib/use-smart-polling';
+
+type IdleWindowForm = {
+  id: string;
+  label?: string;
+  days?: number[];
+  startHour: number;
+  endHour: number;
+  minerIds?: string[];
+};
+
+/** Initiales des jours, dimanche en tete comme le renvoie getDay(). */
+const DAY_INITIALS: [string, string][] = [
+  ['D', 'S'], ['L', 'M'], ['M', 'T'], ['M', 'W'], ['J', 'T'], ['V', 'F'], ['S', 'S'],
+];
 
 type SettingsTab = 'general' | 'agent' | 'automation' | 'wallets' | 'preferences';
 type AgentData = {
@@ -61,6 +75,10 @@ export default function SettingsPage() {
   const [wallets, setWallets] = useState<Array<{ address: string; balanceBtc: number; error?: string | null }>>([]);
   const [autoRebootEnabled, setAutoRebootEnabled] = useState(false);
   const [vacationModeEnabled, setVacationModeEnabled] = useState(false);
+  // Creneaux de mise en veille : jours, heures, et mineurs concernes.
+  const [idleEnabled, setIdleEnabled] = useState(false);
+  const [idleWindows, setIdleWindows] = useState<IdleWindowForm[]>([]);
+  const [savingIdle, setSavingIdle] = useState(false);
   const [showProfitability, setShowProfitability] = useState(false);
   const [tariffId, setTariffId] = useState('custom');
   const [tariffDiscount, setTariffDiscount] = useState('0');
@@ -167,6 +185,8 @@ export default function SettingsPage() {
         if (!res.ok) return;
         const config = await res.json();
         setAutoRebootEnabled(!!config.autoReboot?.enabled);
+        setIdleEnabled(!!config.minerPower?.schedule?.enabled);
+        setIdleWindows((config.minerPower?.schedule?.windows || []) as IdleWindowForm[]);
         setVacationModeEnabled(!!config.vacationMode?.enabled);
         setShowProfitability(!!config.ui?.showProfitability);
         if (config.profitability) {
@@ -249,6 +269,26 @@ export default function SettingsPage() {
       });
     } catch { /* ignore */ }
     finally { setSavingAutomation(false); toast('success', t('Réglages d’automatisation enregistrés', 'Automation settings saved')); }
+  };
+
+  const saveIdleSchedule = async () => {
+    setSavingIdle(true);
+    try {
+      const res = await fetch('/api/miner/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          minerPower: { schedule: { enabled: idleEnabled, windows: idleWindows } },
+        }),
+      });
+      if (!res.ok) throw new Error('save failed');
+      notifyConfigChanged();
+      toast('success', t('Créneaux de veille enregistrés', 'Idle windows saved'));
+    } catch {
+      toast('error', t('Échec de l\u2019enregistrement', 'Save failed'));
+    } finally {
+      setSavingIdle(false);
+    }
   };
 
   const saveTariff = async (nextId: string, nextDiscount: string, nextCustom: string) => {
@@ -504,6 +544,115 @@ export default function SettingsPage() {
                 <div>
                   <button onClick={saveAutomation} disabled={savingAutomation} style={primaryButton}>{savingAutomation ? t('Enregistrement...', 'Saving...') : t('Enregistrer', 'Save')}</button>
                 </div>
+
+                <section style={appCardStyle(28, '24px')}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <Moon style={{ width: 18, height: 18, color: 'var(--accent-blue)' }} />
+                    <h2 style={{ margin: 0, fontSize: 22, color: 'var(--foreground)' }}>{t('Veille programmée', 'Scheduled idle')}</h2>
+                  </div>
+                  <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.65 }}>
+                    {t('Pendant un créneau, les mineurs concernés descendent à leur fréquence minimale : le hashrate s’effondre, la consommation avec lui, et ils reprennent seuls leurs réglages à la fin. Un mineur arrêté à la main reste arrêté, aucun créneau ne le relance.', 'During a window, the listed miners drop to their minimum frequency: hashrate collapses, power with it, and they restore their own settings when it ends. A miner stopped by hand stays stopped — no window resumes it.')}
+                  </p>
+
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--foreground)', marginBottom: 20 }}>
+                    <input type="checkbox" checked={idleEnabled} onChange={(event) => setIdleEnabled(event.target.checked)} style={{ width: 16, height: 16, accentColor: '#6aa7ff' }} />
+                    {t('Activer les créneaux de veille', 'Enable idle windows')}
+                  </label>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    {idleWindows.length === 0 && (
+                      <div style={{ fontSize: 13, color: 'var(--muted)', padding: '14px 0' }}>
+                        {t('Aucun créneau. Ajoutes-en un pour mettre la flotte en veille la nuit, ou pendant les heures pleines.', 'No window yet. Add one to idle the fleet at night, or during peak hours.')}
+                      </div>
+                    )}
+                    {idleWindows.map((window, index) => (
+                      <div key={window.id} style={{ border: '1px solid #2c2926', borderRadius: 10, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                          <input
+                            value={window.label || ''}
+                            onChange={(e) => setIdleWindows((ws) => ws.map((w, i) => i === index ? { ...w, label: e.target.value } : w))}
+                            placeholder={t('Nom du créneau (nuit, heures pleines…)', 'Window name (night, peak hours…)')}
+                            style={{ flex: 1, minWidth: 200, background: '#050505', border: '1px solid #2c2926', borderRadius: 7, padding: '7px 11px', color: '#f2eae0', fontSize: 13.5, outline: 'none' }}
+                          />
+                          <button
+                            onClick={() => setIdleWindows((ws) => ws.filter((_, i) => i !== index))}
+                            style={{ background: 'none', border: 'none', color: '#8b827a', cursor: 'pointer', padding: 6 }}
+                            aria-label={t('Supprimer ce créneau', 'Remove this window')}
+                          >
+                            <Trash2 style={{ width: 16, height: 16 }} />
+                          </button>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--muted)' }}>
+                            {t('De', 'From')}
+                            <input
+                              type="number" min={0} max={23}
+                              value={window.startHour}
+                              onChange={(e) => setIdleWindows((ws) => ws.map((w, i) => i === index ? { ...w, startHour: Math.max(0, Math.min(23, Number(e.target.value) || 0)) } : w))}
+                              style={{ width: 62, background: '#050505', border: '1px solid #2c2926', borderRadius: 7, padding: '7px 9px', color: '#f2eae0', fontSize: 13.5, outline: 'none', fontFamily: 'monospace' }}
+                            />
+                            h
+                          </label>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--muted)' }}>
+                            {t('à', 'to')}
+                            <input
+                              type="number" min={0} max={23}
+                              value={window.endHour}
+                              onChange={(e) => setIdleWindows((ws) => ws.map((w, i) => i === index ? { ...w, endHour: Math.max(0, Math.min(23, Number(e.target.value) || 0)) } : w))}
+                              style={{ width: 62, background: '#050505', border: '1px solid #2c2926', borderRadius: 7, padding: '7px 9px', color: '#f2eae0', fontSize: 13.5, outline: 'none', fontFamily: 'monospace' }}
+                            />
+                            h
+                          </label>
+                          <div style={{ display: 'flex', gap: 5 }}>
+                            {DAY_INITIALS.map(([fr, en], day) => {
+                              const on = !window.days?.length || window.days.includes(day);
+                              return (
+                                <button
+                                  key={day}
+                                  onClick={() => setIdleWindows((ws) => ws.map((w, i) => {
+                                    if (i !== index) return w;
+                                    // Liste vide = tous les jours : on la developpe avant de retirer.
+                                    const days = w.days?.length ? w.days : [0, 1, 2, 3, 4, 5, 6];
+                                    const next = days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort();
+                                    return { ...w, days: next };
+                                  }))}
+                                  style={{
+                                    width: 28, height: 28, borderRadius: 7, fontSize: 12, cursor: 'pointer',
+                                    background: on ? 'rgba(106,167,255,0.16)' : 'transparent',
+                                    border: `1px solid ${on ? 'rgba(106,167,255,0.4)' : '#2c2926'}`,
+                                    color: on ? '#6aa7ff' : '#8b827a',
+                                  }}
+                                  title={t('Jour', 'Day')}
+                                >
+                                  {t(fr, en)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                          {window.minerIds?.length
+                            ? t(`${window.minerIds.length} mineur(s) concerné(s)`, `${window.minerIds.length} miner(s) affected`)
+                            : t('Toute la flotte', 'The whole fleet')}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
+                    <button
+                      onClick={() => setIdleWindows((ws) => [...ws, { id: `w${Date.now()}`, startHour: 23, endHour: 7 }])}
+                      style={{ padding: '9px 16px', background: 'transparent', border: '1px solid #2c2926', borderRadius: 8, color: '#f2eae0', fontSize: 14, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}
+                    >
+                      <Plus style={{ width: 15, height: 15 }} /> {t('Ajouter un créneau', 'Add a window')}
+                    </button>
+                    <button onClick={saveIdleSchedule} disabled={savingIdle} style={primaryButton}>
+                      {savingIdle ? t('Enregistrement...', 'Saving...') : t('Enregistrer les créneaux', 'Save windows')}
+                    </button>
+                  </div>
+                </section>
                 <Link href="/overclock" style={{ textDecoration: 'none' }}>
                   <section style={{ ...appCardStyle(28, '20px'), display: 'flex', alignItems: 'center', gap: 14, cursor: 'pointer' }}>
                     <div style={{ flexShrink: 0, width: 42, height: 42, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(247,147,26,0.12)', border: '1px solid rgba(247,147,26,0.22)' }}>
