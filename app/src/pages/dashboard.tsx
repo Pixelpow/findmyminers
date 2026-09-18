@@ -665,16 +665,6 @@ export default function DashboardPage() {
               </button>
               <button
                 type="button"
-                onClick={() => void runScan()}
-                disabled={scanning}
-                className="focus-ring p-1.5 rounded border bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50"
-                aria-label={t('Scanner le réseau', 'Scan the network')}
-                title={t('Scanner le réseau (ajout automatique)', 'Scan the network (auto-add)')}
-              >
-                <Radar className={`w-4 h-4 ${scanning ? 'animate-spin' : ''}`} />
-              </button>
-              <button
-                type="button"
                 onClick={() => void refetch()}
                 className="focus-ring p-1.5 rounded border bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
                 aria-label={t('Rafraîchir', 'Refresh')}
@@ -1028,7 +1018,22 @@ export default function DashboardPage() {
               <h3 className="text-base font-semibold text-slate-100">{t('Ajouter un mineur', 'Add a miner')}</h3>
               <button onClick={() => setShowAdd(false)} className="ml-auto p-1 text-slate-500 hover:text-slate-200"><X className="w-4 h-4" /></button>
             </div>
-            <p className="text-[13px] text-slate-400 mb-4">{t('Entre l’adresse IP du mineur. Pratique quand le scan réseau ne le trouve pas (Docker, VLAN, sous-réseau différent…).', 'Enter the miner’s IP address. Handy when the network scan can’t find it (Docker, VLAN, different subnet…).')}</p>
+            <p className="text-[13px] text-slate-400 mb-4">{t('Le scan trouve seul les mineurs du réseau local. Passe par l’adresse IP quand il n’y arrive pas : Docker, VLAN, autre sous-réseau.', 'The scan finds local miners on its own. Use the IP address when it cannot: Docker, VLAN, another subnet.')}</p>
+
+            <button
+              onClick={() => { setShowAdd(false); void runScan(); }}
+              disabled={scanning}
+              className="focus-ring w-full mb-5 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold bg-btc-500/15 text-btc-300 border border-btc-500/30 hover:bg-btc-500/25 transition-colors disabled:opacity-50"
+            >
+              <Radar className={`w-4 h-4 ${scanning ? 'animate-spin' : ''}`} />
+              {scanning ? t('Scan du réseau…', 'Scanning…') : t('Scanner le réseau', 'Scan the network')}
+            </button>
+
+            <div className="flex items-center gap-3 mb-4">
+              <div className="h-px flex-1 bg-white/10" />
+              <span className="kicker-sm">{t('ou par adresse', 'or by address')}</span>
+              <div className="h-px flex-1 bg-white/10" />
+            </div>
             <div className="space-y-3">
               <div>
                 <label className="block text-[12px] text-slate-400 mb-1.5">{t('Adresse IP', 'IP address')}</label>
@@ -1053,6 +1058,9 @@ export default function DashboardPage() {
               </div>
             </div>
             <div className="flex justify-end gap-2 mt-5">
+              <Link href="/discover" className="focus-ring mr-auto self-center text-[12px] text-slate-500 hover:text-btc-400 transition-colors">
+                {t('Assistant guidé', 'Guided wizard')} →
+              </Link>
               <button onClick={() => setShowAdd(false)} className="focus-ring px-4 py-2 rounded-lg text-sm text-slate-300 border border-white/10 hover:bg-white/[0.04]">{t('Annuler', 'Cancel')}</button>
               <button
                 onClick={() => void runAdd()}
