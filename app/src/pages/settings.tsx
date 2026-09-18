@@ -7,6 +7,7 @@ import { useToast } from '@/components/ToastProvider';
 import { appCardStyle } from '@/lib/styles';
 import { useLang } from '@/lib/i18n';
 import { TARIFFS, findTariff, effectiveEurKwh, TARIFF_GRID_DATE } from '@/lib/energy-tariffs';
+import { notifyConfigChanged } from '@/lib/use-smart-polling';
 
 type SettingsTab = 'general' | 'agent' | 'automation' | 'wallets' | 'preferences';
 type AgentData = {
@@ -273,6 +274,9 @@ export default function SettingsPage() {
         }),
       });
       if (!res.ok) throw new Error('save failed');
+      // Le bandeau et le dashboard relisent la rentabilite sans attendre leur
+      // prochain tour de boucle : le nouveau tarif s'applique sous les yeux.
+      notifyConfigChanged();
       toast('success', `${t('Tarif enregistré', 'Tariff saved')} — €${computed.toFixed(4)}/kWh`);
     } catch {
       toast('error', t('Échec de l\u2019enregistrement', 'Save failed'));
@@ -291,6 +295,7 @@ export default function SettingsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ui: { showProfitability: next } }),
       });
+      notifyConfigChanged();
       toast('success', next ? t('Estimations de rentabilité affichées', 'Profitability estimates shown') : t('Estimations de rentabilité masquées', 'Profitability estimates hidden'));
     } catch {
       setShowProfitability(!next);

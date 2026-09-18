@@ -16,6 +16,29 @@ export function setPollCache(key: string, value: unknown): void {
 }
 
 /**
+ * Signal « la configuration a change ».
+ *
+ * Les ecrans relisent la rentabilite toutes les 60 secondes. C'est suffisant
+ * pour suivre le cours du BTC, mais pas pour un reglage que l'utilisateur vient
+ * de changer : apres avoir choisi son tarif d'electricite, il voyait encore les
+ * anciens montants pendant une minute et concluait, a raison, que rien ne
+ * s'ajustait. La page qui enregistre previent donc les autres tout de suite.
+ */
+const CONFIG_CHANGED_EVENT = 'fmm:config-changed';
+
+export function notifyConfigChanged(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event(CONFIG_CHANGED_EVENT));
+}
+
+/** S'abonne au signal. Rend la fonction de desabonnement. */
+export function onConfigChanged(handler: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener(CONFIG_CHANGED_EVENT, handler);
+  return () => window.removeEventListener(CONFIG_CHANGED_EVENT, handler);
+}
+
+/**
  * Hook that polls a fetch function at a given interval,
  * automatically pausing when the browser tab is not visible.
  *

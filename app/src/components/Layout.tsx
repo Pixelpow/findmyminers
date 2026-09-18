@@ -19,7 +19,7 @@ import {
   ShoppingCart,
 } from 'lucide-react';
 import { buildFleetRecommendations, type AdvisorFleetMiner } from '@/lib/advisor';
-import { setPollCache } from '@/lib/use-smart-polling';
+import { setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useLang } from '@/lib/i18n';
 
 type NavItem = {
@@ -189,7 +189,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     };
     void load();
     const t = setInterval(load, 60_000);
-    return () => { cancelled = true; clearInterval(t); };
+    // Un reglage qui vient d'etre enregistre ne doit pas attendre le prochain
+    // tour de boucle pour apparaitre.
+    const unsubscribe = onConfigChanged(() => void load());
+    return () => { cancelled = true; clearInterval(t); unsubscribe(); };
   }, []);
 
   // Live UTC clock (client-only — starts empty so SSR markup matches)

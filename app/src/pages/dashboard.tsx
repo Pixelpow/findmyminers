@@ -24,7 +24,7 @@ import {
 import { buildFleetRecommendations, type AdvisorRecommendation } from '@/lib/advisor';
 import { TIER_META, type OcTier } from '@/lib/overclock';
 import { formatDiff, formatTime, fmtCompact, fmtHash } from '@/lib/format';
-import { useSmartPolling, getPollCache, setPollCache } from '@/lib/use-smart-polling';
+import { useSmartPolling, getPollCache, setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
 import { useT, useLang } from '@/lib/i18n';
 import { SmoothSpark, HealthGauge } from '@/components/nova-ui';
@@ -245,7 +245,10 @@ export default function DashboardPage() {
     };
     void load();
     const t = setInterval(load, 60_000);
-    return () => { cancelled = true; clearInterval(t); };
+    // Un reglage qui vient d'etre enregistre ne doit pas attendre le prochain
+    // tour de boucle pour apparaitre.
+    const unsubscribe = onConfigChanged(() => void load());
+    return () => { cancelled = true; clearInterval(t); unsubscribe(); };
   }, []);
 
   // Live feed (60s)
