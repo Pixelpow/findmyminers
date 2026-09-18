@@ -57,8 +57,26 @@ type FleetMiner = {
   sparkline24h?: number[];
 };
 
+/**
+ * Mineur vu par le pool mais injoignable en local — typiquement un NerdNOS,
+ * qui n'ouvre aucun port une fois configuré. Lecture seule : sans accès
+ * direct, aucune action de pilotage n'est possible.
+ */
+type ObservedMiner = {
+  id: string;
+  name: string;
+  walletAddress: string;
+  userAgent: string;
+  hashrateTHs: number;
+  bestShare: number;
+  sessionSeconds: number;
+  lastSeen: number;
+  source: 'pool';
+};
+
 type FleetData = {
   fleet: FleetMiner[];
+  poolWorkers?: ObservedMiner[];
   totals: {
     miners: number;
     online: number;
@@ -304,6 +322,7 @@ export default function DashboardPage() {
   };
 
   const fleet = useMemo(() => fleetData?.fleet ?? [], [fleetData]);
+  const poolWorkers = useMemo(() => fleetData?.poolWorkers ?? [], [fleetData]);
   const totals = fleetData?.totals;
   const total = totals?.miners || 0;
   const online = totals?.online || 0;
@@ -929,6 +948,38 @@ export default function DashboardPage() {
                       </tr>
                     );
                   })}
+
+                  {/* Mineurs vus par le pool, sans accès local : pas d'action
+                      possible, et les colonnes qu'on ne peut pas mesurer
+                      restent vides plutôt que remplies de zéros trompeurs. */}
+                  {poolWorkers.map((worker) => (
+                    <tr key={worker.id} className="hover:bg-white/[0.02] transition-colors">
+                      <td className="py-4 px-5">
+                        <div className="w-1.5 h-1.5 rounded-full bg-copper-500" />
+                      </td>
+                      <td className="py-4 px-5">
+                        <div className="font-medium font-sans flex items-center gap-2 text-slate-300">
+                          {worker.name}
+                          <span className="kicker-sm" style={{ letterSpacing: '1px' }}>{t('vu par le pool', 'seen by pool')}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-500">{worker.userAgent}</div>
+                      </td>
+                      <td className="py-4 px-5 text-slate-500" title={worker.walletAddress}>
+                        {worker.walletAddress.slice(0, 8)}…{worker.walletAddress.slice(-4)}
+                      </td>
+                      <td className="py-4 px-5 text-right text-slate-300">{fmtHash(worker.hashrateTHs)}</td>
+                      <td className="py-4 px-5 text-right text-slate-600">—</td>
+                      <td className="py-4 px-5 text-right text-slate-600">—</td>
+                      <td className="py-4 px-5 text-right text-slate-600">—</td>
+                      <td className="py-4 px-5 text-right text-slate-600">—</td>
+                      <td className={`py-4 px-5 text-right font-semibold ${worker.bestShare > 0 ? 'text-gold-400' : 'text-slate-500'}`}>
+                        {worker.bestShare > 0 ? formatDiff(worker.bestShare) : '—'}
+                      </td>
+                      <td className="py-4 px-5 text-right text-slate-600">—</td>
+                      <td className="py-4 px-5 text-center text-slate-600">—</td>
+                      <td className="py-4 px-5 text-center text-slate-600">—</td>
+                    </tr>
+                  ))}
                 </tbody>
               )}
             </table>

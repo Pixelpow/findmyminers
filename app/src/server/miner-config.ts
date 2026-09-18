@@ -96,6 +96,13 @@ export type DashboardConfig = {
   ocSchedule?: OcSchedule;
   autoReboot?: { enabled: boolean };
   vacationMode?: { enabled: boolean };
+  /**
+   * Mineurs observés via l'API publique d'un pool solo, pour les appareils
+   * qu'aucun scan local ne peut voir (NerdNOS et assimilés).
+   * `extraWallets` couvre les mineurs dont aucune machine locale ne partage
+   * le wallet.
+   */
+  poolWatch?: { enabled: boolean; apiUrl?: string; extraWallets?: string[] };
   walletAddresses?: string[];
 };
 
@@ -209,6 +216,9 @@ export async function updateDashboardConfig(partial: Partial<DashboardConfig>, o
     autoReboot: partial.autoReboot !== undefined
       ? { ...(current.autoReboot || { enabled: false }), ...partial.autoReboot }
       : current.autoReboot,
+    poolWatch: partial.poolWatch !== undefined
+      ? { ...(current.poolWatch || { enabled: true }), ...partial.poolWatch }
+      : current.poolWatch,
     vacationMode: partial.vacationMode !== undefined
       ? { ...(current.vacationMode || { enabled: false }), ...partial.vacationMode }
       : current.vacationMode,

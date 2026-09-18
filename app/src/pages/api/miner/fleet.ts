@@ -10,6 +10,7 @@ import { notifyRecordDiffChanges } from '@/server/push-notifications';
 import { pollMiner, getDriverForMiner } from '@/server/drivers';
 import { ensureMinerProtocols } from '@/server/detect-protocols';
 import { enforceOcSchedule, activeTierForSchedule } from '@/server/overclock-scheduler';
+import { fetchPoolWorkers, selectOwnWorkers, workerKey, DEFAULT_POOL_API, type ObservedMiner } from '@/server/pool-workers';
 
 /**
  * In-memory tracking of when miners were last seen online (for auto-reboot).
@@ -246,6 +247,39 @@ async function buildFleetPayload(orgId: string) {
       }),
     );
 
+    // Mineurs vus par le pool mais injoignables en local (NerdNOS et
+     // assimilés, qui n'ouvrent aucun port une fois configurés).
+    let poolWorkers: ObservedMiner[] = [];
+    const poolWatch = config.poolWatch;
+    if (poolWatch?.enabled !== false) {
+      try {
+        // Wallets connus : ceux que les mineurs locaux déclarent, plus ceux
+        // saisis à la main pour les appareils sans équivalent local.
+        // Certains drivers renvoient « wallet.worker » entier comme accountKey :
+        // on ne garde que la partie avant le point, sinon aucune correspondance
+        // avec les adresses du pool.
+        const walletOf = (key: string) => key.split('.')[0].trim();
+        const wallets = new Set<string>();
+        for (const miner of fleet) {
+          if (miner.accountKey) wallets.add(walletOf(miner.accountKey));
+        }
+        for (const extra of poolWatch?.extraWallets || []) {
+          if (extra.trim()) wallets.add(extra.trim());
+        }
+
+        const localKeys = new Set<string>();
+        for (const miner of fleet) {
+          if (miner.accountKey) localKeys.add(workerKey(walletOf(miner.accountKey), miner.name));
+        }
+
+        const all = await fetchPoolWorkers(poolWatch?.apiUrl || DEFAULT_POOL_API);
+        poolWorkers = selectOwnWorkers(all, wallets, localKeys);
+      } catch {
+        // Le pool ne doit jamais faire échouer l'affichage de la flotte locale.
+        poolWorkers = [];
+      }
+    }
+
     // Aggregate fleet totals
     const totalHashrate = fleet.reduce((sum, m) => sum + (m.latest?.hashrateTHs || 0), 0);
     const totalPower = fleet.reduce((sum, m) => sum + (m.latest?.powerW || 0), 0);
@@ -302,6 +336,7 @@ async function buildFleetPayload(orgId: string) {
         totalAccepted,
         bestShareFleet,
       },
+      poolWorkers,
       nightModeActive,
       ocScheduleEnabled: config.ocSchedule?.enabled || false,
       ocActiveTier: ocActive ? { tier: ocActive.tier, label: ocActive.label, source: ocActive.source } : null,
