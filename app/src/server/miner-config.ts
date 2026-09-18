@@ -2,6 +2,8 @@ import fs from 'fs/promises';
 import path from 'path';
 
 /** Wire protocol used to reach a miner (matches a registered driver). */
+import type { MinerPowerConfig } from '@/server/miner-power';
+
 export type MinerProtocol = 'cgminer' | 'axeos' | 'whatsminer' | 'antminer' | 'thoros';
 
 export type MinerNode = {
@@ -103,6 +105,8 @@ export type DashboardConfig = {
    * le wallet.
    */
   poolWatch?: { enabled: boolean; apiUrl?: string; apiUrls?: string[]; extraWallets?: string[] };
+  /** Veille et arret des mineurs, a la main ou par creneaux. */
+  minerPower?: MinerPowerConfig;
   walletAddresses?: string[];
 };
 
@@ -219,6 +223,17 @@ export async function updateDashboardConfig(partial: Partial<DashboardConfig>, o
     poolWatch: partial.poolWatch !== undefined
       ? { ...(current.poolWatch || { enabled: true }), ...partial.poolWatch }
       : current.poolWatch,
+    minerPower: partial.minerPower !== undefined
+      ? {
+          ...(current.minerPower || {}),
+          ...partial.minerPower,
+          // Les etats se fusionnent par mineur : ecrire l'un ne doit pas
+          // effacer les autres.
+          states: partial.minerPower.states !== undefined
+            ? { ...(current.minerPower?.states || {}), ...partial.minerPower.states }
+            : current.minerPower?.states,
+        }
+      : current.minerPower,
     vacationMode: partial.vacationMode !== undefined
       ? { ...(current.vacationMode || { enabled: false }), ...partial.vacationMode }
       : current.vacationMode,

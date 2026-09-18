@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireAuth } from '@/server/saas-auth';
-import { readDashboardConfig } from '@/server/miner-config';
+import { readDashboardConfig, updateDashboardConfig } from '@/server/miner-config';
 import { sendCgminerCommand } from '@/server/cgminer';
 import { appendTelemetry, readTelemetry, average, getPointsForRange, type MinerSnapshot } from '@/server/telemetry-store';
 import { computeProfitability } from '@/server/profitability';
@@ -10,6 +10,7 @@ import { notifyRecordDiffChanges } from '@/server/push-notifications';
 import { pollMiner, getDriverForMiner } from '@/server/drivers';
 import { ensureMinerProtocols } from '@/server/detect-protocols';
 import { enforceOcSchedule, activeTierForSchedule } from '@/server/overclock-scheduler';
+import { enforceMinerPower, desiredMode, type PowerRestorePoint } from '@/server/miner-power';
 import { fetchPoolWorkersFrom, selectOwnWorkers, DEFAULT_POOL_APIS, type ObservedMiner } from '@/server/pool-workers';
 
 /**
@@ -214,6 +215,9 @@ async function buildFleetPayload(orgId: string) {
           protocol: driver.protocol,
           driverLabel: driver.label,
           capabilities: driver.capabilities,
+          // Veille, arret ou minage : l'etat voulu maintenant, creneau du
+          // calendrier compris.
+          powerMode: desiredMode(miner.id, config.minerPower),
           managedBy: miner.managedBy || 'direct',
           model,
           chipType: chipType || undefined,
@@ -329,6 +333,31 @@ async function buildFleetPayload(orgId: string) {
         if (ct) chipByMiner[m.id] = ct;
       });
       void enforceOcSchedule({ orgId, schedule: config.ocSchedule, miners: enabledMiners, chipByMiner });
+    }
+
+    // Veille et arret programmes. Comme l'overclock, l'application part du
+    // poll : le calendrier tient meme navigateur ferme. Le mode vacances,
+    // lui, prend la main sur tout le reste.
+    if (!config.vacationMode?.enabled) {
+      const chipOf: Record<string, string> = {};
+      const currentByMiner: Record<string, PowerRestorePoint> = {};
+      for (const m of fleet) {
+        if (m.chipType) chipOf[m.id] = m.chipType;
+        currentByMiner[m.id] = {
+          frequencyMHz: m.frequencyMHz,
+          coreVoltageMV: m.coreVoltageMV,
+        };
+      }
+      void enforceMinerPower({
+        orgId,
+        power: config.minerPower,
+        miners: enabledMiners,
+        chipByMiner: chipOf,
+        currentByMiner,
+        persist: async (minerId, state) => {
+          await updateDashboardConfig({ minerPower: { states: { [minerId]: state } } }, orgId);
+        },
+      });
     }
 
     return {

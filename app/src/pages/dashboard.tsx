@@ -3,6 +3,9 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
+  Pause,
+  Play,
+  Square,
   TrendingUp,
   AlertCircle,
   AlertTriangle,
@@ -52,6 +55,9 @@ type FleetMiner = {
     avgHashrate24h?: number;
   } | null;
   fanRpm?: number;
+  powerMode?: 'mining' | 'idle' | 'stopped';
+  frequencyMHz?: number;
+  coreVoltageMV?: number;
   sparkline24h?: number[];
 };
 
@@ -141,6 +147,49 @@ const FILTERS = ['all', 'online', 'issues'] as const;
 type Filter = typeof FILTERS[number];
 
 type SortKey = 'name' | 'hashrate' | 'temp' | 'power' | 'efficiency' | 'health';
+
+/**
+ * Mise en veille, arret et reprise.
+ *
+ * Un clic met en veille, un second arrete franchement, un troisieme reprend.
+ * La veille se leve toute seule a la fin d'un creneau du calendrier ;
+ * l'arret, lui, ne se leve que d'ici.
+ */
+function PowerButton({ miner, onChange }: { miner: FleetMiner; onChange: (m: FleetMiner, mode: 'mining' | 'idle' | 'stopped') => Promise<void> }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const mode = miner.powerMode || 'mining';
+  const next = mode === 'mining' ? 'idle' : mode === 'idle' ? 'stopped' : 'mining';
+
+  const label = mode === 'mining'
+    ? t('Mettre en veille', 'Set idle')
+    : mode === 'idle'
+      ? t('En veille — cliquer pour arrêter', 'Idle — click to stop')
+      : t('Arrêté — cliquer pour reprendre', 'Stopped — click to resume');
+
+  const tone = mode === 'mining'
+    ? 'text-slate-600 hover:text-amber-400'
+    : mode === 'idle'
+      ? 'text-amber-400 hover:text-rose-400'
+      : 'text-rose-400 hover:text-emerald-400';
+
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={async (e) => {
+        e.stopPropagation();
+        setBusy(true);
+        try { await onChange(miner, next); } finally { setBusy(false); }
+      }}
+      className={`focus-ring p-1.5 rounded transition-colors disabled:opacity-40 ${tone}`}
+      aria-label={label}
+      title={label}
+    >
+      {mode === 'mining' ? <Pause className="w-3.5 h-3.5" /> : mode === 'idle' ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+    </button>
+  );
+}
 
 /** Bouton de redémarrage à double clic (évite les accidents). */
 function RebootButton({ miner, onReboot }: { miner: FleetMiner; onReboot: (m: FleetMiner) => Promise<void> }) {
@@ -314,6 +363,35 @@ export default function DashboardPage() {
     } catch { /* ignore */ }
     finally { setScanning(false); }
   };
+
+  // Veille / arret / reprise d'un mineur.
+  const handlePower = useCallback(async (miner: FleetMiner, mode: 'mining' | 'idle' | 'stopped') => {
+    try {
+      const res = await fetch('/api/miner/power', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          minerId: miner.id,
+          mode,
+          frequencyMHz: miner.frequencyMHz,
+          coreVoltageMV: miner.coreVoltageMV,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast('error', json.error || t('Commande refusée', 'Command refused'));
+        return;
+      }
+      toast('success', mode === 'mining'
+        ? t(`${miner.name} reprend`, `${miner.name} resuming`)
+        : mode === 'idle'
+          ? t(`${miner.name} en veille`, `${miner.name} idle`)
+          : t(`${miner.name} arrêté`, `${miner.name} stopped`));
+      void refetch();
+    } catch {
+      toast('error', t('Mineur injoignable', 'Miner unreachable'));
+    }
+  }, [refetch, toast, t]);
 
   const runAdd = async () => {
     const ip = addIp.trim();
@@ -873,6 +951,7 @@ export default function DashboardPage() {
                         <td className={`py-4 px-5 text-right font-semibold ${diff > 0 ? 'text-gold-400' : 'text-slate-500'}`}>{diff > 0 ? formatDiff(diff) : '—'}</td>
                         <td className="py-4 px-5 text-center">
                           <div className="flex items-center justify-center gap-1">
+                            <PowerButton miner={miner} onChange={handlePower} />
                             <RebootButton miner={miner} onReboot={handleReboot} />
                             <DeleteButton miner={miner} onRemove={handleRemove} />
                           </div>
