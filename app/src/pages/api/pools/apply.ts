@@ -11,6 +11,43 @@ import { executeMinerAction, isMinerActionSupported, unsupportedReason } from '@
 
 const MAX_MINERS = 100;
 
+/**
+ * Nom de worker deduit du nom du mineur.
+ *
+ * La plupart des firmwares laissent « worker » par defaut. Toute une flotte
+ * finit donc sous un seul nom cote pool : impossible d'y reconnaitre une
+ * machine, et impossible pour l'application d'apparier ce que le pool voit
+ * avec ce qu'elle interroge en local. Un nom tire du mineur regle les deux.
+ *
+ * Le stratum tolere mal les caracteres exotiques : on reduit a l'alphanumerique
+ * et au tiret, en bornant la longueur. Deux machines homonymes — trois Bitaxe,
+ * par exemple — sont departagees par le dernier octet de leur adresse.
+ */
+function workerNameFor(name: string, ip: string, taken: Set<string>): string {
+  const base = (name || 'miner')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 16) || 'miner';
+
+  if (!taken.has(base)) {
+    taken.add(base);
+    return base;
+  }
+  const octet = ip.split('.').pop() || String(taken.size);
+  let candidate = `${base}-${octet}`;
+  let n = 2;
+  while (taken.has(candidate)) candidate = `${base}-${octet}-${n++}`;
+  taken.add(candidate);
+  return candidate;
+}
+
+/** Remplace le suffixe worker d'un identifiant « wallet.worker ». */
+function withWorker(user: string, worker: string): string {
+  const wallet = user.split('.')[0].trim();
+  return `${wallet}.${worker}`;
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -36,11 +73,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'pool.user (wallet.worker) requis' });
   }
 
-  const value = JSON.stringify({
-    url: pool.url.trim(),
-    user: pool.user.trim(),
-    pass: typeof pool.pass === 'string' && pool.pass ? pool.pass : 'x',
-  });
+  // Quand il est demande, chaque mineur recoit son propre nom de worker au
+  // lieu du meme pour toute la flotte.
+  const perMinerWorker = body.perMinerWorker === true;
+  const url = pool.url.trim();
+  const pass = typeof pool.pass === 'string' && pool.pass ? pool.pass : 'x';
+  const user = pool.user.trim();
+  const taken = new Set<string>();
 
   try {
     const config = await readDashboardConfig(orgId);
@@ -55,8 +94,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return { minerId, name: miner.name, ok: false, error: unsupportedReason(miner, 'setpool') };
       }
       try {
+        const minerUser = perMinerWorker
+          ? withWorker(user, workerNameFor(miner.name, miner.ip, taken))
+          : user;
+        const value = JSON.stringify({ url, user: minerUser, pass });
         const outcome = await executeMinerAction({ miner, orgId, action: 'setpool', value });
-        return { minerId, name: miner.name, ok: true, queued: outcome.queued || false };
+        return { minerId, name: miner.name, ok: true, queued: outcome.queued || false, worker: minerUser };
       } catch (error) {
         return {
           minerId,

@@ -136,6 +136,9 @@ export default function PoolsPage() {
   const [applyTargets, setApplyTargets] = useState<ApplyTarget[]>([]);
   const [applySelected, setApplySelected] = useState<Set<string>>(new Set());
   const [applyWorker, setApplyWorker] = useState('');
+  // Un nom de worker par machine plutot que le meme pour toute la flotte : le
+  // pool devient lisible, et l'application peut apparier ce qu'il voit.
+  const [perMinerWorker, setPerMinerWorker] = useState(true);
   const [applyBusy, setApplyBusy] = useState(false);
   const [applyResults, setApplyResults] = useState<ApplyResult[] | null>(null);
 
@@ -177,6 +180,7 @@ export default function PoolsPage() {
         body: JSON.stringify({
           minerIds: [...applySelected],
           pool: { url: applyPool.url, user: applyWorker.trim(), pass: applyPool.password || 'x' },
+          perMinerWorker,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -782,6 +786,21 @@ export default function PoolsPage() {
                   placeholder="wallet.worker1"
                   className="focus-ring bg-obsidian-950 border border-white/10 rounded-lg py-2.5 px-3.5 text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:border-btc-500/40"
                 />
+              </label>
+
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={perMinerWorker}
+                  onChange={(event) => setPerMinerWorker(event.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-btc-500 shrink-0"
+                />
+                <span className="text-[12.5px] text-slate-400 leading-relaxed">
+                  {t('Donner à chaque mineur son propre nom de worker', 'Give each miner its own worker name')}
+                  <span className="block text-slate-500 mt-0.5">
+                    {t('L’adresse reste la même, seul le suffixe change : le nom de la machine remplace « worker ». Sans ça, toutes tes machines portent le même nom sur le pool et deviennent impossibles à distinguer.', 'The address stays the same, only the suffix changes: the machine’s name replaces “worker”. Without it, every machine shares one name on the pool and none can be told apart.')}
+                  </span>
+                </span>
               </label>
 
               <div>

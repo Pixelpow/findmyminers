@@ -44,20 +44,62 @@ export type ObservedMiner = {
   source: 'pool';
 };
 
-export const DEFAULT_POOL_API = 'https://findmyblock.xyz/api/pool/miners';
+/**
+ * Pools solo dont on sait lire la liste publique des sessions.
+ *
+ * Rien n'est code en dur sur un pool particulier : l'endpoint est deduit de
+ * l'adresse que les mineurs utilisent DEJA. Un utilisateur sur un pool absent
+ * de cette table saisit simplement son URL dans les reglages.
+ *
+ * La cle est le domaine enregistrable, la valeur sait fabriquer l'URL de
+ * l'API a partir de l'hote stratum complet.
+ */
+const KNOWN_POOL_APIS: Record<string, (host: string, domain: string) => string> = {
+  'findmyblock.xyz': (host, domain) => {
+    // « eu.bch.findmyblock.xyz » → l'API vit sur « bch.findmyblock.xyz » ;
+    // le prefixe de region ne compte pas, le nom de chaine si.
+    const labels = host.split('.').slice(0, -domain.split('.').length);
+    const chain = labels.filter((l) => !REGION_LABELS.has(l.toLowerCase())).pop();
+    return `https://${chain ? `${chain}.` : ''}${domain}/api/pool/miners`;
+  },
+};
 
-/** Pools surveilles par defaut : findmyblock cote BTC et cote BCH. */
-export const DEFAULT_POOL_APIS = [
-  DEFAULT_POOL_API,
-  'https://bch.findmyblock.xyz/api/pool/miners',
-];
+const REGION_LABELS = new Set(['eu', 'us', 'na', 'ap', 'asia', 'www', 'stratum', 'pool', 'solo']);
+
+/** Hote stratum → URL de l'API du pool, si on sait la deduire. */
+export function poolApiForHost(stratumUrl: string): string | null {
+  const match = stratumUrl.match(/^(?:[a-z+]+:\/\/)?([^:/]+)/i);
+  const host = (match ? match[1] : stratumUrl).toLowerCase();
+  for (const domain of Object.keys(KNOWN_POOL_APIS)) {
+    if (host === domain || host.endsWith(`.${domain}`)) {
+      return KNOWN_POOL_APIS[domain](host, domain);
+    }
+  }
+  return null;
+}
+
+/**
+ * Endpoints a interroger pour une flotte : ceux deduits des pools que les
+ * mineurs utilisent, plus ceux saisis a la main.
+ */
+export function poolApisForFleet(poolUrls: string[], extra: string[] = []): string[] {
+  const set = new Set<string>();
+  for (const url of poolUrls) {
+    const api = url && poolApiForHost(url);
+    if (api) set.add(api);
+  }
+  for (const url of extra) {
+    if (url.trim()) set.add(url.trim());
+  }
+  return [...set];
+}
 
 const CACHE_TTL_MS = 60_000;
 /** Une entree de cache par endpoint : une flotte peut miner sur plusieurs pools. */
 const cache = new Map<string, { at: number; workers: PoolWorker[] }>();
 
 /** Lit la liste des sessions d'un pool, avec un cache d'une minute. */
-export async function fetchPoolWorkers(apiUrl = DEFAULT_POOL_API, timeoutMs = 8000): Promise<PoolWorker[]> {
+export async function fetchPoolWorkers(apiUrl: string, timeoutMs = 8000): Promise<PoolWorker[]> {
   const known = cache.get(apiUrl);
   if (known && Date.now() - known.at < CACHE_TTL_MS) return known.workers;
 
