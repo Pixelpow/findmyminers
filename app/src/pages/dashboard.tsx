@@ -7,8 +7,6 @@ import {
   AlertCircle,
   AlertTriangle,
   Info,
-  ArrowRight,
-  Bot,
   Search,
   Radar,
   CheckCircle2,
@@ -27,7 +25,7 @@ import { formatDiff, formatTime, fmtCompact, fmtHash } from '@/lib/format';
 import { useSmartPolling, getPollCache, setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
 import { useT, useLang } from '@/lib/i18n';
-import { SmoothSpark, HealthGauge } from '@/components/nova-ui';
+import { SmoothSpark } from '@/components/nova-ui';
 
 type FleetMiner = {
   id: string;
@@ -113,13 +111,30 @@ const FEED_TONES: Record<string, { label: string; labelEn: string; chip: string;
   'daily-report': { label: 'SYSTÈME', labelEn: 'SYSTEM', chip: 'bg-slate-500/10 text-slate-400 border-slate-500/20', dot: 'bg-slate-500' },
 };
 
-const fmtEur0 = (n?: number) =>
-  n === undefined || Number.isNaN(n) ? '—' : `€${n.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 
 function poolHost(url: string): string {
   const match = url.match(/^(?:[a-z+]+:\/\/)?([^:/]+)/i);
-  const host = match ? match[1] : url;
-  return host.length > 20 ? `${host.slice(0, 18)}...` : host;
+  return match ? match[1] : url;
+}
+
+/**
+ * Nom court et distinctif d'un pool.
+ *
+ * Six lignes qui affichent « eu.bch.findmyblock... » repetent surtout du
+ * bruit : le prefixe de region et l'extension sont les memes partout. On ne
+ * garde que ce qui distingue reellement un pool d'un autre — le domaine, et
+ * le sous-domaine quand il porte une information (la chaine, ici « bch »).
+ */
+function poolLabel(url: string): string {
+  const host = poolHost(url);
+  const parts = host.split('.').filter(Boolean);
+  if (parts.length <= 2) return parts.join('.');
+  // Dernier label = extension, avant-dernier = domaine. On remonte d'un cran
+  // de plus si ce label n'est pas un simple prefixe de region.
+  const domain = parts[parts.length - 2];
+  const previous = parts[parts.length - 3];
+  const REGIONS = new Set(['eu', 'us', 'na', 'ap', 'asia', 'www', 'stratum', 'pool']);
+  return previous && !REGIONS.has(previous.toLowerCase()) ? `${previous}.${domain}` : domain;
 }
 
 const FILTERS = ['all', 'online', 'issues'] as const;
@@ -156,7 +171,7 @@ function RebootButton({ miner, onReboot }: { miner: FleetMiner; onReboot: (m: Fl
       className={`focus-ring p-1 rounded transition-all ${
         confirm
           ? 'text-rose-400 bg-rose-500/10 border border-rose-500/30 opacity-100'
-          : 'text-slate-500 hover:text-white opacity-0 group-hover:opacity-100'
+          : 'text-slate-600 hover:text-white'
       }`}
     >
       <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
@@ -193,7 +208,7 @@ function DeleteButton({ miner, onRemove }: { miner: FleetMiner; onRemove: (m: Fl
       className={`focus-ring p-1 rounded transition-all ${
         confirm
           ? 'text-rose-400 bg-rose-500/10 border border-rose-500/30 opacity-100'
-          : 'text-slate-500 hover:text-rose-400 opacity-0 group-hover:opacity-100'
+          : 'text-slate-600 hover:text-rose-400'
       }`}
     >
       <Trash2 className="w-3.5 h-3.5" />
@@ -330,7 +345,6 @@ export default function DashboardPage() {
   const total = totals?.miners || 0;
   const online = totals?.online || 0;
   const offline = Math.max(0, total - online);
-  const avgTemp = totals?.avgTempC || 0;
   const powerW = totals?.powerW || 0;
 
   const recommendations = useMemo(() => buildFleetRecommendations(fleet, total, t), [fleet, total, t]);
@@ -349,8 +363,16 @@ export default function DashboardPage() {
   }, [fleet]);
 
   const sparkAvg = fleetSpark.length ? fleetSpark.reduce((s, v) => s + v, 0) / fleetSpark.length : 0;
-  const sparkPeak = fleetSpark.length ? Math.max(...fleetSpark) : 0;
-  const sparkDip = fleetSpark.length ? Math.min(...fleetSpark) : 0;
+  // Un hashrate brut ne se juge pas : il se compare. L'écart à la moyenne des
+  // dernières 24 h est ce qui dit, d'un coup d'œil, si la flotte produit
+  // normalement — bien mieux que le chiffre lui-même.
+  const hashrateDrift = sparkAvg > 0 && (totals?.hashrateTHs || 0) > 0
+    ? (((totals?.hashrateTHs || 0) - sparkAvg) / sparkAvg) * 100
+    : null;
+  // Efficacité de la flotte entière, en joules par térahash.
+  const fleetEfficiency = (totals?.hashrateTHs || 0) > 0 && powerW > 0
+    ? powerW / (totals?.hashrateTHs || 1)
+    : null;
 
   // Probabilité de trouver au moins un bloc (processus de Poisson) :
   // λ = hashrate / (difficulté × 2^32) blocs/s, P(T) = 1 − e^(−λT).
@@ -376,20 +398,8 @@ export default function DashboardPage() {
     return `${t('1 sur', '1 in')} ${fmtCompact(Math.round(1 / p))}`;
   };
 
-  const elecCostHour = powerW > 0 && profit?.config?.elecCostEurKwh !== undefined
-    ? (powerW / 1000) * profit.config.elecCostEurKwh
-    : null;
-  const netDaily = profit?.totals?.dailyNetEur;
-  const grossDaily = profit?.totals?.dailyGrossEur
-    ?? (netDaily !== undefined ? netDaily + (profit?.totals?.dailyElecCostEur || 0) : undefined);
-  const showProfit = profit?.config?.showProfitability ?? false;
   // Métrique clé du solo mining : le meilleur partage de la flotte (« ticket de loterie »).
-  const fleetBestDiff = fleet.reduce((max, m) => Math.max(max, m.latest?.bestShare || 0), 0);
   // Appuis des cartes KPI (mise en page findmyblock : un chiffre héros + deux sous-stats).
-  const maxTemp = fleet.reduce((mx, m) => Math.max(mx, m.latest?.tempMax ?? m.latest?.tempAvg ?? 0), 0);
-  const elecCostDay = elecCostHour !== null ? elecCostHour * 24 : null;
-  const netDifficulty = profit?.crypto?.difficulty || 0;
-  const diffGap = fleetBestDiff > 0 && netDifficulty > 0 ? netDifficulty / fleetBestDiff : null;
 
   // Lignes du tableau : filtre + recherche, puis tri choisi (ou problèmes d'abord par défaut)
   const visibleFleet = useMemo(() => {
@@ -513,8 +523,9 @@ export default function DashboardPage() {
 
       <div className="space-y-8">
 
-      {/* Rangée KPI — chiffre héros Inter serré + deux appuis, comme findmyblock */}
-      <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-5">
+      {/* Rangée KPI — trois questions, pas six chiffres : la flotte est-elle
+          entière, produit-elle normalement, y a-t-il quelque chose à faire. */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
 
         {/* Flotte active */}
         <div className="nova-glass p-5 flex flex-col min-h-[172px]">
@@ -538,6 +549,11 @@ export default function DashboardPage() {
           <div className="num-hero mt-4 flex items-baseline gap-1.5">
             {loading ? '—' : (totals?.hashrateTHs || 0).toFixed(1)}
             <span className="num-hero-unit">TH/s</span>
+            {hashrateDrift !== null && (
+              <span className={`num-hero-unit ${hashrateDrift <= -5 ? 'text-amber-400' : hashrateDrift >= 5 ? 'text-emerald-400' : ''}`}>
+                {hashrateDrift >= 0 ? '+' : ''}{hashrateDrift.toFixed(0)} %
+              </span>
+            )}
           </div>
           <div className="h-7 w-full mt-3">
             {fleetSpark.length > 1 ? (
@@ -550,91 +566,14 @@ export default function DashboardPage() {
           </div>
           <div className="mt-auto pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-3">
             <div>
-              <div className="kicker-sm">{t('Moy. 24h', '24h avg')}</div>
-              <div className="num-sub mt-1">{sparkAvg > 0 ? sparkAvg.toFixed(1) : '—'}</div>
+              <div className="kicker-sm">{t('Conso', 'Power')}</div>
+              <div className="num-sub mt-1">{loading ? '—' : `${powerW.toFixed(0)} W`}</div>
             </div>
             <div>
-              <div className="kicker-sm">{t('Pic 24h', '24h peak')}</div>
-              <div className="num-sub mt-1">{sparkPeak > 0 ? sparkPeak.toFixed(1) : '—'}</div>
+              <div className="kicker-sm">{t('Efficacité', 'Efficiency')}</div>
+              <div className="num-sub mt-1">{fleetEfficiency !== null ? `${fleetEfficiency.toFixed(1)} J/TH` : '—'}</div>
             </div>
           </div>
-        </div>
-
-        {/* Conso totale */}
-        <div className="nova-glass p-5 flex flex-col min-h-[172px]">
-          <div className="kicker">{t('Conso totale', 'Total power')}</div>
-          <div className="num-hero mt-4 flex items-baseline gap-1.5">
-            {loading ? '—' : powerW >= 10_000 ? (powerW / 1000).toFixed(2) : powerW.toFixed(0)}
-            <span className="num-hero-unit">{powerW >= 10_000 ? 'kW' : 'W'}</span>
-          </div>
-          <div className="mt-auto pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-3">
-            <div>
-              <div className="kicker-sm">{t('Coût / h', 'Cost / h')}</div>
-              <div className="num-sub mt-1">{elecCostHour !== null ? `€${elecCostHour.toFixed(2)}` : '—'}</div>
-            </div>
-            <div>
-              <div className="kicker-sm">{t('Coût / jour', 'Cost / day')}</div>
-              <div className="num-sub mt-1">{elecCostDay !== null ? `€${elecCostDay.toFixed(2)}` : '—'}</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Temp moyenne */}
-        <div className="nova-glass p-5 flex flex-col min-h-[172px]">
-          <div className="kicker">{t('Temp moyenne', 'Avg temp')}</div>
-          <div className={`num-hero mt-4 flex items-baseline gap-1.5 ${
-            avgTemp >= 85 ? 'text-rose-400 glow-rose' : avgTemp >= 70 ? 'text-amber-400 glow-amber' : ''
-          }`}>
-            {loading || avgTemp <= 0 ? '—' : avgTemp.toFixed(1)}
-            <span className="num-hero-unit">°C</span>
-          </div>
-          <div className="mt-auto pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-3">
-            <div>
-              <div className="kicker-sm">{t('Cible', 'Target')}</div>
-              <div className="num-sub mt-1 text-slate-500">&lt; 70°C</div>
-            </div>
-            <div>
-              <div className="kicker-sm">{t('Max flotte', 'Fleet max')}</div>
-              <div className={`num-sub mt-1 ${maxTemp >= 85 ? 'text-rose-400' : maxTemp >= 75 ? 'text-amber-400' : ''}`}>
-                {maxTemp > 0 ? `${maxTemp.toFixed(0)}°C` : '—'}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Brut / jour (rentabilité) ou Meilleur diff (solo) */}
-        <div className="nova-glass p-5 flex flex-col min-h-[172px]">
-          {showProfit ? (
-            <>
-              <div className="kicker">{t('Brut / jour', 'Gross / day')}</div>
-              <div className="num-hero mt-4">{fmtEur0(grossDaily)}</div>
-              <div className="mt-auto pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-3">
-                <div>
-                  <div className="kicker-sm">{t('Net proj.', 'Net est.')}</div>
-                  <div className="num-sub mt-1">{netDaily !== undefined ? fmtEur0(netDaily) : '—'}</div>
-                </div>
-                <div>
-                  <div className="kicker-sm">{t('Élec / jour', 'Power / day')}</div>
-                  <div className="num-sub mt-1">{elecCostDay !== null ? `€${elecCostDay.toFixed(2)}` : '—'}</div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="kicker">{t('Meilleur diff', 'Best diff')}</div>
-              <div className="num-hero mt-4 text-gold-400 glow-gold">{fleetBestDiff > 0 ? formatDiff(fleetBestDiff) : '—'}</div>
-              <div className="mt-auto pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-3">
-                <div>
-                  <div className="kicker-sm">{t('Diff réseau', 'Network diff')}</div>
-                  <div className="num-sub mt-1">{netDifficulty ? formatDiff(netDifficulty) : '—'}</div>
-                </div>
-                <div>
-                  <div className="kicker-sm">{t('Écart au bloc', 'Gap to block')}</div>
-                  <div className="num-sub mt-1 text-btc-400">{diffGap ? `×${fmtCompact(Math.round(diffGap))}` : '—'}</div>
-                </div>
-              </div>
-            </>
-          )}
         </div>
 
         {/* Alertes actives */}
@@ -761,16 +700,12 @@ export default function DashboardPage() {
                 <tr>
                   <th className="py-4 px-5 w-10 font-semibold">{t('Ét', 'St')}</th>
                   {([
-                    ['name', 'Mineur / Modèle', 'Miner / Model', ''],
+                    ['name', 'Mineur', 'Miner', ''],
                     [null, 'Pool', 'Pool', ''],
                     ['hashrate', 'Hashrate', 'Hashrate', 'text-right'],
                     ['temp', 'Temp', 'Temp', 'text-right'],
-                    ['power', 'Conso', 'Power', 'text-right'],
-                    ['efficiency', 'Effic.', 'Effic.', 'text-right'],
-                    [null, 'RPM', 'RPM', 'text-right'],
-                    [null, 'Diff', 'Diff', 'text-right'],
-                    [null, 'Shares', 'Shares', 'text-right'],
-                    ['health', 'Santé', 'Health', 'text-center'],
+                    ['efficiency', 'Conso · Effic.', 'Power · Effic.', 'text-right'],
+                    [null, 'Meilleur diff', 'Best diff', 'text-right'],
                   ] as [SortKey | null, string, string, string][]).map(([key, fr, en, align]) => (
                     <th key={fr} className={`py-4 px-5 font-semibold ${align}`}>
                       {key ? (
@@ -795,7 +730,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-white/[0.03]">
                   {[0, 1, 2, 3].map((i) => (
                     <tr key={i} className="nova-shimmer">
-                      <td className="py-4 px-4" colSpan={12}>
+                      <td className="py-4 px-4" colSpan={8}>
                         <div className={`h-4 bg-white/5 rounded ${i === 1 ? 'w-11/12' : i === 3 ? 'w-10/12' : 'w-full'}`} />
                       </td>
                     </tr>
@@ -804,7 +739,7 @@ export default function DashboardPage() {
               ) : total === 0 ? (
                 <tbody>
                   <tr>
-                    <td colSpan={12} className="py-24 text-center">
+                    <td colSpan={8} className="py-24 text-center">
                       <div className="inline-flex items-center justify-center w-12 h-12 rounded-full border border-dashed border-slate-600 mb-4 bg-obsidian-950">
                         <Radar className="w-5 h-5 text-slate-500" />
                       </div>
@@ -840,7 +775,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-white/[0.03]">
                   {visibleFleet.length === 0 && (
                     <tr>
-                      <td colSpan={12} className="py-12 text-center text-slate-500 font-sans text-xs">
+                      <td colSpan={8} className="py-12 text-center text-slate-500 font-sans text-xs">
                         {t('Aucun mineur ne correspond à ce filtre.', 'No miner matches this filter.')}
                       </td>
                     </tr>
@@ -852,7 +787,6 @@ export default function DashboardPage() {
                     const ratio = baseline > 0 ? Math.min(100, Math.round((hr / baseline) * 100)) : (hr > 0 ? 100 : 0);
                     const health = miner.stats?.healthScore || 0;
                     const power = miner.latest?.powerW || 0;
-                    const rpm = miner.fanRpm || 0;
                     // J/TH = W / (TH/s). Indefini sans hashrate ou sans mesure de conso.
                     const efficiency = hr > 0 && power > 0 ? power / hr : null;
                     // Reperes usuels du minage domestique SHA-256 : sous 20 J/TH
@@ -863,8 +797,6 @@ export default function DashboardPage() {
                       : efficiency <= 40 ? 'text-slate-300'
                       : 'text-amber-400';
                     const diff = miner.latest?.bestShare || 0;
-                    const acc = miner.latest?.accepted || 0;
-                    const rej = miner.latest?.rejected || 0;
                     const poolAlive = miner.online && (miner.latest?.poolAlive ?? true);
                     const warn = miner.online && (temp >= 80 || (health > 0 && health < 60));
                     const tempTone = !miner.online ? 'text-slate-500'
@@ -881,11 +813,19 @@ export default function DashboardPage() {
                         className={`hover:bg-white/[0.02] transition-colors group cursor-pointer ${!miner.online ? 'opacity-60 bg-white/[0.01]' : ''}`}
                       >
                         <td className="py-4 px-5">
-                          <div className={`w-1.5 h-1.5 rounded-full ${
-                            !miner.online ? 'bg-slate-600'
-                            : warn ? 'bg-amber-500 dot-glow-amber'
-                            : 'bg-btc-500 dot-glow-btc'
-                          }`} />
+                          {/* La sante tenait une colonne entiere pour un score
+                              qui vaut 95 a 100 sur toute la flotte. Elle tient
+                              desormais dans la couleur de la pastille, qui se
+                              lit sans bouger les yeux. */}
+                          <div
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              !miner.online ? 'bg-slate-600'
+                              : health > 0 && health < 70 ? 'bg-rose-500 dot-glow-rose'
+                              : warn || (health > 0 && health < 90) ? 'bg-amber-500 dot-glow-amber'
+                              : 'bg-btc-500 dot-glow-btc'
+                            }`}
+                            title={miner.online && health > 0 ? t(`Santé ${health}/100`, `Health ${health}/100`) : undefined}
+                          />
                         </td>
                         <td className={`py-4 px-5 ${!miner.online ? 'text-slate-500' : ''}`}>
                           <div className={`font-medium font-sans flex items-center gap-2 ${miner.online ? 'text-slate-200' : ''}`}>
@@ -894,13 +834,17 @@ export default function DashboardPage() {
                               <span className="bg-rose-500/10 text-rose-500 text-[9px] px-1 rounded border border-rose-500/20">{t('PANNE', 'DOWN')}</span>
                             )}
                           </div>
-                          <div className="text-[10px] text-slate-500">{miner.model || t('Modèle inconnu', 'Unknown model')}</div>
+                          {/* Sept mineurs sur neuf portent le nom de leur
+                              modele : l'afficher deux fois n'apprend rien. */}
+                          {miner.model && miner.model !== miner.name && (
+                            <div className="text-[10px] text-slate-500">{miner.model}</div>
+                          )}
                         </td>
                         <td className="py-4 px-5">
                           <div className="flex items-center gap-1.5">
                             <div className={`w-1 h-1 rounded-full ${poolAlive ? 'bg-copper-500' : 'bg-rose-500'}`} />
                             {poolAlive ? (
-                              <span className="text-slate-400">{miner.poolUrl ? poolHost(miner.poolUrl) : '—'}</span>
+                              <span className="text-slate-400">{miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}</span>
                             ) : (
                               <span className="text-rose-400">{t('pool injoignable', 'pool unreachable')}</span>
                             )}
@@ -923,25 +867,20 @@ export default function DashboardPage() {
                           </div>
                         </td>
                         <td className={`py-4 px-5 text-right ${tempTone}`}>{temp > 0 ? `${temp.toFixed(0)}°C` : '—'}</td>
-                        <td className={`py-4 px-5 text-right ${!miner.online ? 'text-slate-500' : 'text-slate-400'}`}>{power > 0 ? <>{power.toFixed(0)}<span className="text-slate-600"> W</span></> : '—'}</td>
-                        <td className={`py-4 px-5 text-right ${!miner.online ? 'text-slate-500' : effTone}`} title={efficiency !== null ? t(`${efficiency.toFixed(1)} joules par terahash — plus bas est meilleur`, `${efficiency.toFixed(1)} joules per terahash — lower is better`) : undefined}>
-                          {efficiency !== null ? <>{efficiency.toFixed(1)}<span className="text-slate-600"> J/TH</span></> : '—'}
+                        {/* Conso et efficacite disent la meme chose sous deux
+                            angles : elles tiennent dans une colonne. */}
+                        <td className="py-4 px-5 text-right" title={efficiency !== null ? t(`${efficiency.toFixed(1)} joules par terahash — plus bas est meilleur`, `${efficiency.toFixed(1)} joules per terahash — lower is better`) : undefined}>
+                          <span className={!miner.online ? 'text-slate-500' : 'text-slate-400'}>
+                            {power > 0 ? <>{power.toFixed(0)}<span className="text-slate-600"> W</span></> : '—'}
+                          </span>
+                          {efficiency !== null && (
+                            <>
+                              <span className="text-slate-700"> · </span>
+                              <span className={!miner.online ? 'text-slate-500' : effTone}>{efficiency.toFixed(1)}<span className="text-slate-600"> J/TH</span></span>
+                            </>
+                          )}
                         </td>
-                        <td className={`py-4 px-5 text-right ${!miner.online ? 'text-slate-500' : 'text-slate-400'}`}>{rpm > 0 ? rpm.toLocaleString() : '—'}</td>
                         <td className={`py-4 px-5 text-right font-semibold ${diff > 0 ? 'text-gold-400' : 'text-slate-500'}`}>{diff > 0 ? formatDiff(diff) : '—'}</td>
-                        <td className="py-4 px-5 text-right">
-                          {acc > 0 ? (
-                            <span className="inline-flex items-baseline justify-end gap-1">
-                              <span className={!miner.online ? 'text-slate-500' : 'text-slate-200'}>{fmtCompact(acc)}</span>
-                              {rej > 0 && <span className="text-rose-500/70 text-[11px]">/{fmtCompact(rej)}</span>}
-                            </span>
-                          ) : <span className="text-slate-500">—</span>}
-                        </td>
-                        <td className="py-4 px-5">
-                          <div className={`flex justify-center ${!miner.online ? 'opacity-50' : ''}`}>
-                            <HealthGauge score={health} />
-                          </div>
-                        </td>
                         <td className="py-4 px-5 text-center">
                           <div className="flex items-center justify-center gap-1">
                             <RebootButton miner={miner} onReboot={handleReboot} />
@@ -973,13 +912,9 @@ export default function DashboardPage() {
                       <td className="py-4 px-5 text-right text-slate-300">{fmtHash(worker.hashrateTHs)}</td>
                       <td className="py-4 px-5 text-right text-slate-600">—</td>
                       <td className="py-4 px-5 text-right text-slate-600">—</td>
-                      <td className="py-4 px-5 text-right text-slate-600">—</td>
-                      <td className="py-4 px-5 text-right text-slate-600">—</td>
                       <td className={`py-4 px-5 text-right font-semibold ${worker.bestShare > 0 ? 'text-gold-400' : 'text-slate-500'}`}>
                         {worker.bestShare > 0 ? formatDiff(worker.bestShare) : '—'}
                       </td>
-                      <td className="py-4 px-5 text-right text-slate-600">—</td>
-                      <td className="py-4 px-5 text-center text-slate-600">—</td>
                       <td className="py-4 px-5 text-center text-slate-600">—</td>
                     </tr>
                   ))}
@@ -991,91 +926,6 @@ export default function DashboardPage() {
 
         {/* Right Column Panels */}
         <aside className="xl:col-span-4 flex flex-col gap-8">
-
-          {/* Advisor Panel */}
-          <div className="nova-glass p-6">
-            <div className="flex items-start justify-between mb-5">
-              <div>
-                <div className="kicker flex items-center gap-2">
-                  <Bot className="w-3.5 h-3.5 text-copper-500" strokeWidth={2.5} /> {t('Auto-Conseiller', 'Auto-Advisor')}
-                </div>
-                <h3 className="panel-title">{t('Recommandations', 'Recommendations')}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => void refetch()}
-                className="focus-ring text-[10px] uppercase font-semibold text-btc-500 hover:text-white transition-colors"
-              >
-                Diagnostic
-              </button>
-            </div>
-            <div className="space-y-4 font-sans text-sm">
-              {recommendations.length === 0 && !loading && (
-                <div className="p-4 bg-emerald-500/5 border border-emerald-500/10 rounded-lg">
-                  <div className="flex gap-3">
-                    <CheckCircle2 className="w-[18px] h-[18px] text-emerald-500 shrink-0 mt-0.5" />
-                    <div>
-                      <div className="text-slate-200 font-medium">{t('Tous les systèmes sont nominaux', 'All systems nominal')}</div>
-                      <div className="text-xs text-slate-400 mt-1">{t('Aucune recommandation active pour la flotte.', 'No active recommendations for the fleet.')}</div>
-                    </div>
-                  </div>
-                </div>
-              )}
-              {recommendations.slice(0, 3).map((rec) => {
-                const tone = advisorTone(rec.severity);
-                return (
-                  <div key={rec.id} className={`p-4 border rounded-lg group ${tone.wrap}`}>
-                    <div className="flex gap-3">
-                      {tone.icon}
-                      <div>
-                        <div className="text-slate-200 font-medium">{rec.title}</div>
-                        <div className="text-xs text-slate-400 mt-1">{rec.detail}</div>
-                        <Link
-                          href={rec.href}
-                          className={`focus-ring mt-2 text-xs font-semibold flex items-center gap-1 group-hover:translate-x-1 transition-transform ${tone.action}`}
-                        >
-                          {rec.actionLabel} <ArrowRight className="w-3 h-3" strokeWidth={3} />
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 24h Fleet Hashrate */}
-          <div className="nova-glass p-6 relative overflow-hidden group">
-            <div className="flex justify-between items-start mb-6">
-              <div>
-                <h3 className="kicker">{t('Hashrate flotte 24h', 'Fleet hashrate 24h')}</h3>
-                <div className="panel-title flex items-baseline gap-1.5">
-                  {sparkAvg > 0 ? sparkAvg.toFixed(1) : '—'} <span className="num-hero-unit">TH/s {t('moy.', 'avg')}</span>
-                </div>
-              </div>
-              <div className="text-right font-mono text-xs text-slate-500 space-y-1">
-                <div>{t('Pic', 'Peak')} <span className="text-emerald-400">{sparkPeak > 0 ? sparkPeak.toFixed(1) : '—'}</span></div>
-                <div>{t('Creux', 'Low')} <span className="text-rose-400">{sparkPeak > 0 ? sparkDip.toFixed(1) : '—'}</span></div>
-              </div>
-            </div>
-
-            {/* Smooth SVG Chart */}
-            <div className="h-24 w-full relative">
-              {/* Helper grid lines */}
-              <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-20">
-                <div className="border-t border-white/10 w-full" />
-                <div className="border-t border-white/10 w-full" />
-                <div className="border-t border-white/10 w-full border-dashed" />
-              </div>
-              {fleetSpark.length > 1 ? (
-                <SmoothSpark data={fleetSpark} width={400} height={100} strokeWidth={2} withDot />
-              ) : (
-                <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-600 font-sans">
-                  Télémétrie en cours de collecte...
-                </div>
-              )}
-            </div>
-          </div>
 
           {/* Probabilité de bloc (loterie solo) */}
           <div className="nova-glass p-6">
