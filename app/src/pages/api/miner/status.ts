@@ -177,6 +177,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(405).json({ error: 'Method not allowed' });
     }
 
+    // Mode démo : un statut fictif, sans jamais contacter de machine.
+    if (process.env.DEMO_MODE === '1') {
+        const { demoMinerStatus } = await import('@/server/demo-data');
+        const demo = demoMinerStatus(String(req.query.minerId || ''));
+        return demo ? res.status(200).json(demo) : res.status(404).json({ error: 'Unknown demo miner' });
+    }
+
     const auth = await requireAuth(req, res);
     if (!auth) return;
 

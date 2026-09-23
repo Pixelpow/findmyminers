@@ -2,10 +2,13 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
-import { MoreHorizontal, ChevronDown, ChevronUp, RefreshCw, Fan, Leaf, Zap, Flame, Sparkles, Search } from 'lucide-react';
+import { MoreHorizontal, ChevronDown, ChevronUp, RefreshCw, Fan, Leaf, Zap, Flame, Sparkles, Search, ArrowLeft, ExternalLink, Settings2 } from 'lucide-react';
 import { appCardStyle as baseCardStyle } from '@/lib/styles';
 import { fmtHash, formatDiff as fmtDiff } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import PageTabs from '@/components/PageTabs';
+import { Hint, SettingSection } from '@/components/ui';
+import { useToast } from '@/components/ToastProvider';
 
 type MaintenanceInsight = {
   id: string;
@@ -207,6 +210,9 @@ export default function MinerDetailPage() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [restartConfirm, setRestartConfirm] = useState(false);
+  const [removeConfirm, setRemoveConfirm] = useState(false);
+  const { toast } = useToast();
   const [removing, setRemoving] = useState(false);
   const [settingsForm, setSettingsForm] = useState({ name: '', port: '4028' });
   const [miners, setMiners] = useState<ConfigMiner[]>([]);
@@ -374,15 +380,28 @@ export default function MinerDetailPage() {
   })();
 
   const restart = async () => {
+    // Premier clic : on demande confirmation, sans rien envoyer. Un
+    // redémarrage coupe le minage une minute, ça ne se fait pas par mégarde.
+    if (!restartConfirm) {
+      setRestartConfirm(true);
+      setTimeout(() => setRestartConfirm(false), 4000);
+      return;
+    }
+    setRestartConfirm(false);
     setActionLoading(true);
     try {
-      await fetch('/api/miner/control', {
+      const res = await fetch('/api/miner/control', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'reboot', minerId: id }),
       });
-    } catch { /* ignore */ }
-    finally { setActionLoading(false); }
+      if (!res.ok) throw new Error('reboot failed');
+      toast('success', t('Redémarrage lancé : le mineur revient dans une minute environ.', 'Reboot started: the miner will be back in about a minute.'));
+    } catch {
+      toast('error', t('Le redémarrage a échoué', 'Reboot failed'));
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const removeMiner = async () => {
@@ -507,33 +526,18 @@ export default function MinerDetailPage() {
       const updated = (json.miners || []).map((m: ConfigMiner) =>
         m.id === id ? { ...m, name: settingsForm.name, port: parseInt(settingsForm.port) || 4028 } : m
       );
-      await fetch('/api/miner/config', {
+      const saveRes = await fetch('/api/miner/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ miners: updated }),
       });
+      if (!saveRes.ok) throw new Error('save failed');
       setMiners(updated);
-    } catch { /* ignore */ }
+      toast('success', t('Réglages du mineur enregistrés', 'Miner settings saved'));
+    } catch {
+      toast('error', t('Échec de l’enregistrement', 'Save failed'));
+    }
   };
-
-  const tabBtn = (t: 'status' | 'charts' | 'timeline' | 'settings', label: string) => (
-    <button onClick={() => setTab(t)}
-      style={{
-        height: 40,
-        padding: '0 16px',
-        background: tab === t ? 'rgba(247,147,26,0.12)' : 'rgba(255,255,255,0.03)',
-        border: tab === t ? '1px solid rgba(247,147,26,0.18)' : '1px solid var(--border-1)',
-        cursor: 'pointer',
-        fontSize: 13,
-        fontWeight: tab === t ? 700 : 600,
-        color: tab === t ? 'var(--accent-strong)' : 'var(--muted)',
-        borderRadius: 999,
-        transition: 'all 0.12s ease',
-      }}
-    >
-      {label}
-    </button>
-  );
 
   if ((loading || !configLoaded) && !data) {
     return (
@@ -587,64 +591,94 @@ export default function MinerDetailPage() {
     return { bg: 'rgba(96,165,250,0.12)', border: 'rgba(96,165,250,0.25)', color: '#9fb4d0' };
   };
 
+  // Efficacité : W / (TH/s). 'MHS 1m' est en MH/s. Seulement avec une
+  // conso mesurée (MPO), pas l'estimation par mode de travail.
+  const hashrateTHs = summary?.['MHS 1m'] ? summary['MHS 1m'] / 1_000_000 : 0;
+  const efficiencyJth = hashrateTHs > 0 && powerW > 0 && hardware?.MPO ? powerW / hashrateTHs : null;
+
+  // L'état en une phrase, du plus grave au plus rassurant.
+  const status: { tone: 'ok' | 'warn' | 'bad'; text: string } = !isOnline
+    ? { tone: 'bad', text: t('Hors ligne : le mineur ne répond plus. Vérifie son alimentation et son câble réseau.', 'Offline: the miner no longer answers. Check its power supply and network cable.') }
+    : tempAvg >= 90
+      ? { tone: 'bad', text: t(`Il chauffe trop (${tempAvg.toFixed(0)} °C) : vérifie la ventilation et la poussière, ou baisse son palier dans Overclock.`, `It is running too hot (${tempAvg.toFixed(0)} °C): check airflow and dust, or lower its tier in Overclock.`) }
+      : tempAvg >= 80
+        ? { tone: 'warn', text: t(`Un peu chaud (${tempAvg.toFixed(0)} °C), mais il tourne. À surveiller.`, `A bit warm (${tempAvg.toFixed(0)} °C), but running. Keep an eye on it.`) }
+        : Number(rejPct) >= 5
+          ? { tone: 'warn', text: t(`Beaucoup de partages rejetés (${rejPct} %) : la connexion au pool est peut-être instable.`, `Many rejected shares (${rejPct}%): the pool connection may be unstable.`) }
+          : { tone: 'ok', text: elapsed > 0 ? t(`Tourne normalement depuis ${fmtUptime(elapsed)}.`, `Running normally for ${fmtUptime(elapsed)}.`) : t('Tourne normalement.', 'Running normally.') };
+
   return (
     <>
       <Head><title>{miner?.name || id} | FindMyMiners</title></Head>
-      <div style={{ minHeight: '100%' }}>
-        {/* Header card */}
-        <div style={{ ...cardStyle, borderRadius: 28 }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 20 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{
-                height: 30, padding: '0 12px', display: 'inline-flex', alignItems: 'center', borderRadius: 9999, fontSize: 12, fontWeight: 700,
-                background: isOnline ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)',
-                color: isOnline ? '#62c98a' : '#e8705f',
-                border: `1px solid ${isOnline ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)'}`,
-              }}>
-                {isOnline ? t('En ligne', 'Online') : t('Hors ligne', 'Offline')}
-              </span>
-              <div>
-                <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--foreground)' }}>{miner?.name || String(id)}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
-                  {data?.model || miner?.model || t('Modèle inconnu', 'Unknown model')} · SHA256
-                </div>
+      <div className="grid gap-4">
+        <Link href="/dashboard" className="focus-ring inline-flex items-center gap-1.5 text-[12.5px] text-slate-500 hover:text-slate-200 transition-colors w-fit">
+          <ArrowLeft className="w-3.5 h-3.5" /> {t('Tableau de bord', 'Dashboard')}
+        </Link>
+
+        {/* En-tête : qui est ce mineur, comment il va, et les deux actions courantes. */}
+        <section className="nova-glass p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11.5px] font-semibold border ${
+                  isOnline ? 'bg-emerald-400/10 border-emerald-400/25 text-emerald-400' : 'bg-rose-400/10 border-rose-400/25 text-rose-400'
+                }`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+                  {isOnline ? t('En ligne', 'Online') : t('Hors ligne', 'Offline')}
+                </span>
+                <h2 className="text-[22px] font-semibold tracking-tight text-slate-100 truncate">{miner?.name || String(id)}</h2>
+              </div>
+              <div className="mt-1 text-[12.5px] text-slate-500">
+                {data?.model || miner?.model || t('Modèle inconnu', 'Unknown model')}
+                {miner?.ip && <> · <span className="font-mono">{miner.ip}</span></>}
+                {hardware?.MAC && <> · <span className="font-mono">{hardware.MAC}</span></>}
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={restart} disabled={actionLoading}
-                style={{ height: 40, padding: '0 14px', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-1)', borderRadius: 14, color: 'var(--foreground)', fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
-                <RefreshCw style={{ width: 13, height: 13 }} />
-                {actionLoading ? '…' : t('Redémarrer', 'Reboot')}
+            <div className="flex items-center gap-2 flex-wrap">
+              {miner?.ip && (
+                <a href={`http://${miner.ip}`} target="_blank" rel="noopener noreferrer" className="btn-secondary focus-ring" title={t('Ouvrir la page de réglages du mineur lui-même', 'Open the miner’s own settings page')}>
+                  <ExternalLink className="w-4 h-4" /> {t('Interface web', 'Web interface')}
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => void restart()}
+                disabled={actionLoading || !isOnline}
+                className={`btn-secondary focus-ring ${restartConfirm ? '!border-btc-500/50 !text-btc-400' : ''}`}
+                title={t('Le mineur s’arrête une minute environ, puis reprend seul', 'The miner stops for about a minute, then resumes on its own')}
+              >
+                <RefreshCw className={`w-4 h-4 ${actionLoading ? 'animate-spin' : ''}`} />
+                {actionLoading ? t('Redémarrage…', 'Rebooting…') : restartConfirm ? t('Confirmer ?', 'Confirm?') : t('Redémarrer', 'Reboot')}
               </button>
-              <div style={{ position: 'relative' }}>
+              <div className="relative">
                 <button
-                  onClick={() => setMenuOpen((o) => !o)}
+                  type="button"
+                  onClick={() => { setMenuOpen((o) => !o); setRemoveConfirm(false); }}
                   aria-label={t('Plus d’actions', 'More actions')}
-                  style={{ width: 40, height: 40, padding: 0, background: menuOpen ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.04)', border: '1px solid var(--border-1)', borderRadius: 14, color: 'var(--foreground)', cursor: 'pointer' }}>
-                  <MoreHorizontal style={{ width: 16, height: 16 }} />
+                  aria-expanded={menuOpen}
+                  className="btn-secondary focus-ring !px-2.5"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
                 </button>
                 {menuOpen && (
                   <>
-                    <div onClick={() => setMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
-                    <div style={{ position: 'absolute', right: 0, top: 46, zIndex: 50, minWidth: 210, background: '#0b0b0b', border: '1px solid var(--border-1)', borderRadius: 14, padding: 6, boxShadow: '0 12px 34px rgba(0,0,0,0.55)' }}>
-                      {miner?.ip && (
-                        <a
-                          href={`http://${miner.ip}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => setMenuOpen(false)}
-                          style={{ display: 'block', padding: '9px 12px', borderRadius: 9, fontSize: 13, color: 'var(--foreground)', textDecoration: 'none', cursor: 'pointer' }}
-                        >
-                          {t('Ouvrir l’interface web', 'Open web interface')}
-                        </a>
-                      )}
+                    <div onClick={() => setMenuOpen(false)} className="fixed inset-0 z-40" />
+                    <div className="pop-in absolute right-0 top-12 z-50 min-w-[230px] rounded-md border border-white/10 bg-[#0f0e0d] p-1.5 shadow-2xl">
                       <button
-                        onClick={removeMiner}
+                        type="button"
+                        onClick={() => (removeConfirm ? void removeMiner() : setRemoveConfirm(true))}
                         disabled={removing}
-                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '9px 12px', borderRadius: 9, fontSize: 13, color: '#e8705f', background: 'transparent', border: 'none', cursor: removing ? 'not-allowed' : 'pointer' }}
+                        className="focus-ring w-full text-left px-3 py-2 rounded text-[13px] text-rose-400 hover:bg-rose-400/10 transition-colors disabled:opacity-50"
                       >
-                        {removing ? t('Suppression…', 'Removing…') : t('Retirer de la flotte', 'Remove from fleet')}
+                        {removing
+                          ? t('Retrait…', 'Removing…')
+                          : removeConfirm
+                            ? t('Sûr ? Cliquer pour retirer', 'Sure? Click to remove')
+                            : t('Retirer de la flotte', 'Remove from fleet')}
                       </button>
+                      <p className="px-3 pb-1.5 text-[11.5px] text-slate-500 leading-snug">
+                        {t('Le mineur continue de miner ; il n’est simplement plus suivi ici.', 'The miner keeps mining; it is just no longer tracked here.')}
+                      </p>
                     </div>
                   </>
                 )}
@@ -652,110 +686,77 @@ export default function MinerDetailPage() {
             </div>
           </div>
 
-          {/* Stats row */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 0 }}>
-            <div style={{ borderRight: '1px solid var(--border-1)', paddingRight: 24 }}>
-              <div style={labelStyle}>Hashrate</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--foreground)' }}>{hrParts ? <>{hrParts[0]} <span style={{ fontSize: 14, fontWeight: 400, color: 'var(--muted)' }}>{hrParts[1]}</span></> : '—'}</div>
-            </div>
-            <div style={{ borderRight: '1px solid var(--border-1)', padding: '0 24px' }}>
-              <div style={labelStyle}>Shares</div>
-              <div style={{ fontSize: 15, color: 'var(--muted)' }}>
-                {accepted.toLocaleString()} <span style={{ color: '#62c98a', fontSize: 13 }}>✓</span>{' '}
-                {rejected > 0 && <><span style={{ color: '#e8705f' }}>{rejected}</span> X <span style={{ color: '#e8705f', fontSize: 11.5 }}>({rejPct}%)</span></>}
-                {rejected === 0 && stale === 0 ? '' : stale > 0 ? <span style={{ color: '#ffb481' }}> {stale} !</span> : ''}
+          {/* État en une phrase : ce qu'on cherche en ouvrant la fiche. */}
+          <p className={`mt-4 flex items-start gap-2 text-[14px] leading-relaxed ${
+            status.tone === 'bad' ? 'text-rose-300' : status.tone === 'warn' ? 'text-amber-300' : 'text-slate-300'
+          }`}>
+            <span className={`mt-2 w-1.5 h-1.5 shrink-0 rounded-full ${
+              status.tone === 'bad' ? 'bg-rose-400' : status.tone === 'warn' ? 'bg-amber-400' : 'bg-emerald-400'
+            }`} />
+            {status.text}
+          </p>
+
+          <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 stagger">
+            <div className="miner-tile">
+              <div className="kicker-sm">
+                Hashrate
+                <Hint>{t('Sa puissance de calcul. Les partages sont les preuves de travail qu’il envoie au pool ; quelques rejets sont normaux, au-delà de 5 % quelque chose cloche.', 'Its computing power. Shares are the proofs of work it sends to the pool; a few rejects are normal, above 5% something is off.')}</Hint>
+              </div>
+              <div className="miner-tile-value">{hrParts ? <>{hrParts[0]} <span className="miner-tile-unit">{hrParts[1]}</span></> : '—'}</div>
+              <div className="miner-tile-sub">
+                {accepted > 0 ? t(`${accepted.toLocaleString()} partages acceptés`, `${accepted.toLocaleString()} shares accepted`) : '—'}
+                {(rejected + stale) > 0 && <span className={Number(rejPct) >= 5 ? 'text-amber-400' : ''}> · {rejPct} % {t('rejetés', 'rejected')}</span>}
               </div>
             </div>
-            <div style={{ paddingLeft: 24 }}>
-              <div style={labelStyle}>Uptime</div>
-              <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--foreground)' }}>{fmtUptime(elapsed)}</div>
+            <div className="miner-tile">
+              <div className="kicker-sm">{t('Température', 'Temperature')}</div>
+              <div className={`miner-tile-value ${tempAvg >= 90 ? 'text-rose-400' : tempAvg >= 80 ? 'text-amber-400' : ''}`}>
+                {tempAvg > 0 ? <>{tempAvg.toFixed(0)} <span className="miner-tile-unit">°C</span></> : '—'}
+              </div>
+              <div className="miner-tile-sub">
+                {chipTemps.length ? t(`puces jusqu’à ${Math.max(...chipTemps).toFixed(0)} °C`, `chips up to ${Math.max(...chipTemps).toFixed(0)} °C`) : t('moyenne des capteurs', 'sensor average')}
+              </div>
+            </div>
+            <div className="miner-tile">
+              <div className="kicker-sm">{t('Consommation', 'Power')}</div>
+              <div className="miner-tile-value">{powerW > 0 ? <>{powerW.toFixed(0)} <span className="miner-tile-unit">W</span></> : '—'}</div>
+              <div className="miner-tile-sub">
+                {efficiencyJth !== null ? `${efficiencyJth.toFixed(1)} J/TH` : hardware?.MPO ? `${t('limite', 'limit')} ${hardware.MPO} W` : '—'}
+              </div>
+            </div>
+            <div className="miner-tile">
+              <div className="kicker-sm">{t('Ventilation', 'Fan')}</div>
+              <div className="miner-tile-value">{fanPct > 0 ? <>{fanPct} <span className="miner-tile-unit">%</span></> : '—'}</div>
+              <div className="miner-tile-sub">
+                {fanRpm > 0 ? `${fanRpm.toLocaleString()} rpm · ` : ''}
+                {autoMode ? t('automatique', 'automatic') : t('manuelle', 'manual')}
+              </div>
             </div>
           </div>
+        </section>
 
-          <div style={{ borderTop: '1px solid var(--border-1)', marginTop: 18, paddingTop: 18 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 0 }}>
-              <div style={{ borderRight: '1px solid var(--border-1)', paddingRight: 24 }}>
-                <div style={labelStyle}>{t('Adresse MAC', 'MAC address')}</div>
-                <div style={valueStyle}>{hardware?.MAC || '—'}</div>
-              </div>
-              <div style={{ borderRight: '1px solid var(--border-1)', padding: '0 24px' }}>
-                <div style={labelStyle}>{t('Modèle', 'Model')}</div>
-                <div style={valueStyle}>{data?.model || miner?.model || miner?.name || '—'}</div>
-              </div>
-              <div style={{ paddingLeft: 24 }}>
-                <div style={labelStyle}>{t('Adresse IP', 'IP address')}</div>
-                <div style={valueStyle}>{miner?.ip || '—'}</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Tabs */}
-        <div style={{ display: 'flex', marginBottom: 16, gap: 8, flexWrap: 'wrap' }}>
-          {tabBtn('status', t('Statut', 'Status'))}
-          {tabBtn('charts', t('Graphiques', 'Charts'))}
-          {tabBtn('timeline', t('Historique', 'History'))}
-          {tabBtn('settings', t('Réglages', 'Settings'))}
-        </div>
+        <PageTabs
+          layoutId="miner-tabs"
+          active={tab}
+          onChange={setTab}
+          tabs={[
+            { id: 'status', label: t('Pilotage', 'Controls') },
+            { id: 'charts', label: t('Graphiques', 'Charts') },
+            { id: 'timeline', label: t('Historique', 'History') },
+            { id: 'settings', label: t('Réglages', 'Settings') },
+          ]}
+        />
 
         {tab === 'status' && (
           <div style={cardStyle}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 0, paddingBottom: 18 }}>
-              <div style={{ borderRight: '1px solid #2c2926', paddingRight: 24 }}>
-                <div style={labelStyle}>{t('Température', 'Temperature')}</div>
-                <div style={{ fontSize: 22, fontWeight: 700, color: tempAvg > 90 ? '#e8705f' : tempAvg > 80 ? '#ffb481' : '#f2eae0' }}>
-                  {tempAvg > 0 ? `${tempAvg.toFixed(0)}°C` : '—'}
-                </div>
-              </div>
-              <div style={{ borderRight: '1px solid #2c2926', padding: '0 24px' }}>
-                <div style={labelStyle}>{t('Consommation', 'Power')}</div>
-                <div style={{ fontSize: 22, fontWeight: 700, color: '#f2eae0' }}>
-                  {powerW > 0 ? `${powerW.toFixed(0)} ` : '—'}<span style={{ fontSize: 14, fontWeight: 400, color: '#8b827a' }}>W</span>
-                </div>
-                {hardware?.MPO && <div style={{ fontSize: 11.5, color: '#6b635c', marginTop: 2 }}>{t('Limite', 'Limit')} : {hardware.MPO} W</div>}
-              </div>
-              <div style={{ paddingLeft: 24 }}>
-                <div style={labelStyle}>{t('Ventilation', 'Fan')}</div>
-                <div style={{ fontSize: 22, fontWeight: 700, color: '#f2eae0' }}>
-                  {fanPct > 0 ? `${fanPct}` : '—'}<span style={{ fontSize: 14, fontWeight: 400, color: '#8b827a' }}>%</span>
-                </div>
-                {fanRpm > 0 && <div style={{ fontSize: 12, color: '#6b635c', marginTop: 2 }}>{fanRpm.toLocaleString()} rpm</div>}
-              </div>
-            </div>
-
-            {/* Live Fan Speed */}
-            {isOnline && (fanRpm > 0 || fanPct > 0) && (
-              <div style={{ borderTop: '1px solid #2c2926', marginTop: 18, paddingTop: 16 }}>
-                <div style={{ ...labelStyle, marginBottom: 10 }}>{t('Ventilation (live)', 'Fan (live)')}</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                  <div style={{ position: 'relative', width: 64, height: 64 }}>
-                    <svg width="64" height="64" viewBox="0 0 64 64">
-                      <circle cx="32" cy="32" r="28" fill="none" stroke="#2c2926" strokeWidth="4" />
-                      <circle cx="32" cy="32" r="28" fill="none" stroke={fanPct >= 80 ? '#e8705f' : fanPct >= 50 ? '#ffb481' : '#62c98a'}
-                        strokeWidth="4" strokeDasharray={`${2 * Math.PI * 28}`}
-                        strokeDashoffset={`${2 * Math.PI * 28 * (1 - fanPct / 100)}`}
-                        strokeLinecap="round" transform="rotate(-90 32 32)"
-                        style={{ transition: 'stroke-dashoffset 0.6s ease' }} />
-                      <text x="32" y="30" textAnchor="middle" fill="#f2eae0" fontSize="14" fontWeight="700">{fanPct}</text>
-                      <text x="32" y="42" textAnchor="middle" fill="#8b827a" fontSize="8">%</text>
-                    </svg>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 20, fontWeight: 700, color: '#f2eae0' }}>
-                      {fanPct}%
-                    </div>
-                    {fanRpm > 0 && (
-                      <div style={{ fontSize: 13, color: '#8b827a', marginTop: 2 }}>
-                        {fanRpm.toLocaleString()} RPM
-                      </div>
-                    )}
-                    <div style={{ fontSize: 11, color: '#6b635c', marginTop: 2 }}>
-                      {autoMode ? 'Auto' : fanMode ? t(`Manuel · ${FAN_LABELS[fanMode]}`, `Manual · ${FAN_LABELS[fanMode]}`) : t('Manuel', 'Manual')}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+            <h3 className="text-[15px] font-semibold text-slate-100">{t('Réglages rapides', 'Quick controls')}</h3>
+            <p className="mt-1 text-[12.5px] text-slate-500">
+              {isOnline && data?.source !== 'axeos'
+                ? t('Appliqués tout de suite sur la machine. Pour la fréquence et la tension, passe par Overclock.', 'Applied to the machine right away. For frequency and voltage, use Overclock.')
+                : isOnline
+                  ? t('Ce mineur se règle depuis la page Overclock (fréquence, tension) ou sa propre interface web.', 'This miner is tuned from the Overclock page (frequency, voltage) or its own web interface.')
+                  : t('Disponibles dès que le mineur sera de nouveau en ligne.', 'Available as soon as the miner is back online.')}
+            </p>
 
             {/* Fan Control */}
             {isOnline && data?.source !== 'axeos' && (
@@ -1189,27 +1190,34 @@ export default function MinerDetailPage() {
         )}
 
         {tab === 'settings' && (
-          <div style={cardStyle}>
-            <h3 style={{ fontSize: 15, fontWeight: 600, color: '#f2eae0', marginBottom: 18 }}>{t('Réglages du mineur', 'Miner settings')}</h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <SettingSection
+            icon={Settings2}
+            title={t('Réglages du mineur', 'Miner settings')}
+            description={t('Le nom affiché partout dans l’application, et le port utilisé pour lui parler (4028 pour la plupart des ASIC).', 'The name shown everywhere in the app, and the port used to talk to it (4028 for most ASICs).')}
+          >
+            <form
+              className="grid gap-4"
+              onSubmit={(event) => { event.preventDefault(); void saveSettings(); }}
+            >
               {[
                 { label: t('Nom', 'Name'), key: 'name' as const, placeholder: t('Nom du mineur', 'Miner name') },
                 { label: 'Port', key: 'port' as const, placeholder: '4028' },
               ].map(({ label, key, placeholder }) => (
-                <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  <span style={{ fontSize: 12.5, color: '#8b827a' }}>{label}</span>
-                  <input value={settingsForm[key]}
+                <label key={key} className="grid gap-1.5">
+                  <span className="text-[12.5px] text-slate-400">{label}</span>
+                  <input
+                    value={settingsForm[key]}
                     onChange={(e) => setSettingsForm((f) => ({ ...f, [key]: e.target.value }))}
                     placeholder={placeholder}
-                    style={{ background: '#050505', border: '1px solid #2c2926', borderRadius: 7, padding: '8px 12px', color: '#f2eae0', fontSize: 14, outline: 'none', maxWidth: 360 }} />
+                    className="ui-input w-full max-w-sm"
+                  />
                 </label>
               ))}
-            </div>
-            <button onClick={saveSettings}
-              style={{ marginTop: 18, padding: '9px 20px', background: '#ff8a26', border: 'none', borderRadius: 8, color: '#fff', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
-              {t('Enregistrer', 'Save')}
-            </button>
-          </div>
+              <div>
+                <button type="submit" className="btn-primary focus-ring">{t('Enregistrer', 'Save')}</button>
+              </div>
+            </form>
+          </SettingSection>
         )}
       </div>
     </>

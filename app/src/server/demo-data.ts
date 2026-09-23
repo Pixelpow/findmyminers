@@ -241,3 +241,42 @@ export const DEMO_ALERTS = {
   ],
   total: 5,
 };
+
+/**
+ * Statut détaillé d'un mineur de démo, au format de /api/miner/status, pour
+ * que la fiche mineur s'ouvre aussi en DEMO_MODE (captures, vidéos).
+ * Renvoie null pour un identifiant inconnu.
+ */
+export function demoMinerStatus(minerId: string) {
+  const m = DEMO_FLEET.fleet.find((entry) => entry.id === minerId);
+  if (!m) return null;
+  const latest = m.latest;
+  const miner = { id: m.id, name: m.name, ip: m.ip, port: m.port, model: m.model, enabled: true };
+  if (!m.online || !latest) {
+    return { miner, model: m.model, offline: true, source: 'cgminer', summary: null, devs: [], pools: [], hardware: {}, maintenanceInsights: [], diffRecords: null };
+  }
+  return {
+    miner,
+    model: m.model,
+    firmware: 'demo',
+    source: 'cgminer',
+    summary: {
+      'MHS 1m': latest.hashrateTHs * 1_000_000,
+      Accepted: latest.accepted,
+      Rejected: latest.rejected,
+      Stale: latest.stale,
+      Elapsed: 3 * 86_400 + 5 * 3_600,
+    },
+    devs: [],
+    pools: [{ URL: m.poolUrl, 'Stratum Active': true, Status: 'Alive' }],
+    hardware: {
+      TAvg: latest.tempAvg,
+      TMax: latest.tempMax,
+      FanR: m.fanRpm,
+      MPO: String(latest.powerW),
+      MAC: '02:00:00:00:04:' + m.id.slice(-2),
+    },
+    maintenanceInsights: [],
+    diffRecords: { minerRecord: { bestDiff: latest.bestShare, bestDiffAccountKey: 'bc1q…demo' } },
+  };
+}
