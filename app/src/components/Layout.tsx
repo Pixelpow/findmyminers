@@ -247,7 +247,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const showProfit = profit?.config?.showProfitability ?? false;
 
   return (
-    <div className="font-sans antialiased flex min-h-[100dvh] relative overflow-x-hidden bg-obsidian-950 text-slate-300">
+    <div className="font-sans antialiased flex min-h-[100dvh] relative overflow-x-clip bg-obsidian-950 text-slate-300">
 
       {/* Ambient Background Orbs */}
       <div className="fixed inset-0 pointer-events-none z-[-1] overflow-hidden">
