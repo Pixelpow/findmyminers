@@ -7,6 +7,7 @@ import Layout from "@/components/Layout";
 import ToastProvider from "@/components/ToastProvider";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { LangProvider } from "@/lib/i18n";
+import { MotionConfig } from "framer-motion";
 
 const inter = Inter({
   subsets: ['latin'],
@@ -28,10 +29,10 @@ const spaceMono = Space_Mono({
 });
 
 // Pages that use the new Layout sidebar
-const LAYOUT_PAGES = ['/miners', '/pools', '/dashboard', '/advisor', '/settings', '/alerts', '/discover', '/records', '/overclock'];
+const LAYOUT_PAGES = ['/miners', '/pools', '/dashboard', '/advisor', '/settings', '/alerts', '/discover', '/records', '/overclock', '/automation'];
 
 // Keyboard shortcut page map (1-based) — aligné sur l'ordre de la barre latérale
-const SHORTCUT_PAGES = ['/dashboard', '/alerts', '/overclock', '/pools', '/settings?tab=automation', '/advisor'];
+const SHORTCUT_PAGES = ['/dashboard', '/discover', '/overclock', '/pools', '/automation', '/alerts'];
 
 export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();
@@ -95,14 +96,19 @@ export default function App({ Component, pageProps }: AppProps) {
     return () => window.removeEventListener('keydown', handleKeyboard);
   }, [handleKeyboard]);
 
-  // Page transition key to trigger CSS animation on route change
-  const pageKey = router.asPath;
+  // Clé de transition : le chemin sans la query. Changer d'onglet (?tab=…)
+  // ne doit ni rejouer l'animation d'entrée ni remonter la page, ce qui
+  // relançait toutes ses requêtes.
+  const pageKey = router.asPath.split('?')[0];
 
   const fontClasses = `${inter.variable} ${jetbrainsMono.variable} ${spaceMono.variable}`;
 
   if (useLayout) {
     return (
       <div className={fontClasses}>
+        {/* « user » : les animations framer-motion se coupent d'elles-mêmes
+            quand le système demande de réduire les animations. */}
+        <MotionConfig reducedMotion="user">
         <LangProvider>
           <ToastProvider>
             <Layout>
@@ -114,6 +120,7 @@ export default function App({ Component, pageProps }: AppProps) {
             </Layout>
           </ToastProvider>
         </LangProvider>
+        </MotionConfig>
       </div>
     );
   }

@@ -1546,3 +1546,178 @@ textarea {
 .pull-refresh-spinner {
   animation: pullRefreshSpin 0.8s linear infinite;
 }
+/* ── Onglets de page : soulignement orange qui glisse (framer-motion) ── */
+.page-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.page-tabs::-webkit-scrollbar { display: none; }
+.page-tabs-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted-2);
+  white-space: nowrap;
+  border-radius: 6px 6px 0 0;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.page-tabs-item:hover { color: #efe8e0; background: rgba(255, 255, 255, 0.025); }
+.page-tabs-item.is-active { color: #f2eae0; }
+.page-tabs-item.is-active svg { color: var(--accent); }
+.page-tabs-indicator {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(255, 138, 38, 0.45);
+}
+.page-tabs-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(232, 112, 95, 0.15);
+  color: var(--danger);
+}
+
+/* ── Phrase d'introduction en tête de page : à quoi sert la page ── */
+.page-intro {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+  max-width: 72ch;
+}
+
+/* ── Section de réglage ── */
+.setting-section {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  transition: border-color 0.2s ease;
+}
+.setting-section:hover { border-color: rgba(255, 255, 255, 0.18); }
+.setting-section.is-danger {
+  border-color: rgba(232, 112, 95, 0.22);
+  background: rgba(232, 112, 95, 0.04);
+}
+.setting-section-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(255, 138, 38, 0.18);
+}
+.setting-section.is-danger .setting-section-icon {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+}
+
+/* ── Interrupteur ── */
+.ui-switch {
+  width: 42px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 999px;
+  display: flex;
+  justify-content: flex-start;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.ui-switch.is-on {
+  justify-content: flex-end;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.ui-switch:disabled { opacity: 0.5; cursor: not-allowed; }
+.ui-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #f2eae0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.ui-switch.is-on .ui-switch-thumb { background: #140c05; }
+
+/* ── Champ texte des pages de réglages ── */
+.ui-input {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-2);
+  background: #050505;
+  color: #f2eae0;
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.ui-input:focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* ── Choix segmenté (langue…) ── */
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border-1);
+  background: rgba(255, 255, 255, 0.03);
+}
+.segmented button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.segmented button:hover { color: #f2eae0; }
+.segmented button.is-active { background: var(--accent-soft); color: var(--accent-strong); }
+
+/* ── Barre d'enregistrement : apparaît quand un réglage a changé ── */
+.save-bar {
+  position: fixed;
+  z-index: 35;
+  bottom: 20px;
+  left: 50%;
+  translate: -50% 0;
+  width: min(560px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 10px 10px 18px;
+  border-radius: 10px;
+  background: rgba(18, 17, 16, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--accent-border);
+  box-shadow: var(--shadow-lg), 0 0 30px rgba(255, 138, 38, 0.08);
+}
+@media (min-width: 1024px) {
+  /* Centrée sur la zone de contenu, pas sur la fenêtre (menu de 256 px). */
+  .save-bar { left: calc(50% + 128px); }
+}

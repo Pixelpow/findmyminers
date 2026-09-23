@@ -21,6 +21,7 @@ import {
 import { useSmartPolling } from '@/lib/use-smart-polling';
 import { useT } from '@/lib/i18n';
 import RecordPanels from '@/components/RecordPanels';
+import { InsightsTabs } from '@/components/PageTabs';
 
 type FleetData = {
   fleet: AdvisorFleetMiner[];
@@ -86,9 +87,10 @@ export default function AdvisorPage() {
 
   return (
     <>
-      <Head><title>Analyse · FindMyMiners</title></Head>
+      <Head><title>{t('Analyse', 'Analysis')} · FindMyMiners</title></Head>
 
       <div className="space-y-8">
+      <InsightsTabs active="analysis" />
 
       {/* Intro discrète */}
       <p className="text-sm text-slate-500 font-sans m-0 max-w-2xl">

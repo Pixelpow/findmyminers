@@ -3,8 +3,8 @@ import Link from 'next/link';
 import { useState, useEffect } from 'react';
 import {
   LayoutGrid,
-  Bot,
   Droplet,
+  Radar,
   Settings,
   Menu,
   LogOut,
@@ -20,61 +20,53 @@ import {
 import { buildFleetRecommendations, type AdvisorFleetMiner } from '@/lib/advisor';
 import { setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useLang } from '@/lib/i18n';
+import { motion } from 'framer-motion';
 
 type NavItem = {
   label: string;
   labelEn: string;
   href: string;
   icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>;
-  badgeKey?: 'criticalAdvice' | 'recentAlerts';
-  badgeTone?: 'blue' | 'rose';
-};
-
-type NavSection = {
-  title: string;
-  titleEn: string;
-  items: NavItem[];
+  /** Autres routes qui allument cette entrée (pages sœurs réunies sous un onglet). */
+  alsoActive?: string[];
+  /** Petite phrase affichée au survol : ce qu'on trouve derrière l'entrée. */
+  hint: string;
+  hintEn: string;
+  badge?: 'alerts';
 };
 
 /**
- * Trois groupes, classés par la question à laquelle ils répondent :
- * où en est la flotte / qu'est-ce que je règle / qu'est-ce que ça donne.
+ * Menu plat, dans l'ordre où l'on s'en sert : voir la flotte, y ajouter des
+ * machines, les régler, les automatiser, puis comprendre ce qui s'est passé.
+ * Alertes et Analyse partagent une entrée et se séparent en onglets.
  */
-const NAV_SECTIONS: NavSection[] = [
-  {
-    title: 'Surveiller', titleEn: 'Monitor',
-    items: [
-      { label: 'Tableau de bord', labelEn: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
-      { label: 'Alertes', labelEn: 'Alerts', href: '/alerts', icon: Bell, badgeKey: 'recentAlerts', badgeTone: 'rose' },
-    ],
-  },
-  {
-    title: 'Piloter', titleEn: 'Operate',
-    items: [
-      { label: 'Overclock', labelEn: 'Overclock', href: '/overclock', icon: Gauge },
-      { label: 'Pools', labelEn: 'Pools', href: '/pools', icon: Droplet },
-      { label: 'Automatisation', labelEn: 'Automation', href: '/settings?tab=automation', icon: CalendarClock },
-    ],
-  },
-  {
-    title: 'Analyser', titleEn: 'Analyze',
-    items: [
-      { label: 'Analyse', labelEn: 'Analysis', href: '/advisor', icon: Bot, badgeKey: 'criticalAdvice', badgeTone: 'blue' },
-    ],
-  },
+const NAV_ITEMS: NavItem[] = [
+  { label: 'Tableau de bord', labelEn: 'Dashboard', href: '/dashboard', icon: LayoutGrid,
+    hint: 'L’état de toute la flotte en un coup d’œil', hintEn: 'Your whole fleet at a glance' },
+  { label: 'Ajouter des mineurs', labelEn: 'Add miners', href: '/discover', icon: Radar,
+    hint: 'Scanner le réseau ou ajouter une IP', hintEn: 'Scan the network or add an IP' },
+  { label: 'Overclock', labelEn: 'Overclock', href: '/overclock', icon: Gauge,
+    hint: 'Plus de hashrate ou moins de conso', hintEn: 'More hashrate or less power' },
+  { label: 'Pools', labelEn: 'Pools', href: '/pools', icon: Droplet,
+    hint: 'Où tes mineurs envoient leur travail', hintEn: 'Where your miners send their work' },
+  { label: 'Automatisation', labelEn: 'Automation', href: '/automation', icon: CalendarClock,
+    hint: 'Veille, redémarrage auto, plannings', hintEn: 'Idle, auto-reboot, schedules' },
+  { label: 'Alertes & Analyse', labelEn: 'Alerts & Analysis', href: '/alerts', icon: Bell, alsoActive: ['/advisor', '/records'], badge: 'alerts',
+    hint: 'Ce qui s’est passé et ce qu’il faut faire', hintEn: 'What happened and what to do' },
 ];
 
 /** Titres du header par préfixe de route : [FR, EN]. */
 const PAGE_TITLES: Record<string, [string, string]> = {
   dashboard: ['Tableau de bord', 'Dashboard'],
-  miners: ['Mineurs', 'Miners'],
+  miners: ['Mineur', 'Miner'],
   overclock: ['Overclock', 'Overclock'],
-  advisor: ['Analyse', 'Analysis'],
+  advisor: ['Alertes & Analyse', 'Alerts & Analysis'],
   pools: ['Pools', 'Pools'],
-  records: ['Records', 'Records'],
-  alerts: ['Alertes', 'Alerts'],
+  records: ['Alertes & Analyse', 'Alerts & Analysis'],
+  alerts: ['Alertes & Analyse', 'Alerts & Analysis'],
   settings: ['Paramètres', 'Settings'],
-  discover: ['Découverte', 'Discovery'],
+  discover: ['Ajouter des mineurs', 'Add miners'],
+  automation: ['Automatisation', 'Automation'],
 };
 
 type AuthUser = { name: string; email: string } | null;
@@ -243,18 +235,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('app:shortcuts', open);
   }, []);
 
-  const isItemActive = (href: string) => {
-    const [path, query] = href.split('?');
-    if (query) {
-      // Entrée pointée sur un onglet précis (ex. /settings?tab=automation) :
-      // active seulement quand on est sur cette page ET sur cet onglet.
-      const [key, value] = query.split('=');
-      return router.pathname === path && router.query[key] === value;
-    }
-    if (router.pathname !== path && !router.pathname.startsWith(path + '/')) return false;
-    // /settings sans onglet ne doit pas allumer l'entrée Automatisation, ni l'inverse.
-    return path !== '/settings' || !router.query.tab;
-  };
+  const isItemActive = (item: NavItem) =>
+    [item.href, ...(item.alsoActive || [])].some((path) => router.pathname === path || router.pathname.startsWith(path + '/'));
+
+  // Une seule pastille pour l'entrée Alertes & Analyse : événements de la
+  // dernière heure et recommandations critiques, ce qui demande un coup d'œil.
+  const alertsBadge = (badges.recentAlerts || 0) + (badges.criticalAdvice || 0);
 
   const firstSegment = router.asPath.split('?')[0].split('/').filter(Boolean)[0] || 'dashboard';
   const titlePair = PAGE_TITLES[firstSegment];
@@ -307,42 +293,39 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <nav className="flex-1 px-4 py-6 overflow-y-auto">
-          {NAV_SECTIONS.map((section, sectionIndex) => (
-          <div key={section.titleEn} className={sectionIndex > 0 ? 'mt-6 pt-6 border-t border-white/[0.06]' : ''}>
-          <div className="kicker px-3 mb-2">{t(section.title, section.titleEn)}</div>
-          <div className="space-y-1">
-          {section.items.map((item) => {
-            const active = isItemActive(item.href);
-            const badgeCount = item.badgeKey ? (badges[item.badgeKey] || 0) : 0;
+        <nav className="flex-1 px-4 py-6 overflow-y-auto space-y-1" aria-label={t('Navigation principale', 'Main navigation')}>
+          {NAV_ITEMS.map((item, index) => {
+            const active = isItemActive(item);
+            const badgeCount = item.badge === 'alerts' ? alertsBadge : 0;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`focus-ring flex items-center gap-3 px-3 py-2.5 rounded-lg relative group transition-colors ${
-                  active
-                    ? 'bg-white/[0.04] text-slate-100 border border-white/[0.02]'
-                    : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.02]'
+                title={`${t(item.hint, item.hintEn)} · ${index + 1}`}
+                aria-current={active ? 'page' : undefined}
+                className={`nav-item focus-ring flex items-center gap-3 px-3 py-2.5 rounded-lg relative group transition-colors ${
+                  active ? 'text-slate-100' : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.03]'
                 }`}
               >
-                {active && <div className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-btc-500" />}
-                <item.icon className={`w-[18px] h-[18px] transition-transform group-hover:scale-110 ${active ? 'text-btc-500' : ''}`} />
-                <span className="text-sm font-medium">{t(item.label, item.labelEn)}</span>
+                {active && (
+                  <motion.span
+                    layoutId="nav-active"
+                    className="absolute inset-0 rounded-lg bg-white/[0.05] border border-white/[0.04]"
+                    transition={{ type: 'spring', stiffness: 500, damping: 40 }}
+                  >
+                    <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-btc-500" />
+                  </motion.span>
+                )}
+                <item.icon className={`relative w-[18px] h-[18px] transition-transform group-hover:scale-110 ${active ? 'text-btc-500' : ''}`} />
+                <span className="relative text-sm font-medium">{t(item.label, item.labelEn)}</span>
                 {badgeCount > 0 && (
-                  <span className={`ml-auto flex h-5 min-w-5 px-1 items-center justify-center rounded-full text-[10px] font-bold ${
-                    item.badgeTone === 'rose'
-                      ? 'bg-rose-500/10 text-rose-500'
-                      : 'bg-blue-500/10 text-blue-400'
-                  }`}>
+                  <span className="relative ml-auto flex h-5 min-w-5 px-1 items-center justify-center rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400">
                     {badgeCount}
                   </span>
                 )}
               </Link>
             );
           })}
-          </div>
-          </div>
-          ))}
         </nav>
 
         <div className="px-4 py-6 border-t border-white/5 space-y-1">
@@ -359,8 +342,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               ))}
             </select>
           )}
-          <Link href="/settings" className="focus-ring flex items-center gap-3 px-3 py-2 rounded-lg text-slate-500 hover:text-slate-300 transition-colors">
-            <Settings className="w-[18px] h-[18px]" />
+          <Link
+            href="/settings"
+            aria-current={router.pathname === '/settings' ? 'page' : undefined}
+            className={`focus-ring flex items-center gap-3 px-3 py-2 rounded-lg transition-colors ${
+              router.pathname === '/settings' ? 'text-slate-100 bg-white/[0.05]' : 'text-slate-500 hover:text-slate-300'
+            }`}
+          >
+            <Settings className={`w-[18px] h-[18px] ${router.pathname === '/settings' ? 'text-btc-500' : ''}`} />
             <span className="text-sm">{t('Paramètres', 'Settings')}</span>
           </Link>
           {authUser && (
@@ -525,7 +514,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </div>
             <dl className="space-y-2.5">
               {[
-                ['1 – 7', t('Aller \u00e0 la page correspondante du menu', 'Jump to the matching menu page')],
+                ['1 – 6', t('Aller \u00e0 la page correspondante du menu', 'Jump to the matching menu page')],
                 ['R', t('Rafra\u00eechir les donn\u00e9es de la page', 'Refresh the page data')],
                 ['Ctrl / \u2318 + K', t('Aller au champ de recherche', 'Focus the search field')],
                 ['Esc', t('Fermer la fen\u00eatre ouverte', 'Close the open dialog')],

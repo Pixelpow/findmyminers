@@ -1,30 +1,18 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
-import { Download, RotateCcw, PlaneTakeoff, Wallet, Plus, Trash2, Settings2, Bot, ShieldAlert, Sliders, Gauge, Moon } from 'lucide-react';
-import Link from 'next/link';
+import { Download, Wallet, Plus, Trash2, Settings2, Bot, ShieldAlert, Zap, Bell, Languages } from 'lucide-react';
 import { useToast } from '@/components/ToastProvider';
 import { appCardStyle } from '@/lib/styles';
 import { useLang } from '@/lib/i18n';
 import { TARIFFS, findTariff, effectiveEurKwh, TARIFF_GRID_DATE } from '@/lib/energy-tariffs';
 import { notifyConfigChanged } from '@/lib/use-smart-polling';
-import OcScheduler from '@/components/OcScheduler';
+import PageTabs from '@/components/PageTabs';
+import { SettingSection } from '@/components/ui';
 
-type IdleWindowForm = {
-  id: string;
-  label?: string;
-  days?: number[];
-  startHour: number;
-  endHour: number;
-  minerIds?: string[];
-};
+type SettingsTab = 'general' | 'energy' | 'notifications' | 'wallets' | 'agent';
 
-/** Initiales des jours, dimanche en tete comme le renvoie getDay(). */
-const DAY_INITIALS: [string, string][] = [
-  ['D', 'S'], ['L', 'M'], ['M', 'T'], ['M', 'W'], ['J', 'T'], ['V', 'F'], ['S', 'S'],
-];
-
-type SettingsTab = 'general' | 'agent' | 'automation' | 'wallets' | 'preferences';
+const SETTINGS_TABS: SettingsTab[] = ['general', 'energy', 'notifications', 'wallets', 'agent'];
 type AgentData = {
   type?: string;
   version?: string;
@@ -71,19 +59,9 @@ export default function SettingsPage() {
   const [appVersion, setAppVersion] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [savingGeneral, setSavingGeneral] = useState(false);
-  const [savingAutomation, setSavingAutomation] = useState(false);
   const [walletAddress, setWalletAddress] = useState('');
   const [wallets, setWallets] = useState<Array<{ address: string; balanceBtc: number; error?: string | null }>>([]);
-  const [autoRebootEnabled, setAutoRebootEnabled] = useState(false);
-  const [vacationModeEnabled, setVacationModeEnabled] = useState(false);
-  // Creneaux de mise en veille : jours, heures, et mineurs concernes.
-  const [idleEnabled, setIdleEnabled] = useState(false);
-  const [idleWindows, setIdleWindows] = useState<IdleWindowForm[]>([]);
-  const [savingIdle, setSavingIdle] = useState(false);
   const [restoring, setRestoring] = useState(false);
-  // Veille selon la couleur Tempo : optionnel, et franco-francais.
-  const [tempoEnabled, setTempoEnabled] = useState(false);
-  const [tempoColours, setTempoColours] = useState<string[]>(['rouge']);
   const [showProfitability, setShowProfitability] = useState(false);
   const [tariffId, setTariffId] = useState('custom');
   const [tariffDiscount, setTariffDiscount] = useState('0');
@@ -163,12 +141,18 @@ export default function SettingsPage() {
   useEffect(() => {
     if (!router.isReady) return;
     const current = router.query.tab as string;
-    if (current && ['general', 'agent', 'automation', 'wallets', 'preferences'].includes(current)) {
-      setTab(current as SettingsTab);
+    // L'automatisation a sa propre page : les anciens liens y menent.
+    if (current === 'automation') {
+      void router.replace('/automation');
       return;
     }
-    setTab('general');
-  }, [router.isReady, router.query.tab]);
+    // « Préférences » a été scindé ; ses anciens liens ouvrent l'électricité.
+    if (current === 'preferences') {
+      setTab('energy');
+      return;
+    }
+    setTab(SETTINGS_TABS.includes(current as SettingsTab) ? current as SettingsTab : 'general');
+  }, [router, router.isReady, router.query.tab]);
 
   useEffect(() => {
     (async () => {
@@ -189,12 +173,6 @@ export default function SettingsPage() {
         const res = await fetch('/api/miner/config');
         if (!res.ok) return;
         const config = await res.json();
-        setAutoRebootEnabled(!!config.autoReboot?.enabled);
-        setIdleEnabled(!!config.minerPower?.schedule?.enabled);
-        setIdleWindows((config.minerPower?.schedule?.windows || []) as IdleWindowForm[]);
-        setTempoEnabled(!!config.minerPower?.tempo?.enabled);
-        setTempoColours(config.minerPower?.tempo?.colours?.length ? config.minerPower.tempo.colours : ['rouge']);
-        setVacationModeEnabled(!!config.vacationMode?.enabled);
         setShowProfitability(!!config.ui?.showProfitability);
         if (config.profitability) {
           setTariffId(config.profitability.tariffId || 'custom');
@@ -266,18 +244,6 @@ export default function SettingsPage() {
     finally { setSavingGeneral(false); toast('success', t('Réglages enregistrés', 'Settings saved')); }
   };
 
-  const saveAutomation = async () => {
-    setSavingAutomation(true);
-    try {
-      await fetch('/api/miner/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ autoReboot: { enabled: autoRebootEnabled }, vacationMode: { enabled: vacationModeEnabled } }),
-      });
-    } catch { /* ignore */ }
-    finally { setSavingAutomation(false); toast('success', t('Réglages d’automatisation enregistrés', 'Automation settings saved')); }
-  };
-
   /** Telecharge la configuration complete dans un fichier. */
   const exportConfig = () => {
     // L'API renvoie deja le bon Content-Disposition : le navigateur s'occupe
@@ -303,29 +269,6 @@ export default function SettingsPage() {
       toast('error', error instanceof Error ? error.message : t('Fichier illisible', 'Unreadable file'));
     } finally {
       setRestoring(false);
-    }
-  };
-
-  const saveIdleSchedule = async () => {
-    setSavingIdle(true);
-    try {
-      const res = await fetch('/api/miner/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          minerPower: {
-            schedule: { enabled: idleEnabled, windows: idleWindows },
-            tempo: { enabled: tempoEnabled, colours: tempoColours },
-          },
-        }),
-      });
-      if (!res.ok) throw new Error('save failed');
-      notifyConfigChanged();
-      toast('success', t('Créneaux de veille enregistrés', 'Idle windows saved'));
-    } catch {
-      toast('error', t('Échec de l\u2019enregistrement', 'Save failed'));
-    } finally {
-      setSavingIdle(false);
     }
   };
 
@@ -467,51 +410,29 @@ export default function SettingsPage() {
     ? effectiveEurKwh(selectedTariff, Number(tariffDiscount) || 0)
     : (Number(customEurKwh) || null);
 
-  const tabMeta: Array<{ id: SettingsTab; label: string; icon: React.ComponentType<{ style?: React.CSSProperties }> }> = [
-    { id: 'general', label: t('Général', 'General'), icon: Settings2 },
-    { id: 'preferences', label: t('Préférences', 'Preferences'), icon: Sliders },
-    { id: 'automation', label: t('Automatisation', 'Automation'), icon: RotateCcw },
-    { id: 'wallets', label: t('Wallets', 'Wallets'), icon: Wallet },
-    { id: 'agent', label: t('Agent', 'Agent'), icon: Bot },
+  const tabMeta = [
+    { id: 'general' as const, label: t('Général', 'General'), icon: Settings2 },
+    { id: 'energy' as const, label: t('Électricité', 'Electricity'), icon: Zap },
+    { id: 'notifications' as const, label: t('Notifications', 'Notifications'), icon: Bell },
+    { id: 'wallets' as const, label: t('Portefeuilles', 'Wallets'), icon: Wallet },
+    { id: 'agent' as const, label: t('Agent distant', 'Remote agent'), icon: Bot },
   ];
+
+  const tabIntro: Record<SettingsTab, string> = {
+    general: t('Le nom de ta ferme, la langue, la sauvegarde de ta configuration.', 'Your farm name, the language, and a backup of your configuration.'),
+    energy: t('Le prix de ton électricité, pour calculer ce que coûte vraiment ta flotte.', 'Your electricity price, to work out what your fleet really costs.'),
+    notifications: t('Être prévenu quand un mineur tombe ou bat un record, même application fermée.', 'Get told when a miner goes down or sets a record, even with the app closed.'),
+    wallets: t('Les adresses Bitcoin dont tu veux suivre le solde. Lecture seule : aucune clé privée n’est demandée.', 'Bitcoin addresses whose balance you want to follow. Read-only: no private key is ever asked for.'),
+    agent: t('Un petit programme à installer sur un autre réseau, pour surveiller des mineurs que ce serveur ne peut pas joindre. Inutile si tous tes mineurs sont sur le même réseau.', 'A small program to install on another network, to watch miners this server can’t reach. Not needed if all your miners are on the same network.'),
+  };
 
   return (
     <>
       <Head><title>{t('Paramètres', 'Settings')} · FindMyMiners</title></Head>
-      <div>
-        <section style={{ display: 'grid', gridTemplateColumns: '260px minmax(0, 1fr)', gap: 16 }}>
-          <aside className="glass-panel" style={{ padding: 12 }}>
-            <div style={{ display: 'grid', gap: 6 }}>
-              {tabMeta.map(({ id, label, icon: Icon }) => {
-                const active = tab === id;
-                return (
-                  <button
-                    key={id}
-                    onClick={() => switchTab(id)}
-                    style={{
-                      height: 46,
-                      padding: '0 14px',
-                      borderRadius: 16,
-                      border: active ? '1px solid rgba(247,147,26,0.18)' : '1px solid transparent',
-                      background: active ? 'linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.04) 100%)' : 'transparent',
-                      color: active ? 'var(--foreground)' : 'var(--muted)',
-                      boxShadow: active ? 'var(--shadow-glow)' : 'none',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      cursor: 'pointer',
-                      fontWeight: active ? 700 : 600,
-                      textAlign: 'left',
-                    }}
-                  >
-                    <Icon style={{ width: 16, height: 16, color: active ? 'var(--accent-strong)' : 'var(--muted-2)' }} />
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </aside>
-
+      <div className="grid gap-5 max-w-4xl">
+        <PageTabs tabs={tabMeta} active={tab} onChange={switchTab} layoutId="settings-tabs" />
+        <p className="page-intro -mt-1">{tabIntro[tab]}</p>
+        <section>
           <div style={{ display: 'grid', gap: 16 }}>
             {tab === 'general' && (
               <>
@@ -525,6 +446,21 @@ export default function SettingsPage() {
                     <button onClick={saveGeneral} disabled={savingGeneral} style={primaryButton}>{savingGeneral ? t('Enregistrement...', 'Saving...') : t('Enregistrer', 'Save')}</button>
                   </div>
                 </section>
+
+                <SettingSection
+                  icon={Languages}
+                  title={t('Langue', 'Language')}
+                  description={t('La langue de toute l’interface. Change immédiatement, sans enregistrer.', 'The language of the whole interface. Applies instantly, no need to save.')}
+                  aside={
+                    <div className="segmented" role="group" aria-label={t('Langue', 'Language')}>
+                      {([['fr', 'Français'], ['en', 'English']] as const).map(([code, name]) => (
+                        <button key={code} type="button" aria-pressed={lang === code} className={`focus-ring ${lang === code ? 'is-active' : ''}`} onClick={() => setLang(code)}>
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                  }
+                />
 
                 <section style={appCardStyle(28, '24px')}>
                   <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--muted-2)', marginBottom: 8 }}>{t('Déploiement', 'Deployment')}</div>
@@ -579,192 +515,6 @@ export default function SettingsPage() {
                     </div>
                   )}
                 </section>
-              </>
-            )}
-
-            {tab === 'automation' && (
-              <>
-                <section style={appCardStyle(28, '24px')}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    <RotateCcw style={{ width: 18, height: 18, color: 'var(--accent-blue)' }} />
-                    <h2 style={{ margin: 0, fontSize: 22, color: 'var(--foreground)' }}>{t('Redémarrage automatique', 'Automatic reboot')}</h2>
-                  </div>
-                  <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.65 }}>{t('Tente automatiquement un redémarrage quand un mineur reste hors ligne plus de cinq minutes.', 'Automatically attempts a reboot when a miner stays offline for more than five minutes.')}</p>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--foreground)' }}>
-                    <input type="checkbox" checked={autoRebootEnabled} onChange={(event) => setAutoRebootEnabled(event.target.checked)} style={{ width: 16, height: 16, accentColor: '#6aa7ff' }} />
-                    {t('Activer le redémarrage auto en cas de panne', 'Enable auto-reboot on failure')}
-                  </label>
-                </section>
-                <section style={appCardStyle(28, '24px')}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    <PlaneTakeoff style={{ width: 18, height: 18, color: 'var(--accent-blue)' }} />
-                    <h2 style={{ margin: 0, fontSize: 22, color: 'var(--foreground)' }}>{t('Mode vacances', 'Vacation mode')}</h2>
-                  </div>
-                  <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.65 }}>{t('Suspend les actions de récupération pendant ton absence et l’affiche clairement sur le dashboard.', 'Pauses recovery actions while you’re away and shows it clearly on the dashboard.')}</p>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--foreground)' }}>
-                    <input type="checkbox" checked={vacationModeEnabled} onChange={(event) => setVacationModeEnabled(event.target.checked)} style={{ width: 16, height: 16, accentColor: '#6aa7ff' }} />
-                    {t('Activer le mode vacances', 'Enable vacation mode')}
-                  </label>
-                </section>
-                <div>
-                  <button onClick={saveAutomation} disabled={savingAutomation} style={primaryButton}>{savingAutomation ? t('Enregistrement...', 'Saving...') : t('Enregistrer', 'Save')}</button>
-                </div>
-
-                <section style={appCardStyle(28, '24px')}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    <Moon style={{ width: 18, height: 18, color: 'var(--accent-blue)' }} />
-                    <h2 style={{ margin: 0, fontSize: 22, color: 'var(--foreground)' }}>{t('Veille programmée', 'Scheduled idle')}</h2>
-                  </div>
-                  <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.65 }}>
-                    {t('Pendant un créneau, les mineurs concernés descendent à leur fréquence minimale : le hashrate s’effondre, la consommation avec lui, et ils reprennent seuls leurs réglages à la fin. Un mineur arrêté à la main reste arrêté, aucun créneau ne le relance.', 'During a window, the listed miners drop to their minimum frequency: hashrate collapses, power with it, and they restore their own settings when it ends. A miner stopped by hand stays stopped — no window resumes it.')}
-                  </p>
-
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--foreground)', marginBottom: 20 }}>
-                    <input type="checkbox" checked={idleEnabled} onChange={(event) => setIdleEnabled(event.target.checked)} style={{ width: 16, height: 16, accentColor: '#6aa7ff' }} />
-                    {t('Activer les créneaux de veille', 'Enable idle windows')}
-                  </label>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                    {idleWindows.length === 0 && (
-                      <div style={{ fontSize: 13, color: 'var(--muted)', padding: '14px 0' }}>
-                        {t('Aucun créneau. Ajoutes-en un pour mettre la flotte en veille la nuit, ou pendant les heures pleines.', 'No window yet. Add one to idle the fleet at night, or during peak hours.')}
-                      </div>
-                    )}
-                    {idleWindows.map((window, index) => (
-                      <div key={window.id} style={{ border: '1px solid #2c2926', borderRadius: 10, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                          <input
-                            value={window.label || ''}
-                            onChange={(e) => setIdleWindows((ws) => ws.map((w, i) => i === index ? { ...w, label: e.target.value } : w))}
-                            placeholder={t('Nom du créneau (nuit, heures pleines…)', 'Window name (night, peak hours…)')}
-                            style={{ flex: 1, minWidth: 200, background: '#050505', border: '1px solid #2c2926', borderRadius: 7, padding: '7px 11px', color: '#f2eae0', fontSize: 13.5, outline: 'none' }}
-                          />
-                          <button
-                            onClick={() => setIdleWindows((ws) => ws.filter((_, i) => i !== index))}
-                            style={{ background: 'none', border: 'none', color: '#8b827a', cursor: 'pointer', padding: 6 }}
-                            aria-label={t('Supprimer ce créneau', 'Remove this window')}
-                          >
-                            <Trash2 style={{ width: 16, height: 16 }} />
-                          </button>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--muted)' }}>
-                            {t('De', 'From')}
-                            <input
-                              type="number" min={0} max={23}
-                              value={window.startHour}
-                              onChange={(e) => setIdleWindows((ws) => ws.map((w, i) => i === index ? { ...w, startHour: Math.max(0, Math.min(23, Number(e.target.value) || 0)) } : w))}
-                              style={{ width: 62, background: '#050505', border: '1px solid #2c2926', borderRadius: 7, padding: '7px 9px', color: '#f2eae0', fontSize: 13.5, outline: 'none', fontFamily: 'monospace' }}
-                            />
-                            h
-                          </label>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--muted)' }}>
-                            {t('à', 'to')}
-                            <input
-                              type="number" min={0} max={23}
-                              value={window.endHour}
-                              onChange={(e) => setIdleWindows((ws) => ws.map((w, i) => i === index ? { ...w, endHour: Math.max(0, Math.min(23, Number(e.target.value) || 0)) } : w))}
-                              style={{ width: 62, background: '#050505', border: '1px solid #2c2926', borderRadius: 7, padding: '7px 9px', color: '#f2eae0', fontSize: 13.5, outline: 'none', fontFamily: 'monospace' }}
-                            />
-                            h
-                          </label>
-                          <div style={{ display: 'flex', gap: 5 }}>
-                            {DAY_INITIALS.map(([fr, en], day) => {
-                              const on = !window.days?.length || window.days.includes(day);
-                              return (
-                                <button
-                                  key={day}
-                                  onClick={() => setIdleWindows((ws) => ws.map((w, i) => {
-                                    if (i !== index) return w;
-                                    // Liste vide = tous les jours : on la developpe avant de retirer.
-                                    const days = w.days?.length ? w.days : [0, 1, 2, 3, 4, 5, 6];
-                                    const next = days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort();
-                                    return { ...w, days: next };
-                                  }))}
-                                  style={{
-                                    width: 28, height: 28, borderRadius: 7, fontSize: 12, cursor: 'pointer',
-                                    background: on ? 'rgba(106,167,255,0.16)' : 'transparent',
-                                    border: `1px solid ${on ? 'rgba(106,167,255,0.4)' : '#2c2926'}`,
-                                    color: on ? '#6aa7ff' : '#8b827a',
-                                  }}
-                                  title={t('Jour', 'Day')}
-                                >
-                                  {t(fr, en)}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                          {window.minerIds?.length
-                            ? t(`${window.minerIds.length} mineur(s) concerné(s)`, `${window.minerIds.length} miner(s) affected`)
-                            : t('Toute la flotte', 'The whole fleet')}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
-                    <button
-                      onClick={() => setIdleWindows((ws) => [...ws, { id: `w${Date.now()}`, startHour: 23, endHour: 7 }])}
-                      style={{ padding: '9px 16px', background: 'transparent', border: '1px solid #2c2926', borderRadius: 8, color: '#f2eae0', fontSize: 14, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}
-                    >
-                      <Plus style={{ width: 15, height: 15 }} /> {t('Ajouter un créneau', 'Add a window')}
-                    </button>
-                    <button onClick={saveIdleSchedule} disabled={savingIdle} style={primaryButton}>
-                      {savingIdle ? t('Enregistrement...', 'Saving...') : t('Enregistrer les créneaux', 'Save windows')}
-                    </button>
-                  </div>
-                </section>
-                <section style={appCardStyle(28, '24px')}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    <Moon style={{ width: 18, height: 18, color: 'var(--accent-strong)' }} />
-                    <h2 style={{ margin: 0, fontSize: 22, color: 'var(--foreground)' }}>{t('Veille selon le tarif Tempo', 'Idle on Tempo days')}</h2>
-                  </div>
-                  <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.65 }}>
-                    {t('Pour les contrats EDF Tempo, en France. Un jour rouge coûte jusqu’à six fois un jour bleu pour exactement le même nombre de satoshis. La couleur est lue chaque heure sur une API publique ; une journée Tempo court de 6 h à 6 h. Si l’API ne répond pas, la flotte continue de miner — dans le doute, on mine.', 'For EDF Tempo contracts, in France. A red day costs up to six times a blue one for exactly the same satoshis. The colour is read hourly from a public API; a Tempo day runs 6am to 6am. If the API is unreachable the fleet keeps mining — when in doubt, mine.')}
-                  </p>
-
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--foreground)', marginBottom: 16 }}>
-                    <input type="checkbox" checked={tempoEnabled} onChange={(event) => setTempoEnabled(event.target.checked)} style={{ width: 16, height: 16, accentColor: '#6aa7ff' }} />
-                    {t('Mettre la flotte en veille selon la couleur du jour', 'Idle the fleet by the day’s colour')}
-                  </label>
-
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                    {([['rouge', 'Rouge', 'Red', '#f87171'], ['blanc', 'Blanc', 'White', '#e2e8f0'], ['bleu', 'Bleu', 'Blue', '#6aa7ff']] as const).map(([key, fr, en, colour]) => {
-                      const on = tempoColours.includes(key);
-                      return (
-                        <button
-                          key={key}
-                          onClick={() => setTempoColours((current) => current.includes(key) ? current.filter((c) => c !== key) : [...current, key])}
-                          style={{
-                            padding: '7px 14px', borderRadius: 8, fontSize: 13, cursor: 'pointer',
-                            background: on ? `${colour}22` : 'transparent',
-                            border: `1px solid ${on ? colour : '#2c2926'}`,
-                            color: on ? colour : '#8b827a',
-                          }}
-                        >
-                          {t(fr, en)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p style={{ margin: '14px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                    {t('Les jours cochés mettent la flotte en veille. Par défaut, seuls les rouges.', 'Ticked days idle the fleet. Red only, by default.')}
-                  </p>
-
-                  <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
-                    <button onClick={saveIdleSchedule} disabled={savingIdle} style={primaryButton}>
-                      {savingIdle ? t('Enregistrement...', 'Saving...') : t('Enregistrer', 'Save')}
-                    </button>
-                  </div>
-                </section>
-
-                {/* Le planning des paliers d'overclock, rapatrie ici : programmer
-                    releve de l'automatisation, pas du reglage d'une machine. */}
-                <OcScheduler />
               </>
             )}
 
@@ -867,10 +617,9 @@ export default function SettingsPage() {
               </>
             )}
 
-            {tab === 'preferences' && (
+            {tab === 'notifications' && (
               <>
                 <section style={appCardStyle(28, '24px')}>
-                  <h2 style={{ margin: 0, fontSize: 22, color: 'var(--foreground)', marginBottom: 20 }}>Notifications</h2>
                   <div style={{ display: 'grid', gap: 16 }}>
                     <div style={{ padding: '16px 18px', borderRadius: 16, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-1)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -908,34 +657,13 @@ export default function SettingsPage() {
                     </div>
                   </div>
                 </section>
+              </>
+            )}
+
+            {tab === 'energy' && (
+              <>
                 <section style={appCardStyle(28, '24px')}>
-                  <h2 style={{ margin: 0, fontSize: 22, color: 'var(--foreground)', marginBottom: 20 }}>{t('Affichage', 'Display')}</h2>
                   <div style={{ display: 'grid', gap: 14 }}>
-                    {/* Langue */}
-                    <div style={{ padding: '16px 18px', borderRadius: 16, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-1)' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--foreground)', marginBottom: 4 }}>{t('Langue', 'Language')}</div>
-                          <div style={{ fontSize: 13, color: 'var(--muted)' }}>{t('Langue de l’interface.', 'Interface language.')}</div>
-                        </div>
-                        <div style={{ display: 'inline-flex', borderRadius: 12, border: '1px solid var(--border-1)', background: 'rgba(255,255,255,0.03)', padding: 3, gap: 2 }}>
-                          {(['en', 'fr'] as const).map((l) => (
-                            <button
-                              key={l}
-                              onClick={() => setLang(l)}
-                              style={{
-                                height: 30, padding: '0 14px', borderRadius: 9, border: 'none', cursor: 'pointer',
-                                fontSize: 12.5, fontWeight: 800, textTransform: 'uppercase',
-                                background: lang === l ? 'rgba(247,147,26,0.15)' : 'transparent',
-                                color: lang === l ? 'var(--accent-strong)' : 'var(--muted)',
-                              }}
-                            >
-                              {l}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
                     {/* Tarif d'électricité */}
                     <div style={{ padding: '16px 18px', borderRadius: 16, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-1)' }}>
                       <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--foreground)', marginBottom: 4 }}>

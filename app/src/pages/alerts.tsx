@@ -6,6 +6,7 @@ import { formatTime } from '@/lib/format';
 import { exportCsv } from '@/lib/export-csv';
 import { getPollCache, setPollCache } from '@/lib/use-smart-polling';
 import { useT, useLang } from '@/lib/i18n';
+import { InsightsTabs } from '@/components/PageTabs';
 
 type AlertEvent = {
   ts: number;
@@ -77,6 +78,8 @@ export default function AlertsPage() {
   return (
     <>
       <Head><title>{t('Alertes', 'Alerts')} · FindMyMiners</title></Head>
+
+      <InsightsTabs active="alerts" />
 
       {/* Dense KPI Row */}
       <section className="grid grid-cols-3 gap-4">
