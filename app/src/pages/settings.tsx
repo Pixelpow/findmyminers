@@ -415,10 +415,10 @@ export default function SettingsPage() {
       <Head><title>{t('Paramètres', 'Settings')} · FindMyMiners</title></Head>
       <div className="grid gap-5 max-w-4xl pb-24">
         <PageTabs tabs={tabMeta} active={tab} onChange={switchTab} layoutId="settings-tabs" />
-        <p className="page-intro -mt-1">{tabIntro[tab]}</p>
+        <p key={tab} className="page-intro -mt-1 fade-in">{tabIntro[tab]}</p>
 
         {tab === 'general' && (
-          <div className="grid gap-4">
+          <div className="grid gap-4 stagger">
             <SettingSection
               icon={Settings2}
               title={t('Nom de la ferme', 'Farm name')}
@@ -508,7 +508,7 @@ export default function SettingsPage() {
         )}
 
         {tab === 'energy' && (
-          <div className="grid gap-4">
+          <div className="grid gap-4 stagger">
             <SettingSection
               icon={Zap}
               title={t('Tarif de l’électricité', 'Electricity tariff')}
@@ -611,7 +611,7 @@ export default function SettingsPage() {
         )}
 
         {tab === 'notifications' && (
-          <div className="grid gap-4">
+          <div className="grid gap-4 stagger">
             <SettingSection
               icon={Bell}
               title={t('Notifications sur cet appareil', 'Notifications on this device')}
@@ -638,6 +638,7 @@ export default function SettingsPage() {
         )}
 
         {tab === 'wallets' && (
+          <div className="grid gap-4 stagger">
           <SettingSection
             icon={Wallet}
             title={t('Adresses suivies', 'Tracked addresses')}
@@ -680,10 +681,11 @@ export default function SettingsPage() {
               ))}
             </div>
           </SettingSection>
+          </div>
         )}
 
         {tab === 'agent' && (
-          <div className="grid gap-4">
+          <div className="grid gap-4 stagger">
             <SettingSection
               icon={Bot}
               title={t('État de l’agent', 'Agent status')}

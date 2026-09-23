@@ -1094,11 +1094,13 @@ textarea {
    wrapper le containing block des éléments `position: fixed` des pages
    (modales, overlays), qui se retrouveraient coincés sous le header sticky. */
 @keyframes pageFadeIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
+/* Fondu seul pour la page : ses blocs montent ensuite en cascade (.stagger),
+   deux translations superposées donneraient un effet de ressort. */
 .page-transition-enter {
-  animation: pageFadeIn 0.22s ease;
+  animation: pageFadeIn 0.25s ease-out;
 }
 
 /* ── Live pulse dot ── */
@@ -1789,3 +1791,37 @@ textarea {
    propre) : on leur donne l'air que les grilles donnent ailleurs. */
 .page-transition-enter > .page-tabs { margin-bottom: 18px; }
 .page-transition-enter > .page-intro { margin-bottom: 20px; }
+
+/* ── Apparition en cascade : chaque bloc monte un peu après le précédent ── */
+@keyframes riseIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.stagger > * { animation: riseIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.stagger > *:nth-child(2) { animation-delay: 45ms; }
+.stagger > *:nth-child(3) { animation-delay: 90ms; }
+.stagger > *:nth-child(4) { animation-delay: 135ms; }
+.stagger > *:nth-child(5) { animation-delay: 180ms; }
+.stagger > *:nth-child(6) { animation-delay: 225ms; }
+.stagger > *:nth-child(n + 7) { animation-delay: 270ms; }
+
+/* Fondu court : texte qui change sur place (intro d'onglet…). */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+.fade-in { animation: fadeIn 0.25s ease-out both; }
+
+/* Fenêtre qui s'ouvre : léger zoom depuis 97 %. */
+@keyframes popIn {
+  from { opacity: 0; transform: scale(0.97) translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.pop-in { animation: popIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Lignes du menu : léger glissement de l'icône au survol. */
+.nav-item svg { transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), color 0.15s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-transition-enter,
+  .stagger > *,
+  .fade-in,
+  .pop-in { animation: none; }
+}

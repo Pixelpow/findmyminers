@@ -28,7 +28,7 @@ import { useSmartPolling, getPollCache, setPollCache, onConfigChanged } from '@/
 import { useToast } from '@/components/ToastProvider';
 import { useT, useLang } from '@/lib/i18n';
 import { SmoothSpark } from '@/components/nova-ui';
-import { Hint } from '@/components/ui';
+import { Hint, AnimatedNumber } from '@/components/ui';
 
 type FleetMiner = {
   id: string;
@@ -664,12 +664,12 @@ export default function DashboardPage() {
 
       {/* Rangée KPI — trois questions, pas six chiffres : la flotte est-elle
           entière, produit-elle normalement, y a-t-il quelque chose à faire. */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-5 stagger">
 
         {/* Flotte active */}
         <div className="nova-glass p-5 flex flex-col min-h-[172px]">
           <div className="kicker">{t('Flotte active', 'Active fleet')}</div>
-          <div className="num-hero mt-4">{loading ? '—' : total.toLocaleString()}</div>
+          <div className="num-hero mt-4">{loading ? '—' : <AnimatedNumber value={total} format={(n) => Math.round(n).toLocaleString()} />}</div>
           <div className="mt-auto pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-3">
             <div>
               <div className="kicker-sm">{t('En ligne', 'Online')}</div>
@@ -689,7 +689,7 @@ export default function DashboardPage() {
             <Hint>{t('La puissance de calcul de toute la flotte : combien d’essais par seconde pour trouver un bloc. 1 TH/s = mille milliards d’essais par seconde.', 'The computing power of your whole fleet: how many guesses per second at finding a block. 1 TH/s = a trillion guesses per second.')}</Hint>
           </div>
           <div className="num-hero mt-4 flex items-baseline gap-1.5">
-            {loading ? '—' : (totals?.hashrateTHs || 0).toFixed(1)}
+            {loading ? '—' : <AnimatedNumber value={totals?.hashrateTHs || 0} format={(n) => n.toFixed(1)} />}
             <span className="num-hero-unit">TH/s</span>
             {hashrateDrift !== null && (
               <span className={`num-hero-unit ${hashrateDrift <= -5 ? 'text-amber-400' : hashrateDrift >= 5 ? 'text-emerald-400' : ''}`}>
@@ -709,7 +709,7 @@ export default function DashboardPage() {
           <div className="mt-auto pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-3">
             <div>
               <div className="kicker-sm">{t('Conso', 'Power')}</div>
-              <div className="num-sub mt-1">{loading ? '—' : `${powerW.toFixed(0)} W`}</div>
+              <div className="num-sub mt-1">{loading ? '—' : <AnimatedNumber value={powerW} format={(n) => `${n.toFixed(0)} W`} />}</div>
             </div>
             <div>
               <div className="kicker-sm">
@@ -727,7 +727,7 @@ export default function DashboardPage() {
             {t('Alertes actives', 'Active alerts')}
             <Hint>{t('Critique : à traiter maintenant (mineur hors ligne, surchauffe). Avertissement : à surveiller. Le détail est dans Alertes & Analyse.', 'Critical: deal with it now (miner offline, overheating). Warning: keep an eye on it. Details live in Alerts & Analysis.')}</Hint>
           </div>
-          <div className={`num-hero mt-4 ${criticalCount > 0 ? 'text-rose-400' : ''}`}>{loading ? '—' : alertsCount}</div>
+          <div className={`num-hero mt-4 ${criticalCount > 0 ? 'text-rose-400' : ''}`}>{loading ? '—' : <AnimatedNumber value={alertsCount} format={(n) => String(Math.round(n))} />}</div>
           <div className="mt-auto pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-3">
             <div>
               <div className="kicker-sm">{t('Critiques', 'Critical')}</div>
@@ -743,7 +743,7 @@ export default function DashboardPage() {
       </section>
 
       {/* Grille principale */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 stagger">
 
         {/* Center Fleet Table */}
         <div className="xl:col-span-8 nova-glass flex flex-col overflow-hidden relative min-h-[260px]">

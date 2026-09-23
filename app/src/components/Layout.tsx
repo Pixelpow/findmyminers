@@ -71,10 +71,9 @@ const PAGE_TITLES: Record<string, [string, string]> = {
 
 type AuthUser = { name: string; email: string } | null;
 type Org = { id: string; name: string; slug: string };
-type AlertBadgeEvent = { ts: number };
 type FleetSummary = {
   totals?: { miners?: number; online?: number; offline?: number };
-  miners?: AdvisorFleetMiner[];
+  fleet?: AdvisorFleetMiner[];
 };
 type ProfitPayload = {
   totals?: { dailyNetEur?: number; monthlyNetEur?: number; dailyElecCostEur?: number; dailyGrossEur?: number };
@@ -127,10 +126,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     const fetchBadges = async () => {
       try {
-        const [fleetRes, alertsRes] = await Promise.all([
-          fetch('/api/miner/fleet').catch(() => null),
-          fetch('/api/alerts/history?limit=50').catch(() => null),
-        ]);
+        const fleetRes = await fetch('/api/miner/fleet').catch(() => null);
         const nextBadges: Record<string, number> = {};
         if (fleetRes?.ok) {
           const fleet = await fleetRes.json() as FleetSummary;
@@ -138,21 +134,20 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           // Management renders instantly instead of waiting for a full poll.
           setPollCache('fleet', fleet);
           try {
-            const recs = buildFleetRecommendations(fleet.miners || [], fleet.totals?.miners || 0);
-            nextBadges.criticalAdvice = recs.filter((r) => r.severity === 'critical').length;
+            // L'API range les mineurs sous `fleet` : lire `miners` donnait une
+            // liste vide, et aucun conseil critique n'etait jamais compte.
+            const recs = buildFleetRecommendations(fleet.fleet || [], fleet.totals?.miners || 0);
+            // Meme compte que « Alertes actives » du tableau de bord : un
+            // chiffre different ici et la-bas, et on ne sait plus lequel croire.
+            nextBadges.activeAlerts = Math.max(0, fleet.totals?.offline || 0)
+              + recs.filter((r) => r.severity === 'critical' || r.severity === 'warning').length;
           } catch { /* ignore */ }
-        }
-        if (alertsRes?.ok) {
-          const alerts = await alertsRes.json();
-          const oneHourAgo = Date.now() - 3600_000;
-          const recent = ((alerts.events || []) as AlertBadgeEvent[]).filter((event) => event.ts > oneHourAgo);
-          nextBadges.recentAlerts = recent.length;
         }
         if (!cancelled) {
           setBadges(nextBadges);
-          // Both fetches rejecting at network level means the backend is gone
+          // A fetch rejected at network level means the backend is gone
           // (the PWA service worker keeps serving the cached shell regardless).
-          setBackendDown(!fleetRes && !alertsRes);
+          setBackendDown(!fleetRes);
         }
       } catch { /* ignore */ }
     };
@@ -240,9 +235,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const isItemActive = (item: NavItem) =>
     [item.href, ...(item.alsoActive || [])].some((path) => router.pathname === path || router.pathname.startsWith(path + '/'));
 
-  // Une seule pastille pour l'entrée Alertes & Analyse : événements de la
-  // dernière heure et recommandations critiques, ce qui demande un coup d'œil.
-  const alertsBadge = (badges.recentAlerts || 0) + (badges.criticalAdvice || 0);
+  const alertsBadge = badges.activeAlerts || 0;
 
   const firstSegment = router.asPath.split('?')[0].split('/').filter(Boolean)[0] || 'dashboard';
   const titlePair = PAGE_TITLES[firstSegment];
@@ -267,13 +260,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           aria-label="Fermer la navigation"
-          className="fixed inset-0 z-30 bg-obsidian-950/60 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-30 bg-obsidian-950/60 backdrop-blur-sm lg:hidden fade-in"
           onClick={() => setMobileNavOpen(false)}
         />
       )}
 
       {/* Persistent Left Sidebar */}
-      <aside className={`w-64 fixed flex flex-col left-0 top-0 bottom-0 bg-obsidian-900 border-r border-white/5 z-40 transition-transform ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
+      <aside className={`w-64 fixed flex flex-col left-0 top-0 bottom-0 bg-obsidian-900 border-r border-white/5 z-40 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
         <div className="h-[72px] flex items-center px-6 border-b border-white/5 shrink-0">
           {/* Logo animé : pioche de mineur, glow pulsant + reflet balayant */}
           <div className="logo-mark w-9 h-9 rounded-lg relative overflow-hidden bg-obsidian-950 border border-btc-500/30 flex items-center justify-center shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] shrink-0">
@@ -498,8 +491,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           data-modal-overlay
           onClick={() => setShortcutsOpen(false)}
         >
-          <div className="absolute inset-0 bg-obsidian-950/70 backdrop-blur-sm" />
-          <div className="relative w-full max-w-sm nova-glass p-6" onClick={(e) => e.stopPropagation()}>
+          <div className="absolute inset-0 bg-obsidian-950/70 backdrop-blur-sm fade-in" />
+          <div className="relative w-full max-w-sm nova-glass p-6 pop-in" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between mb-4">
               <div>
                 <div className="kicker">{t('Clavier', 'Keyboard')}</div>

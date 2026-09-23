@@ -89,7 +89,7 @@ export default function AlertsPage() {
       </p>
 
       {/* Dense KPI Row */}
-      <section className="grid grid-cols-3 gap-4">
+      <section className="grid grid-cols-3 gap-4 stagger">
         <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
           <div className="kicker mb-3">{t('Événements critiques', 'Critical events')}</div>
           <div className={`font-mono text-3xl font-bold tracking-tight ${criticalCount > 0 ? 'text-rose-500 glow-rose' : 'text-slate-100'}`}>{criticalCount}</div>

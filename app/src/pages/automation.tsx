@@ -133,7 +133,7 @@ export default function AutomationPage() {
     <>
       <Head><title>{t('Automatisation', 'Automation')} · FindMyMiners</title></Head>
 
-      <div className="grid gap-4 max-w-4xl pb-24">
+      <div className="grid gap-4 max-w-4xl pb-24 stagger">
         <p className="page-intro mb-1">
           {t(
             'Ce que ta flotte fait toute seule : se relancer après une panne, se mettre en veille aux heures chères, changer de palier selon l’heure. Tout tourne sur le serveur, même navigateur fermé.',

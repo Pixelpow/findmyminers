@@ -345,7 +345,7 @@ export default function PoolsPage() {
       </p>
 
       {/* Dense KPI Row */}
-      <section className="grid grid-cols-2 xl:grid-cols-3 gap-4">
+      <section className="grid grid-cols-2 xl:grid-cols-3 gap-4 stagger">
         <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
           <div className="kicker mb-3 flex items-center gap-2">
             <ShieldCheck className="w-3.5 h-3.5 text-btc-500" /> {t('Pools enregistrés', 'Saved pools')}

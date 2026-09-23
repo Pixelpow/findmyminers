@@ -3,7 +3,8 @@
  * titrée et expliquée, un interrupteur, et la barre d'enregistrement qui
  * n'apparaît que lorsqu'il y a quelque chose à enregistrer.
  */
-import { motion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { animate, motion } from 'framer-motion';
 import { useT } from '@/lib/i18n';
 
 /** Carte de réglage : icône, titre, une phrase d'explication, puis le contenu. */
@@ -131,4 +132,26 @@ export function Hint({ children, label }: { children: React.ReactNode; label?: s
       <span role="tooltip" className="hint-bubble">{children}</span>
     </span>
   );
+}
+
+/**
+ * Chiffre qui défile jusqu'à sa nouvelle valeur au lieu de sauter : l'œil
+ * voit qu'il a changé, et dans quel sens. Au premier affichage, il monte
+ * depuis zéro. Instantané si le système demande moins d'animations.
+ */
+export function AnimatedNumber({ value, format }: { value: number; format: (n: number) => string }) {
+  const [display, setDisplay] = useState(0);
+  const previous = useRef(0);
+  useEffect(() => {
+    const from = previous.current;
+    previous.current = value;
+    const reduce = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const controls = animate(from, value, {
+      duration: reduce ? 0 : 0.7,
+      ease: [0.22, 1, 0.36, 1],
+      onUpdate: setDisplay,
+    });
+    return () => controls.stop();
+  }, [value]);
+  return <>{format(display)}</>;
 }
