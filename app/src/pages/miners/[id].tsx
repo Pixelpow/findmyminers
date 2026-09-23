@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
-import { MoreHorizontal, ChevronDown, ChevronUp, RefreshCw, Fan, Leaf, Zap, Flame, Sparkles } from 'lucide-react';
+import Link from 'next/link';
+import { MoreHorizontal, ChevronDown, ChevronUp, RefreshCw, Fan, Leaf, Zap, Flame, Sparkles, Search } from 'lucide-react';
 import { appCardStyle as baseCardStyle } from '@/lib/styles';
 import { fmtHash, formatDiff as fmtDiff } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -209,6 +210,7 @@ export default function MinerDetailPage() {
   const [removing, setRemoving] = useState(false);
   const [settingsForm, setSettingsForm] = useState({ name: '', port: '4028' });
   const [miners, setMiners] = useState<ConfigMiner[]>([]);
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [history, setHistory] = useState<HistoryData | null>(null);
   const [historyRange, setHistoryRange] = useState<string>('24h');
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -229,15 +231,18 @@ export default function MinerDetailPage() {
     const fetchStatus = async () => {
       try {
         const res = await fetch(`/api/miner/status?minerId=${encodeURIComponent(id as string)}`);
-        if (!res.ok) return;
+        // Une reponse en erreur termine aussi le chargement : sans ca, un
+        // mineur inconnu laissait la page vide indefiniment.
+        if (!res.ok) { setLoading(false); return; }
         const json = await res.json();
         setData(json);
         setLoading(false);
       } catch { setLoading(false); }
     };
     const loadConfig = async () => {
-      const res = await fetch('/api/miner/config');
-      if (!res.ok) return;
+      const res = await fetch('/api/miner/config').catch(() => null);
+      setConfigLoaded(true);
+      if (!res?.ok) return;
       const json = await res.json();
       setMiners(json.miners || []);
       const m = (json.miners || []).find((mn: ConfigMiner) => mn.id === id);
@@ -530,8 +535,28 @@ export default function MinerDetailPage() {
     </button>
   );
 
-  if (loading && !data) {
-    return <div style={{ padding: 40, color: 'var(--muted)', fontSize: 14 }}>{t('Chargement…', 'Loading…')}</div>;
+  if ((loading || !configLoaded) && !data) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 py-24 text-slate-400" role="status">
+        <RefreshCw className="w-5 h-5 animate-spin text-btc-500" />
+        <span className="text-[13.5px]">{t('Connexion au mineur…', 'Reaching the miner…')}</span>
+      </div>
+    );
+  }
+
+  // Ni reponse du mineur, ni trace dans la configuration : lien perime ou
+  // machine retiree. On le dit, et on propose un chemin de retour.
+  if (!data && !miners.some((m) => m.id === id)) {
+    return (
+      <div className="flex flex-col items-center justify-center text-center gap-3 py-24 max-w-md mx-auto">
+        <div className="setting-section-icon"><Search className="w-[18px] h-[18px]" /></div>
+        <h2 className="text-[17px] font-semibold text-slate-100">{t('Mineur introuvable', 'Miner not found')}</h2>
+        <p className="text-[13.5px] text-slate-400 leading-relaxed">
+          {t('Il a peut-être été retiré de la flotte, ou ce lien est ancien. Retrouve tes machines sur le tableau de bord.', 'It may have been removed from the fleet, or this link is outdated. Find your machines on the dashboard.')}
+        </p>
+        <Link href="/dashboard" className="btn-secondary focus-ring mt-2">{t('Retour au tableau de bord', 'Back to the dashboard')}</Link>
+      </div>
+    );
   }
 
   const eventColor = (severity: MinerEvent['severity']) => {

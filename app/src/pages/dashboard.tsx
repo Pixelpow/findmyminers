@@ -17,7 +17,6 @@ import {
   ChevronUp,
   ChevronDown,
   Dices,
-  Gauge,
   Plus,
   X,
   Trash2,
@@ -737,11 +736,13 @@ export default function DashboardPage() {
         <div className="xl:col-span-8 nova-glass flex flex-col overflow-hidden relative min-h-[260px]">
 
           {/* Table Toolbar */}
-          <div className="min-h-[76px] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 px-5 sm:px-6 py-4 border-b border-white/[0.07] bg-white/[0.01] shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="shrink-0">
-                <div className="kicker">{t('Flotte en ligne', 'Online fleet')}</div>
-                <h2 className="panel-title">{t('Mineurs actifs', 'Active miners')}</h2>
+          {/* Titre et outils passent a la ligne quand la place manque, au lieu
+              de se chevaucher. */}
+          <div className="min-h-[76px] flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 sm:px-6 py-4 border-b border-white/[0.07] bg-white/[0.01] shrink-0">
+            <div className="flex items-center gap-3 shrink-0">
+              <div>
+                <div className="kicker">{t('Flotte', 'Fleet')}</div>
+                <h2 className="panel-title">{t('Mes mineurs', 'My miners')}</h2>
               </div>
               {fleetData?.ocActiveTier ? (
                 <Link
@@ -808,14 +809,6 @@ export default function DashboardPage() {
               >
                 <RefreshCw className="w-4 h-4" />
               </button>
-              <Link
-                href="/overclock"
-                className="focus-ring p-1.5 rounded border bg-white/5 border-white/10 text-slate-400 hover:text-btc-500 hover:bg-white/10 transition-colors"
-                aria-label="Overclock"
-                title={t("Régler l'overclock de la flotte", 'Tune fleet overclock')}
-              >
-                <Gauge className="w-4 h-4" />
-              </Link>
             </div>
           </div>
 

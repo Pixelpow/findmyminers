@@ -94,7 +94,7 @@ const fmtDifficulty = (n?: number) => {
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [authUser, setAuthUser] = useState<AuthUser>(null);
@@ -185,13 +185,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     return () => { cancelled = true; clearInterval(t); unsubscribe(); };
   }, []);
 
-  // Live UTC clock (client-only — starts empty so SSR markup matches)
+  // Heure locale, à la minute : une horloge UTC qui défile à la seconde ne
+  // parle à personne chez soi. Côté client seulement, pour que le rendu
+  // serveur corresponde.
   useEffect(() => {
-    const tick = () => setClock(`${new Date().toISOString().slice(11, 19)} UTC`);
+    const tick = () => setClock(new Date().toLocaleTimeString(lang === 'fr' ? 'fr-FR' : 'en-GB', { hour: '2-digit', minute: '2-digit' }));
     tick();
-    const t = setInterval(tick, 1000);
+    const t = setInterval(tick, 10_000);
     return () => clearInterval(t);
-  }, []);
+  }, [lang]);
 
   // Close the mobile drawer on navigation
   useEffect(() => {
@@ -418,7 +420,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <div>
                 <h1 className="text-xl md:text-2xl text-slate-100 font-semibold tracking-tight">
                   {pageTitle}
-                  <span className="text-sm font-normal text-slate-500 ml-3 hidden sm:inline-block">Console {orgName}</span>
+                  <span className="text-sm font-normal text-slate-500 ml-3 hidden sm:inline-block">{orgName}</span>
                 </h1>
               </div>
             </div>
@@ -431,7 +433,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   <span className="text-[11px] font-mono font-medium text-rose-400 tracking-wide">{t('SERVEUR HORS LIGNE', 'SERVER OFFLINE')}</span>
                 </div>
               )}
-              <span className="font-mono text-sm text-slate-400">{clock || '··:··:·· UTC'}</span>
+              <span className="font-mono text-sm text-slate-400" title={t('Heure locale', 'Local time')}>{clock || '··:··'}</span>
             </div>
           </div>
 
