@@ -3,6 +3,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Check, Cpu, Loader2, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { appCardStyle } from '@/lib/styles';
+import { Hint } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
 type DiscoveredMiner = {
@@ -292,8 +293,14 @@ export default function DiscoverPage() {
 
   return (
     <>
-      <Head><title>{t('Découverte', 'Discovery')} · FindMyMiners</title></Head>
+      <Head><title>{t('Ajouter des mineurs', 'Add miners')} · FindMyMiners</title></Head>
       <div style={{ maxWidth: 1180 }}>
+        <p className="page-intro" style={{ marginBottom: 20 }}>
+          {t(
+            'Le scan interroge chaque adresse de ton réseau local et reconnaît les mineurs qui répondent. Ton réseau est détecté automatiquement quand c’est possible : en général, il suffit de lancer le scan.',
+            'The scan checks every address on your local network and recognises the miners that answer. Your network is detected automatically when possible: usually, you just start the scan.',
+          )}
+        </p>
         <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginBottom: 22 }}>
           <StepChip number={1} label={t('Scanner', 'Scan')} active={step === 'scan'} done={step !== 'scan'} />
           <StepChip number={2} label={t('Sélection', 'Select')} active={step === 'select'} done={step === 'review' || step === 'done'} />
@@ -311,7 +318,7 @@ export default function DiscoverPage() {
         <div style={{ ...appCardStyle(28, '20px 22px'), marginBottom: 18 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <div>
-              <label style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('Sous-réseau', 'Subnet')}</label>
+              <label style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('Sous-réseau', 'Subnet')}<Hint>{t('Le début commun des adresses de ton réseau, par exemple 192.168.1. Détecté automatiquement.', 'The shared start of your network addresses, e.g. 192.168.1. Detected automatically.')}</Hint></label>
               <input value={subnet} onChange={(event) => setSubnet(event.target.value)} placeholder={t('ex. 192.168.1', 'e.g. 192.168.1')}
                 style={{ ...inputStyle, width: 170 }} />
             </div>
@@ -326,7 +333,7 @@ export default function DiscoverPage() {
                 style={{ ...inputStyle, width: 70, textAlign: 'center' }} />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('Port', 'Port')}</label>
+              <label style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('Port', 'Port')}<Hint>{t('4028 pour les ASIC (Antminer, Whatsminer, Avalon). Les Bitaxe et AxeOS sont trouvés quel que soit ce réglage.', '4028 for ASICs (Antminer, Whatsminer, Avalon). Bitaxe and AxeOS are found whatever this is set to.')}</Hint></label>
               <input value={portStr} onChange={(event) => setPortStr(event.target.value)}
                 style={{ ...inputStyle, width: 78, textAlign: 'center' }} />
             </div>

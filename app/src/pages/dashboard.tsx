@@ -28,6 +28,7 @@ import { useSmartPolling, getPollCache, setPollCache, onConfigChanged } from '@/
 import { useToast } from '@/components/ToastProvider';
 import { useT, useLang } from '@/lib/i18n';
 import { SmoothSpark } from '@/components/nova-ui';
+import { Hint } from '@/components/ui';
 
 type FleetMiner = {
   id: string;
@@ -658,6 +659,9 @@ export default function DashboardPage() {
 
       <div className="space-y-8">
 
+      {/* Premier lancement : trois etapes plutot qu'un tableau de zeros. */}
+      {!loading && total === 0 && <GettingStarted />}
+
       {/* Rangée KPI — trois questions, pas six chiffres : la flotte est-elle
           entière, produit-elle normalement, y a-t-il quelque chose à faire. */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -680,7 +684,10 @@ export default function DashboardPage() {
 
         {/* Hashrate */}
         <div className="nova-glass p-5 flex flex-col min-h-[172px] group">
-          <div className="kicker">Hashrate</div>
+          <div className="kicker">
+            Hashrate
+            <Hint>{t('La puissance de calcul de toute la flotte : combien d’essais par seconde pour trouver un bloc. 1 TH/s = mille milliards d’essais par seconde.', 'The computing power of your whole fleet: how many guesses per second at finding a block. 1 TH/s = a trillion guesses per second.')}</Hint>
+          </div>
           <div className="num-hero mt-4 flex items-baseline gap-1.5">
             {loading ? '—' : (totals?.hashrateTHs || 0).toFixed(1)}
             <span className="num-hero-unit">TH/s</span>
@@ -705,7 +712,10 @@ export default function DashboardPage() {
               <div className="num-sub mt-1">{loading ? '—' : `${powerW.toFixed(0)} W`}</div>
             </div>
             <div>
-              <div className="kicker-sm">{t('Efficacité', 'Efficiency')}</div>
+              <div className="kicker-sm">
+                {t('Efficacité', 'Efficiency')}
+                <Hint>{t('Joules par terahash : l’électricité dépensée pour chaque TH calculé. Plus c’est bas, mieux c’est — sous 20 J/TH, c’est excellent.', 'Joules per terahash: the electricity spent for each TH computed. Lower is better — under 20 J/TH is excellent.')}</Hint>
+              </div>
               <div className="num-sub mt-1">{fleetEfficiency !== null ? `${fleetEfficiency.toFixed(1)} J/TH` : '—'}</div>
             </div>
           </div>
@@ -713,7 +723,10 @@ export default function DashboardPage() {
 
         {/* Alertes actives */}
         <div className="nova-glass p-5 flex flex-col min-h-[172px]">
-          <div className="kicker">{t('Alertes actives', 'Active alerts')}</div>
+          <div className="kicker">
+            {t('Alertes actives', 'Active alerts')}
+            <Hint>{t('Critique : à traiter maintenant (mineur hors ligne, surchauffe). Avertissement : à surveiller. Le détail est dans Alertes & Analyse.', 'Critical: deal with it now (miner offline, overheating). Warning: keep an eye on it. Details live in Alerts & Analysis.')}</Hint>
+          </div>
           <div className={`num-hero mt-4 ${criticalCount > 0 ? 'text-rose-400' : ''}`}>{loading ? '—' : alertsCount}</div>
           <div className="mt-auto pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-3">
             <div>
@@ -945,7 +958,7 @@ export default function DashboardPage() {
                       className="w-3.5 h-3.5 accent-btc-500 cursor-pointer align-middle"
                     />
                   </th>
-                  <th className="py-4 px-5 w-10 font-semibold">{t('Ét', 'St')}</th>
+                  <th className="py-4 px-5 w-10 font-semibold"><span className="sr-only">{t('État', 'Status')}</span></th>
                   {([
                     ['name', 'Mineur', 'Miner', ''],
                     [null, 'Pool', 'Pool', ''],
@@ -967,9 +980,12 @@ export default function DashboardPage() {
                             : <ChevronUp className="w-3 h-3 opacity-25" />}
                         </button>
                       ) : t(fr, en)}
+                      {en === 'Best diff' && (
+                        <Hint>{t('Le share le plus difficile jamais trouvé par ce mineur. Si un jour il dépasse la difficulté du réseau, c’est un bloc.', 'The hardest share this miner has ever found. If it ever beats the network difficulty, that’s a block.')}</Hint>
+                      )}
                     </th>
                   ))}
-                  <th className="py-4 px-5 font-semibold text-center w-10">{t('Act', 'Act')}</th>
+                  <th className="py-4 px-5 font-semibold text-center w-10"><span className="sr-only">{t('Actions', 'Actions')}</span></th>
                 </tr>
               </thead>
 
@@ -1342,5 +1358,46 @@ export default function DashboardPage() {
         </div>
       )}
     </>
+  );
+}
+
+/** Guide du premier lancement, affiché tant que la flotte est vide. */
+function GettingStarted() {
+  const t = useT();
+  const steps = [
+    {
+      href: '/discover',
+      title: t('Ajoute tes mineurs', 'Add your miners'),
+      text: t('Un scan trouve seul les Bitaxe, NerdAxe, Avalon et autres sur ton réseau. Ou saisis une adresse IP.', 'A scan finds Bitaxe, NerdAxe, Avalon and others on your network by itself. Or type an IP address.'),
+    },
+    {
+      href: '/pools',
+      title: t('Choisis un pool', 'Pick a pool'),
+      text: t('C’est là que tes mineurs envoient leur travail. Une liste de pools solo vérifiés t’attend.', 'That’s where your miners send their work. A list of verified solo pools is ready for you.'),
+    },
+    {
+      href: '/settings?tab=energy',
+      title: t('Indique ton tarif', 'Set your tariff'),
+      text: t('Pour savoir ce que ta flotte coûte vraiment. Les tarifs EDF sont déjà intégrés.', 'To know what your fleet really costs. French regulated tariffs are built in.'),
+    },
+  ];
+  return (
+    <section className="nova-glass p-6 relative overflow-hidden">
+      <div className="kicker">{t('Bienvenue', 'Welcome')}</div>
+      <h2 className="panel-title">{t('Bien démarrer en trois étapes', 'Get started in three steps')}</h2>
+      <ol className="grid gap-3 md:grid-cols-3 mt-5">
+        {steps.map((step, index) => (
+          <li key={step.href}>
+            <Link href={step.href} className="focus-ring group flex gap-3 h-full p-4 rounded-md border border-white/[0.08] bg-white/[0.015] hover:border-btc-500/40 hover:bg-btc-500/[0.04] transition-colors">
+              <span className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-bold bg-btc-500/15 text-btc-400 border border-btc-500/30">{index + 1}</span>
+              <span>
+                <span className="block text-[14px] font-semibold text-slate-100 group-hover:text-btc-400 transition-colors">{step.title} →</span>
+                <span className="block mt-1 text-[12.5px] leading-relaxed text-slate-400">{step.text}</span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

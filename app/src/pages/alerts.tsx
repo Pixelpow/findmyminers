@@ -81,6 +81,13 @@ export default function AlertsPage() {
 
       <InsightsTabs active="alerts" />
 
+      <p className="page-intro">
+        {t(
+          'Tout ce qui est arrivé à ta flotte : pannes, surchauffes, chutes de hashrate, pool injoignable. Clique sur un type pour filtrer.',
+          'Everything that happened to your fleet: failures, overheating, hashrate drops, unreachable pool. Click a type to filter.',
+        )}
+      </p>
+
       {/* Dense KPI Row */}
       <section className="grid grid-cols-3 gap-4">
         <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">

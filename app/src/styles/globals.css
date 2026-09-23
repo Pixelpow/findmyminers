@@ -1721,3 +1721,71 @@ textarea {
   /* Centrée sur la zone de contenu, pas sur la fenêtre (menu de 256 px). */
   .save-bar { left: calc(50% + 128px); }
 }
+
+/* ── Bulle d'aide « ? » ── */
+.hint {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 5px;
+}
+.hint-trigger {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--muted-2);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  cursor: help;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.hint-trigger:hover,
+.hint:focus-within .hint-trigger { color: var(--accent); border-color: var(--accent-border); }
+.hint-bubble {
+  position: absolute;
+  z-index: 45;
+  top: calc(100% + 8px);
+  left: 50%;
+  width: max-content;
+  max-width: min(260px, 70vw);
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: #171513;
+  border: 1px solid var(--border-2);
+  box-shadow: var(--shadow-card);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: left;
+  white-space: normal;
+  color: #e2d9cf;
+  opacity: 0;
+  visibility: hidden;
+  translate: -50% -4px;
+  pointer-events: none;
+  transition: opacity 0.15s ease, translate 0.15s ease, visibility 0.15s;
+}
+.hint:hover .hint-bubble,
+.hint:focus-within .hint-bubble {
+  opacity: 1;
+  visibility: visible;
+  translate: -50% 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hint-bubble { transition: none; }
+}
+
+/* Intro et onglets posés directement en tête de page (pages sans grille
+   propre) : on leur donne l'air que les grilles donnent ailleurs. */
+.page-transition-enter > .page-tabs { margin-bottom: 18px; }
+.page-transition-enter > .page-intro { margin-bottom: 20px; }

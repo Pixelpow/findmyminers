@@ -118,3 +118,17 @@ export function SaveBar({
     </motion.div>
   );
 }
+
+/**
+ * Petite bulle « ? » à côté d'un terme technique. S'ouvre au survol et au
+ * focus clavier ; sur téléphone, un toucher donne le focus au bouton.
+ */
+export function Hint({ children, label }: { children: React.ReactNode; label?: string }) {
+  const t = useT();
+  return (
+    <span className="hint">
+      <button type="button" className="hint-trigger focus-ring" aria-label={label || t('Explication', 'Explanation')}>?</button>
+      <span role="tooltip" className="hint-bubble">{children}</span>
+    </span>
+  );
+}

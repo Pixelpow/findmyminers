@@ -23,6 +23,7 @@ import {
 import { useToast } from '@/components/ToastProvider';
 import { getPollCache } from '@/lib/use-smart-polling';
 import { useT } from '@/lib/i18n';
+import { Hint } from '@/components/ui';
 
 type Pool = {
   id: string;
@@ -35,13 +36,19 @@ type Pool = {
   ping?: number | null;
 };
 
-const COLS = [
+/** Colonnes du catalogue. `hint` : une phrase pour qui découvre le vocabulaire des pools. */
+const COLS: { key: string; label: string; labelEn: string; sortable: boolean; hint?: [string, string] }[] = [
   { key: 'name', label: 'Nom', labelEn: 'Name', sortable: true },
-  { key: 'algorithm', label: 'Algo', labelEn: 'Algo', sortable: true },
-  { key: 'url', label: 'Endpoint', labelEn: 'Endpoint', sortable: false },
-  { key: 'username', label: 'Worker', labelEn: 'Worker', sortable: false },
-  { key: 'password', label: 'Auth', labelEn: 'Auth', sortable: false },
-  { key: 'ping', label: 'Latence', labelEn: 'Latency', sortable: true },
+  { key: 'algorithm', label: 'Algo', labelEn: 'Algo', sortable: true,
+    hint: ['L’algorithme de minage. Pour le Bitcoin, c’est toujours SHA256.', 'The mining algorithm. For Bitcoin it is always SHA256.'] },
+  { key: 'url', label: 'Adresse', labelEn: 'Address', sortable: false,
+    hint: ['L’adresse que le mineur contacte, du type stratum+tcp://pool:port.', 'The address the miner connects to, like stratum+tcp://pool:port.'] },
+  { key: 'username', label: 'Identifiant', labelEn: 'Username', sortable: false,
+    hint: ['En solo, c’est ton adresse Bitcoin — là où arrive la récompense si tu trouves un bloc — suivie d’un point et du nom de la machine.', 'In solo, it is your Bitcoin address — where the reward lands if you find a block — followed by a dot and the machine name.'] },
+  { key: 'password', label: 'Mot de passe', labelEn: 'Password', sortable: false,
+    hint: ['Presque toujours « x » : les pools solo ne s’en servent pas.', 'Almost always “x”: solo pools don’t use it.'] },
+  { key: 'ping', label: 'Latence', labelEn: 'Latency', sortable: true,
+    hint: ['Le temps d’aller-retour jusqu’au pool. Sous 50 ms c’est idéal, au-delà de 100 ms tu perds un peu de travail.', 'Round-trip time to the pool. Under 50 ms is ideal; above 100 ms you lose a little work.'] },
   { key: 'apply', label: '', labelEn: '', sortable: false },
 ];
 
@@ -168,7 +175,7 @@ export default function PoolsPage() {
   const runApply = async () => {
     if (!applyPool || !applySelected.size || applyBusy) return;
     if (!applyWorker.trim()) {
-      toast('warning', t('Renseigne le wallet.worker avant d’appliquer', 'Fill in wallet.worker before applying'));
+      toast('warning', t('Indique ton adresse Bitcoin avant d’appliquer', 'Enter your Bitcoin address before applying'));
       return;
     }
     setApplyBusy(true);
@@ -330,6 +337,13 @@ export default function PoolsPage() {
     <>
       <Head><title>Pools · FindMyMiners</title></Head>
 
+      <p className="page-intro">
+        {t(
+          'Un pool, c’est le serveur auquel tes mineurs envoient leur travail. En solo, si l’un d’eux trouve un bloc, la récompense entière va à ton adresse. Enregistre tes pools ici, puis applique-en un à toute la flotte en un clic.',
+          'A pool is the server your miners send their work to. In solo, if one of them finds a block, the whole reward goes to your address. Save your pools here, then apply one to the whole fleet in one click.',
+        )}
+      </p>
+
       {/* Dense KPI Row */}
       <section className="grid grid-cols-2 xl:grid-cols-3 gap-4">
         <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
@@ -337,7 +351,7 @@ export default function PoolsPage() {
             <ShieldCheck className="w-3.5 h-3.5 text-btc-500" /> {t('Pools enregistrés', 'Saved pools')}
           </div>
           <div className="font-mono text-3xl text-slate-100 font-bold tracking-tight">{pools.length}</div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Endpoints primaires, secours & test', 'Primary, backup & test endpoints')}</div>
+          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Principal, secours et test', 'Primary, backup and test')}</div>
         </div>
 
         <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
@@ -351,7 +365,7 @@ export default function PoolsPage() {
           </div>
           <div className="text-[11px] font-mono text-slate-500 mt-2">
             {measuredPools
-              ? t(`${measuredPools} endpoint${measuredPools > 1 ? 's' : ''} mesuré${measuredPools > 1 ? 's' : ''}`, `${measuredPools} endpoint${measuredPools > 1 ? 's' : ''} measured`)
+              ? t(`${measuredPools} pool${measuredPools > 1 ? 's' : ''} mesuré${measuredPools > 1 ? 's' : ''}`, `${measuredPools} pool${measuredPools > 1 ? 's' : ''} measured`)
               : t('Lance un ping pour mesurer', 'Run a ping to measure')}
           </div>
         </div>
@@ -372,7 +386,7 @@ export default function PoolsPage() {
         <div className="min-h-14 flex items-center justify-between gap-3 px-5 py-2 border-b border-white/5 bg-white/[0.01] flex-wrap">
           <div className="flex items-center gap-4 flex-wrap">
             <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-              <Droplet className="w-4 h-4 text-btc-500" /> {t('Endpoints de pool', 'Pool endpoints')}
+              <Droplet className="w-4 h-4 text-btc-500" /> {t('Mes pools', 'My pools')}
             </h2>
             <span className="hidden md:inline-flex items-center gap-3 text-[10px] font-mono text-slate-500">
               <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> &lt; 50 ms</span>
@@ -387,7 +401,7 @@ export default function PoolsPage() {
                 type="text"
                 value={search}
                 onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-                placeholder={t('Rechercher nom, endpoint, worker...', 'Search name, endpoint, worker...')}
+                placeholder={t('Rechercher un pool, une adresse…', 'Search a pool, an address…')}
                 className="focus-ring bg-obsidian-950 border border-white/10 rounded-md py-1 pl-8 pr-3 text-xs text-slate-200 w-48 md:w-64 placeholder:text-slate-600"
               />
             </div>
@@ -448,6 +462,7 @@ export default function PoolsPage() {
                           : <ChevronUp className="w-3 h-3 opacity-25" />}
                       </button>
                     ) : t(column.label, column.labelEn)}
+                    {column.hint && <Hint>{t(column.hint[0], column.hint[1])}</Hint>}
                   </th>
                 ))}
               </tr>
@@ -460,10 +475,10 @@ export default function PoolsPage() {
                       <Orbit className="w-5 h-5 text-slate-500" />
                     </div>
                     <h3 className="text-slate-300 font-sans font-semibold mb-1 text-sm">
-                      {search ? t('Aucun pool ne correspond à cette recherche', 'No pool matches this search') : t('Aucun endpoint de pool', 'No pool endpoint')}
+                      {search ? t('Aucun pool ne correspond à cette recherche', 'No pool matches this search') : t('Aucun pool enregistré', 'No pool saved yet')}
                     </h3>
                     <p className="text-slate-500 font-sans text-xs mb-4">
-                      {search ? t('Essaie une requête plus large ou efface le filtre.', 'Try a broader query or clear the filter.') : t('Ajoute tes endpoints de minage principaux ou de secours pour constituer un catalogue réutilisable.', 'Add your primary or backup mining endpoints to build a reusable catalog.')}
+                      {search ? t('Essaie une requête plus large ou efface le filtre.', 'Try a broader query or clear the filter.') : t('Ajoute ton pool principal, et un de secours si tu veux : tu pourras ensuite l’appliquer à toute la flotte.', 'Add your main pool, and a backup one if you like: you can then apply it to the whole fleet.')}
                     </p>
                     {!search && (
                       <button
@@ -496,7 +511,7 @@ export default function PoolsPage() {
                       <CoinIcon coin={guessCoin(pool)} size={16} />
                       <div>
                         <div className="text-slate-200 font-medium font-sans">{pool.name}</div>
-                        <div className="text-[10px] text-slate-500">{t('Profil d’endpoint réutilisable', 'Reusable endpoint profile')}</div>
+                        <div className="text-[10px] text-slate-500">{t('Pool enregistré', 'Saved pool')}</div>
                       </div>
                     </div>
                   </td>
@@ -601,7 +616,7 @@ export default function PoolsPage() {
                 <div>
                   <h2 className="text-base font-semibold text-slate-100 m-0 leading-tight">{t('Ajouter un pool', 'Add a pool')}</h2>
                   <p className="text-[11px] text-slate-500 font-sans m-0">
-                    {t('Choisis un pool vérifié — latence mesurée en direct — ou saisis ton endpoint', 'Pick a verified pool — latency measured live — or enter your own endpoint')}
+                    {t('Choisis un pool vérifié — latence mesurée en direct — ou saisis ta propre adresse', 'Pick a verified pool — latency measured live — or enter your own address')}
                   </p>
                 </div>
               </div>
@@ -698,10 +713,10 @@ export default function PoolsPage() {
             </div>
             <div className="px-6 py-5 grid grid-cols-2 gap-4">
               {[
-                { key: 'name', label: t('Nom du profil', 'Profile name'), placeholder: t('Endpoint solo principal', 'Primary solo endpoint') },
+                { key: 'name', label: t('Nom du profil', 'Profile name'), placeholder: t('Pool solo principal', 'Main solo pool') },
                 { key: 'algorithm', label: t('Algorithme', 'Algorithm'), placeholder: 'SHA256' },
-                { key: 'url', label: t('URL de l’endpoint', 'Endpoint URL'), placeholder: 'stratum+tcp://pool.example.com:3333', full: true },
-                { key: 'username', label: t('Wallet / Worker', 'Wallet / Worker'), placeholder: 'wallet.worker1', full: true },
+                { key: 'url', label: t('Adresse du pool', 'Pool address'), placeholder: 'stratum+tcp://pool.example.com:3333', full: true },
+                { key: 'username', label: t('Identifiant (adresse Bitcoin.nom)', 'Username (Bitcoin address.name)'), placeholder: 'bc1q….bitaxe1', full: true },
                 { key: 'password', label: t('Mot de passe', 'Password'), placeholder: 'x', full: true },
               ].map(({ key, label, placeholder, full }) => (
                 <label key={key} className={`grid gap-1.5 ${full ? 'col-span-2' : ''}`}>
@@ -717,7 +732,7 @@ export default function PoolsPage() {
             </div>
             <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-white/5 bg-white/[0.01]">
               <span className="text-[10px] text-slate-600 font-mono">
-                {form.url.trim() ? form.url : t('Aucun endpoint sélectionné', 'No endpoint selected')}
+                {form.url.trim() ? form.url : t('Aucune adresse choisie', 'No address chosen')}
               </span>
               <div className="flex gap-2.5">
                 <button
@@ -779,7 +794,7 @@ export default function PoolsPage() {
 
             <div className="px-6 py-5 space-y-4">
               <label className="grid gap-1.5">
-                <span className="kicker-sm">{t('Wallet / Worker poussé sur les mineurs', 'Wallet / Worker pushed to miners')}</span>
+                <span className="kicker-sm">{t('Identifiant envoyé aux mineurs', 'Username sent to the miners')}</span>
                 <input
                   value={applyWorker}
                   onChange={(event) => setApplyWorker(event.target.value)}

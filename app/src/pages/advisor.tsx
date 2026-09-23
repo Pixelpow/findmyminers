@@ -93,7 +93,7 @@ export default function AdvisorPage() {
       <InsightsTabs active="analysis" />
 
       {/* Intro discrète */}
-      <p className="text-sm text-slate-500 font-sans m-0 max-w-2xl">
+      <p className="page-intro">
         {t('Ce qui mérite ton attention sur la flotte : surchauffe, baisse de hashrate, mineurs hors ligne. Rien ici = tout va bien.', 'What needs your attention on the fleet: overheating, hashrate drops, offline miners. Nothing here = all good.')}
       </p>
 
