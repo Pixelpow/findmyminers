@@ -1,13 +1,29 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
-import { Download, Upload, Wallet, Plus, Trash2, Settings2, Bot, ShieldAlert, Zap, Bell, Languages, Info, TrendingUp } from 'lucide-react';
+import { Download, Upload, Wallet, Plus, Trash2, Settings2, Bot, ShieldAlert, Zap, Bell, Languages, Info, TrendingUp, MessageSquare, Send, Thermometer } from 'lucide-react';
 import { useToast } from '@/components/ToastProvider';
 import { useLang } from '@/lib/i18n';
 import { TARIFFS, findTariff, effectiveEurKwh, TARIFF_GRID_DATE } from '@/lib/energy-tariffs';
 import { notifyConfigChanged } from '@/lib/use-smart-polling';
 import PageTabs from '@/components/PageTabs';
-import { SettingSection, Switch, SaveBar } from '@/components/ui';
+import { SettingSection, Switch, SaveBar, Hint } from '@/components/ui';
+
+/** Canaux et seuils d'alerte tels qu'édités dans l'onglet Notifications. */
+type AlertsForm = {
+  webhookUrl: string;
+  telegramBotToken: string;
+  telegramChatId: string;
+  thermalThresholdC: number;
+  /** En pourcentage de la moyenne (70 = alerte sous 70 %). Stocké en ratio côté serveur. */
+  hashrateDropPct: number;
+  reportHourLocal: number;
+};
+
+const DEFAULT_ALERTS: AlertsForm = {
+  webhookUrl: '', telegramBotToken: '', telegramChatId: '',
+  thermalThresholdC: 90, hashrateDropPct: 70, reportHourLocal: 9,
+};
 
 type SettingsTab = 'general' | 'energy' | 'notifications' | 'wallets' | 'agent';
 
@@ -67,6 +83,9 @@ export default function SettingsPage() {
   const [customEurKwh, setCustomEurKwh] = useState('0.25');
   const [savingTariff, setSavingTariff] = useState(false);
   const [savingProfit, setSavingProfit] = useState(false);
+  const [alertsForm, setAlertsForm] = useState<AlertsForm>(DEFAULT_ALERTS);
+  const [savedAlerts, setSavedAlerts] = useState<AlertsForm>(DEFAULT_ALERTS);
+  const [testingAlerts, setTestingAlerts] = useState(false);
 
   // Notifications push navigateur (records, pannes, événements importants)
   const [pushSupported, setPushSupported] = useState(false);
@@ -173,6 +192,18 @@ export default function SettingsPage() {
         if (!res.ok) return;
         const config = await res.json();
         setShowProfitability(!!config.ui?.showProfitability);
+        if (config.alerts) {
+          const loadedAlerts: AlertsForm = {
+            webhookUrl: config.alerts.webhookUrl || '',
+            telegramBotToken: config.alerts.telegramBotToken || '',
+            telegramChatId: config.alerts.telegramChatId || '',
+            thermalThresholdC: Number(config.alerts.thermalThresholdC) || 90,
+            hashrateDropPct: Math.round((Number(config.alerts.hashrateDropRatio) || 0.7) * 100),
+            reportHourLocal: Number.isFinite(Number(config.alerts.reportHourLocal)) ? Number(config.alerts.reportHourLocal) : 9,
+          };
+          setAlertsForm(loadedAlerts);
+          setSavedAlerts(loadedAlerts);
+        }
         if (config.profitability) {
           setTariffId(config.profitability.tariffId || 'custom');
           setTariffDiscount(String(config.profitability.tariffDiscountPct ?? 0));
@@ -234,17 +265,74 @@ export default function SettingsPage() {
     })();
   }, []);
 
-  const saveGeneral = async () => {
+  const orgDirty = orgName !== savedOrgName;
+  const alertsDirty = JSON.stringify(alertsForm) !== JSON.stringify(savedAlerts);
+
+  /** Un seul enregistrement pour la page : nom de la ferme et alertes. */
+  const saveAll = async () => {
     setSavingGeneral(true);
     try {
-      const res = await fetch('/api/miner/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orgName }) });
+      const body: Record<string, unknown> = {};
+      if (orgDirty) body.orgName = orgName;
+      if (alertsDirty) {
+        body.alerts = {
+          webhookUrl: alertsForm.webhookUrl.trim(),
+          telegramBotToken: alertsForm.telegramBotToken.trim(),
+          telegramChatId: alertsForm.telegramChatId.trim(),
+          thermalThresholdC: alertsForm.thermalThresholdC,
+          hashrateDropRatio: alertsForm.hashrateDropPct / 100,
+          reportHourLocal: alertsForm.reportHourLocal,
+        };
+      }
+      const res = await fetch('/api/miner/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!res.ok) throw new Error('save failed');
       setSavedOrgName(orgName);
-      toast('success', t('Nom enregistré', 'Name saved'));
+      setSavedAlerts(alertsForm);
+      toast('success', t('Réglages enregistrés', 'Settings saved'));
     } catch {
       toast('error', t('Échec de l’enregistrement', 'Save failed'));
     } finally {
       setSavingGeneral(false);
+    }
+  };
+
+  /** Envoie un message sur les canaux saisis, enregistrés ou non. */
+  const testNotifications = async () => {
+    setTestingAlerts(true);
+    try {
+      const res = await fetch('/api/alerts/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          webhookUrl: alertsForm.webhookUrl,
+          telegramBotToken: alertsForm.telegramBotToken,
+          telegramChatId: alertsForm.telegramChatId,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      const channels: Array<[string, { ok: boolean; error?: string } | undefined]> = [
+        ['Discord / Slack', json.webhook],
+        ['Telegram', json.telegram],
+      ];
+      // Codes réseau et réponses des services, dits en clair.
+      const explain = (error = '') => {
+        if (error === 'ENOTFOUND' || error === 'EAI_AGAIN') return t('adresse introuvable, vérifie l’URL', 'address not found, check the URL');
+        if (error === 'ECONNREFUSED') return t('connexion refusée', 'connection refused');
+        if (error === 'timeout') return t('pas de réponse', 'no answer');
+        if (/HTTP 40[134]|Unauthorized|Not Found/i.test(error)) return t('refusé : l’adresse ou le jeton est incorrect', 'refused: the address or token is wrong');
+        if (/chat not found/i.test(error)) return t('conversation introuvable : écris d’abord un message à ton bot', 'chat not found: send your bot a message first');
+        return error;
+      };
+      for (const [name, outcome] of channels) {
+        if (!outcome) continue;
+        if (outcome.ok) toast('success', t(`${name} : message de test envoyé`, `${name}: test message sent`));
+        else toast('error', `${name} : ${explain(outcome.error)}`);
+      }
+    } catch (error) {
+      toast('error', error instanceof Error ? error.message : t('Test impossible', 'Test failed'));
+    } finally {
+      setTestingAlerts(false);
     }
   };
 
@@ -393,7 +481,7 @@ export default function SettingsPage() {
   const tabIntro: Record<SettingsTab, string> = {
     general: t('Le nom de ta ferme, la langue, la sauvegarde de ta configuration.', 'Your farm name, the language, and a backup of your configuration.'),
     energy: t('Le prix de ton électricité, pour calculer ce que coûte vraiment ta flotte.', 'Your electricity price, to work out what your fleet really costs.'),
-    notifications: t('Être prévenu quand un mineur tombe ou bat un record, même application fermée.', 'Get told when a miner goes down or sets a record, even with the app closed.'),
+    notifications: t('Être prévenu quand un mineur tombe, chauffe ou bat un record : sur cet appareil, et sur Discord ou Telegram.', 'Get told when a miner goes down, overheats or sets a record: on this device, and on Discord or Telegram.'),
     wallets: t('Les adresses Bitcoin dont tu veux suivre le solde. Lecture seule : aucune clé privée n’est demandée.', 'Bitcoin addresses whose balance you want to follow. Read-only: no private key is ever asked for.'),
     agent: t('Un petit programme à installer sur un autre réseau, pour surveiller des mineurs que ce serveur ne peut pas joindre. Inutile si tous tes mineurs sont sur le même réseau.', 'A small program to install on another network, to watch miners this server can’t reach. Not needed if all your miners are on the same network.'),
   };
@@ -631,9 +719,121 @@ export default function SettingsPage() {
                 </button>
               }
             />
-            <p className="text-[12.5px] text-slate-500 px-1">
-              {t('Discord, Slack et Telegram se règlent dans le fichier .env du serveur (ALERT_WEBHOOK_URL, ALERT_TELEGRAM_BOT_TOKEN).', 'Discord, Slack and Telegram are set in the server’s .env file (ALERT_WEBHOOK_URL, ALERT_TELEGRAM_BOT_TOKEN).')}
-            </p>
+
+            <SettingSection
+              icon={MessageSquare}
+              title={t('Discord, Slack ou Telegram', 'Discord, Slack or Telegram')}
+              description={t(
+                'Les alertes arrivent aussi dans ta messagerie, envoyées par le serveur : ça marche même si aucun navigateur n’est ouvert. Remplis un canal ou les deux, puis envoie un test.',
+                'Alerts also land in your chat app, sent by the server: it works even with no browser open. Fill in one channel or both, then send a test.',
+              )}
+            >
+              <div className="grid gap-4">
+                <label className="grid gap-1.5">
+                  <span className="text-[12.5px] text-slate-400">
+                    {t('Webhook Discord ou Slack', 'Discord or Slack webhook')}
+                    <Hint>{t('Discord : Paramètres du salon › Intégrations › Webhooks › Nouveau webhook › Copier l’URL. Slack : une app « Incoming Webhooks ».', 'Discord: Channel settings › Integrations › Webhooks › New webhook › Copy URL. Slack: an “Incoming Webhooks” app.')}</Hint>
+                  </span>
+                  <input
+                    value={alertsForm.webhookUrl}
+                    onChange={(e) => setAlertsForm((f) => ({ ...f, webhookUrl: e.target.value }))}
+                    placeholder="https://discord.com/api/webhooks/…"
+                    className="ui-input w-full font-mono text-[12.5px]"
+                    autoComplete="off"
+                  />
+                </label>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="grid gap-1.5">
+                    <span className="text-[12.5px] text-slate-400">
+                      {t('Jeton du bot Telegram', 'Telegram bot token')}
+                      <Hint>{t('Écris à @BotFather sur Telegram, commande /newbot : il te donne ce jeton. Écris ensuite un message à ton bot.', 'Message @BotFather on Telegram, command /newbot: it gives you this token. Then send your bot a message.')}</Hint>
+                    </span>
+                    <input
+                      type="password"
+                      value={alertsForm.telegramBotToken}
+                      onChange={(e) => setAlertsForm((f) => ({ ...f, telegramBotToken: e.target.value }))}
+                      placeholder="123456789:AA…"
+                      className="ui-input w-full font-mono text-[12.5px]"
+                      autoComplete="off"
+                    />
+                  </label>
+                  <label className="grid gap-1.5">
+                    <span className="text-[12.5px] text-slate-400">
+                      {t('Identifiant de la conversation', 'Chat ID')}
+                      <Hint>{t('Écris à @userinfobot sur Telegram : il te répond ton identifiant (un nombre).', 'Message @userinfobot on Telegram: it replies with your ID (a number).')}</Hint>
+                    </span>
+                    <input
+                      value={alertsForm.telegramChatId}
+                      onChange={(e) => setAlertsForm((f) => ({ ...f, telegramChatId: e.target.value }))}
+                      placeholder="123456789"
+                      className="ui-input w-full font-mono text-[12.5px]"
+                      autoComplete="off"
+                    />
+                  </label>
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    className="btn-secondary focus-ring"
+                    onClick={() => void testNotifications()}
+                    disabled={testingAlerts || (!alertsForm.webhookUrl.trim() && !(alertsForm.telegramBotToken.trim() && alertsForm.telegramChatId.trim()))}
+                  >
+                    <Send className="w-4 h-4" />
+                    {testingAlerts ? t('Envoi…', 'Sending…') : t('Envoyer un test', 'Send a test')}
+                  </button>
+                </div>
+              </div>
+            </SettingSection>
+
+            <SettingSection
+              icon={Thermometer}
+              title={t('Quand prévenir', 'When to alert')}
+              description={t('Les seuils qui déclenchent une alerte, pour toute la flotte.', 'The thresholds that trigger an alert, for the whole fleet.')}
+            >
+              <div className="grid gap-5">
+                <label className="grid gap-2">
+                  <span className="flex items-center justify-between gap-3 text-[13px] text-slate-300">
+                    {t('Température trop haute', 'Temperature too high')}
+                    <span className="font-mono text-btc-400">{alertsForm.thermalThresholdC} °C</span>
+                  </span>
+                  <input
+                    type="range" min={60} max={105} step={1}
+                    value={alertsForm.thermalThresholdC}
+                    onChange={(e) => setAlertsForm((f) => ({ ...f, thermalThresholdC: Number(e.target.value) }))}
+                    className="ui-range"
+                  />
+                  <span className="text-[12px] text-slate-500">{t('Les puces d’un ASIC supportent en général jusqu’à 85–90 °C ; un Bitaxe préfère rester sous 70 °C.', 'ASIC chips usually handle up to 85–90 °C; a Bitaxe prefers to stay under 70 °C.')}</span>
+                </label>
+                <label className="grid gap-2">
+                  <span className="flex items-center justify-between gap-3 text-[13px] text-slate-300">
+                    {t('Chute de hashrate', 'Hashrate drop')}
+                    <span className="font-mono text-btc-400">{t(`sous ${alertsForm.hashrateDropPct} %`, `below ${alertsForm.hashrateDropPct}%`)}</span>
+                  </span>
+                  <input
+                    type="range" min={30} max={95} step={5}
+                    value={alertsForm.hashrateDropPct}
+                    onChange={(e) => setAlertsForm((f) => ({ ...f, hashrateDropPct: Number(e.target.value) }))}
+                    className="ui-range"
+                  />
+                  <span className="text-[12px] text-slate-500">{t('Alerte quand un mineur tombe sous ce pourcentage de sa moyenne récente.', 'Alert when a miner falls below this share of its recent average.')}</span>
+                </label>
+                <label className="flex items-center justify-between gap-3 text-[13px] text-slate-300">
+                  <span>
+                    {t('Rapport quotidien à', 'Daily report at')}
+                    <span className="block text-[12px] text-slate-500">{t('Un résumé de la veille, chaque jour, sur Discord ou Telegram.', 'A summary of the day before, every day, on Discord or Telegram.')}</span>
+                  </span>
+                  <select
+                    value={alertsForm.reportHourLocal}
+                    onChange={(e) => setAlertsForm((f) => ({ ...f, reportHourLocal: Number(e.target.value) }))}
+                    className="ui-input w-24 cursor-pointer"
+                  >
+                    {Array.from({ length: 24 }, (_, hour) => (
+                      <option key={hour} value={hour} style={{ background: 'var(--background-elevated)' }}>{String(hour).padStart(2, '0')} h</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </SettingSection>
           </div>
         )}
 
@@ -747,10 +947,10 @@ export default function SettingsPage() {
       </div>
 
       <SaveBar
-        dirty={tab === 'general' && orgName !== savedOrgName}
+        dirty={orgDirty || alertsDirty}
         saving={savingGeneral}
-        onSave={() => void saveGeneral()}
-        onReset={() => setOrgName(savedOrgName)}
+        onSave={() => void saveAll()}
+        onReset={() => { setOrgName(savedOrgName); setAlertsForm(savedAlerts); }}
       />
     </>
   );

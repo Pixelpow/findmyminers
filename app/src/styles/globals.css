@@ -1825,3 +1825,10 @@ textarea {
   .fade-in,
   .pop-in { animation: none; }
 }
+
+/* ── Curseur de réglage ── */
+.ui-range {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}

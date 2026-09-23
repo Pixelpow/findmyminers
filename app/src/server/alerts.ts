@@ -201,3 +201,60 @@ export async function maybeSendDailyReport(
   await appendAlertEvent({ ts: Date.now(), type: 'daily-report', minerId: miner.id, minerName: miner.name, message }, orgId);
   await appendMinerEvent({ ts: Date.now(), type: 'alert-daily-report', category: 'alert', severity: 'info', minerId: miner.id, minerName: miner.name, message }, orgId, { dedupeKey: `${miner.id}:alert-daily-report:${now.toISOString().slice(0, 10)}`, dedupeWindowMs: 24 * 60 * 60 * 1000 });
 }
+
+export type ChannelTestResult = { ok: boolean; error?: string };
+
+/**
+ * Envoie un message de test sur chaque canal renseigné et rapporte le
+ * résultat de chacun. Contrairement à sendAlert, qui ne regarde pas les
+ * réponses (une alerte ne doit jamais bloquer le poll), on lit ici le code
+ * HTTP : c'est tout l'intérêt du bouton « Envoyer un test ».
+ */
+export async function testAlertChannels(
+  channels: Pick<AlertSettings, 'webhookUrl' | 'telegramBotToken' | 'telegramChatId'>,
+  message: string,
+): Promise<{ webhook?: ChannelTestResult; telegram?: ChannelTestResult }> {
+  const result: { webhook?: ChannelTestResult; telegram?: ChannelTestResult } = {};
+  // « fetch failed » n'apprend rien : la vraie raison (DNS, refus, délai)
+  // est dans `cause`.
+  const describe = (error: unknown) => {
+    if (!(error instanceof Error)) return String(error);
+    const cause = (error as Error & { cause?: { code?: string; message?: string } }).cause;
+    if (error.name === 'TimeoutError') return 'timeout';
+    return cause?.code || cause?.message || error.message;
+  };
+
+  if (channels.webhookUrl) {
+    try {
+      const url = new URL(channels.webhookUrl);
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('URL must start with https://');
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // `content` pour Discord, `text` pour Slack : les deux ignorent l'autre champ.
+        body: JSON.stringify({ content: message, text: message }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      result.webhook = res.ok ? { ok: true } : { ok: false, error: `HTTP ${res.status}` };
+    } catch (error) {
+      result.webhook = { ok: false, error: describe(error) };
+    }
+  }
+
+  if (channels.telegramBotToken && channels.telegramChatId) {
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(channels.telegramBotToken)}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: channels.telegramChatId, text: message }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      const json = await res.json().catch(() => ({})) as { description?: string };
+      result.telegram = res.ok ? { ok: true } : { ok: false, error: json.description || `HTTP ${res.status}` };
+    } catch (error) {
+      result.telegram = { ok: false, error: describe(error) };
+    }
+  }
+
+  return result;
+}
