@@ -116,7 +116,7 @@ export default function AlertsPage() {
             <button
               type="button"
               onClick={() => { setTypeFilter(null); setPage(1); }}
-              className={`focus-ring text-[10px] font-mono font-semibold px-2 py-1 rounded border transition-colors ${
+              className={`focus-ring text-[11px] font-mono font-semibold px-2 py-1 rounded border transition-colors ${
                 !typeFilter
                   ? 'bg-white/10 text-slate-100 border-white/20'
                   : 'bg-white/[0.02] text-slate-500 border-white/5 hover:text-slate-300'
@@ -133,7 +133,7 @@ export default function AlertsPage() {
                   key={type}
                   type="button"
                   onClick={() => { setTypeFilter(active ? null : type); setPage(1); }}
-                  className={`focus-ring text-[10px] font-mono font-semibold px-2 py-1 rounded border transition-colors ${
+                  className={`focus-ring text-[11px] font-mono font-semibold px-2 py-1 rounded border transition-colors ${
                     active ? meta.chip : 'bg-white/[0.02] text-slate-500 border-white/5 hover:text-slate-300'
                   }`}
                 >
@@ -208,11 +208,11 @@ export default function AlertsPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 mb-1 flex-wrap">
                         <span className="text-sm font-sans font-semibold text-slate-200">{event.minerName}</span>
-                        <span className={`text-[9px] font-mono font-semibold border px-1 py-0.5 rounded ${meta.chip}`}>{t(meta.label, meta.labelEn)}</span>
+                        <span className={`text-[11px] font-mono font-semibold border px-1 py-0.5 rounded ${meta.chip}`}>{t(meta.label, meta.labelEn)}</span>
                         {event.resolved && (
-                          <span className="text-[9px] font-mono font-semibold border px-1 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border-emerald-500/20">{t('RÉSOLU', 'RESOLVED')}</span>
+                          <span className="text-[11px] font-mono font-semibold border px-1 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border-emerald-500/20">{t('RÉSOLU', 'RESOLVED')}</span>
                         )}
-                        <span className="text-[10px] text-slate-500 font-mono ml-auto shrink-0">{formatTime(event.ts, lang)}</span>
+                        <span className="text-[11px] text-slate-500 font-mono ml-auto shrink-0">{formatTime(event.ts, lang)}</span>
                       </div>
                       <p className="text-xs text-slate-400 font-sans m-0">{event.message}</p>
                     </div>

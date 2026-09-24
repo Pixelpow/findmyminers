@@ -390,9 +390,9 @@ export default function DiscoverPage() {
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 5 }}>
                         <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--foreground)' }}>{miner.name}</span>
-                        <span style={{ fontSize: 10.5, color: 'var(--muted)', padding: '2px 7px', borderRadius: 9999, background: 'color-mix(in srgb, var(--ink) 4%, transparent)', border: '1px solid var(--border-1)' }}>{capabilityLabel(miner)}</span>
-                        {miner.model && <span style={{ fontSize: 10.5, color: 'var(--info)', padding: '2px 7px', borderRadius: 9999, background: 'rgba(106,167,255,0.12)', border: '1px solid rgba(106,167,255,0.18)' }}>{miner.model}</span>}
-                        {miner.duplicate && <span style={{ fontSize: 10.5, color: 'var(--danger)', padding: '2px 7px', borderRadius: 9999, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.2)' }}>{t('Déjà configuré', 'Already added')}</span>}
+                        <span style={{ fontSize: 11, color: 'var(--muted)', padding: '2px 7px', borderRadius: 9999, background: 'color-mix(in srgb, var(--ink) 4%, transparent)', border: '1px solid var(--border-1)' }}>{capabilityLabel(miner)}</span>
+                        {miner.model && <span style={{ fontSize: 11, color: 'var(--info)', padding: '2px 7px', borderRadius: 9999, background: 'rgba(106,167,255,0.12)', border: '1px solid rgba(106,167,255,0.18)' }}>{miner.model}</span>}
+                        {miner.duplicate && <span style={{ fontSize: 11, color: 'var(--danger)', padding: '2px 7px', borderRadius: 9999, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.2)' }}>{t('Déjà configuré', 'Already added')}</span>}
                       </div>
                       <div style={{ fontSize: 12.5, color: 'var(--muted)', display: 'flex', gap: 14, flexWrap: 'wrap' }}>
                         <span>{miner.ip}:{miner.port}</span>

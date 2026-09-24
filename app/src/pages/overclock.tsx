@@ -414,16 +414,16 @@ export default function OverclockPage() {
               {CHIP_ORDER.map((chip) => (
                 <div key={chip}>
                   <div className="kicker-sm mb-0.5">{CHIP_LABELS[chip]}</div>
-                  <div className="text-[10.5px] text-slate-600 mb-2 leading-snug">{CHIP_MODELS[chip]}</div>
+                  <div className="text-[11px] text-slate-600 mb-2 leading-snug">{CHIP_MODELS[chip]}</div>
                   <div className="grid grid-cols-4 gap-2">
                     {profilesForChip(chip).map(({ tier, profile }) => {
                       const meta = TIER_META[tier];
                       return (
                         <div key={tier} className={`rounded-lg border p-2.5 ${meta.chip}`}>
                           <div className={`text-[11px] font-semibold mb-1 ${meta.text}`}>{meta.emoji} {meta.label}</div>
-                          <div className="text-[12px] font-mono text-slate-200 leading-tight">{profile.freqMHz}<span className="text-slate-500 text-[10px]"> MHz</span></div>
-                          <div className="text-[12px] font-mono text-slate-300 leading-tight">{profile.coreVoltageMV}<span className="text-slate-500 text-[10px]"> mV</span></div>
-                          <div className="text-[10px] text-slate-500 mt-1">{profile.perChipTHs.toFixed(2)} TH · {efficiencyJTh(profile).toFixed(1)} J/TH</div>
+                          <div className="text-[12px] font-mono text-slate-200 leading-tight">{profile.freqMHz}<span className="text-slate-500 text-[11px]"> MHz</span></div>
+                          <div className="text-[12px] font-mono text-slate-300 leading-tight">{profile.coreVoltageMV}<span className="text-slate-500 text-[11px]"> mV</span></div>
+                          <div className="text-[11px] text-slate-500 mt-1">{profile.perChipTHs.toFixed(2)} TH · {efficiencyJTh(profile).toFixed(1)} J/TH</div>
                         </div>
                       );
                     })}
@@ -463,7 +463,7 @@ export default function OverclockPage() {
                     <span className="text-[12px] font-mono text-btc-400">{manualFreq} MHz</span>
                   </div>
                   <input type="range" min={manualRange.min} max={manualRange.max} step={5} value={clamp(manualFreq, manualRange.min, manualRange.max)} onChange={(e) => setManualFreq(Number(e.target.value))} className="w-full accent-btc-500" />
-                  <div className="flex justify-between text-[10px] text-slate-600 mt-0.5"><span>{manualRange.min}</span><span>{manualRange.max} MHz</span></div>
+                  <div className="flex justify-between text-[11px] text-slate-600 mt-0.5"><span>{manualRange.min}</span><span>{manualRange.max} MHz</span></div>
                 </div>
 
                 <div>
@@ -472,7 +472,7 @@ export default function OverclockPage() {
                     <span className={`text-[12px] font-mono ${manualVolt > manualMaxV - 50 ? 'text-rose-400' : 'text-slate-300'}`}>{manualVolt} mV</span>
                   </div>
                   <input type="range" min={CHIP_MIN_VOLTAGE[manualChip]} max={manualMaxV} step={5} value={clamp(manualVolt, CHIP_MIN_VOLTAGE[manualChip], manualMaxV)} onChange={(e) => setManualVolt(Number(e.target.value))} className="w-full accent-btc-500" />
-                  <div className="flex justify-between text-[10px] text-slate-600 mt-0.5"><span>{CHIP_MIN_VOLTAGE[manualChip]}</span><span>{manualMaxV} mV (max {manualChip})</span></div>
+                  <div className="flex justify-between text-[11px] text-slate-600 mt-0.5"><span>{CHIP_MIN_VOLTAGE[manualChip]}</span><span>{manualMaxV} mV (max {manualChip})</span></div>
                 </div>
 
                 {manualVolt > manualMaxV - 50 && (

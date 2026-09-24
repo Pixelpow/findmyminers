@@ -314,7 +314,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 <item.icon className={`relative w-[18px] h-[18px] transition-transform group-hover:scale-110 ${active ? 'text-btc-500' : ''}`} />
                 <span className="relative text-sm font-medium">{t(item.label, item.labelEn)}</span>
                 {badgeCount > 0 && (
-                  <span className="relative ml-auto flex h-5 min-w-5 px-1 items-center justify-center rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400">
+                  <span className="relative ml-auto flex h-5 min-w-5 px-1 items-center justify-center rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-400">
                     {badgeCount}
                   </span>
                 )}
@@ -358,7 +358,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </button>
           )}
           {/* Méta : liens discrets, séparés par un filet */}
-          <div className="mt-2 pt-3 px-1 border-t border-white/5 space-y-2 text-[10px] text-slate-600">
+          <div className="mt-2 pt-3 px-1 border-t border-white/5 space-y-2 text-[11px] text-slate-600">
             <div className="flex items-center gap-3">
               <a
                 href="https://github.com/Pixelpow/findmyminers"
@@ -411,7 +411,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 <Menu className="w-5 h-5" />
               </button>
               <div>
-                <h1 className="text-xl md:text-2xl text-slate-100 font-semibold tracking-tight">
+                <h1 className="text-[22px] md:text-[26px] leading-tight text-slate-100 font-semibold tracking-tight">
                   {pageTitle}
                   <span className="text-sm font-normal text-slate-500 ml-3 hidden sm:inline-block">{orgName}</span>
                 </h1>
@@ -434,7 +434,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <div className="py-2.5 px-4 sm:px-6 lg:px-8 border-t border-white/5 bg-white/[0.01] overflow-x-auto">
             <div className="flex items-center space-x-8 text-[13px] whitespace-nowrap min-w-max">
               <div className="flex items-baseline gap-2">
-                <span className="text-slate-500 uppercase text-[10px] tracking-wider font-semibold">{t('Prix BTC', 'BTC price')}</span>
+                <span className="text-slate-500 uppercase text-[11px] tracking-wider font-semibold">{t('Prix BTC', 'BTC price')}</span>
                 <span className="font-mono text-slate-200">
                   {fmtEur0(crypto?.btcPriceEur)}{' '}
                   {crypto?.btcPriceUsd !== undefined && (
@@ -444,31 +444,31 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               </div>
               <div className="w-px h-4 bg-white/10" />
               <div className="flex items-baseline gap-2">
-                <span className="text-slate-500 uppercase text-[10px] tracking-wider font-semibold">{t('Difficulté', 'Difficulty')}</span>
+                <span className="text-slate-500 uppercase text-[11px] tracking-wider font-semibold">{t('Difficulté', 'Difficulty')}</span>
                 <span className="font-mono text-slate-200">{fmtDifficulty(crypto?.difficulty)}</span>
               </div>
               {showProfit && (
                 <>
                   <div className="w-px h-4 bg-white/10" />
                   <div className="flex items-baseline gap-2">
-                    <span className="text-slate-500 uppercase text-[10px] tracking-wider font-semibold">{t('Est. flotte/jour', 'Est. fleet/day')}</span>
+                    <span className="text-slate-500 uppercase text-[11px] tracking-wider font-semibold">{t('Est. flotte/jour', 'Est. fleet/day')}</span>
                     <span className="font-mono text-emerald-400">{fmtEur0(totals?.dailyNetEur)}</span>
                   </div>
                   <div className="w-px h-4 bg-white/10" />
                   <div className="flex items-baseline gap-2">
-                    <span className="text-slate-500 uppercase text-[10px] tracking-wider font-semibold">{t('Est. flotte/mois', 'Est. fleet/month')}</span>
+                    <span className="text-slate-500 uppercase text-[11px] tracking-wider font-semibold">{t('Est. flotte/mois', 'Est. fleet/month')}</span>
                     <span className="font-mono text-emerald-400">{fmtEur0(totals?.monthlyNetEur)}</span>
                   </div>
                   <div className="w-px h-4 bg-white/10" />
                   <div className="flex items-baseline gap-2">
-                    <span className="text-slate-500 uppercase text-[10px] tracking-wider font-semibold">{t('Élec moy.', 'Avg. power')}</span>
+                    <span className="text-slate-500 uppercase text-[11px] tracking-wider font-semibold">{t('Élec moy.', 'Avg. power')}</span>
                     <span className="font-mono text-slate-200">
                       {profitConfig?.elecCostEurKwh !== undefined ? `€${profitConfig.elecCostEurKwh.toFixed(3)}/kWh` : '—'}
                     </span>
                   </div>
                   <div className="w-px h-4 bg-white/10" />
                   <div className="flex items-baseline gap-2">
-                    <span className="text-slate-500 uppercase text-[10px] tracking-wider font-semibold">{t('Frais pool moy.', 'Avg. pool fee')}</span>
+                    <span className="text-slate-500 uppercase text-[11px] tracking-wider font-semibold">{t('Frais pool moy.', 'Avg. pool fee')}</span>
                     <span className="font-mono text-slate-200">
                       {profitConfig?.poolFeePct !== undefined ? `${profitConfig.poolFeePct}%` : '—'}
                     </span>

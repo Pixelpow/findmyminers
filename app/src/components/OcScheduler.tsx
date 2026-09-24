@@ -162,7 +162,7 @@ export default function OcScheduler() {
               );
             })}
           </div>
-          <div className="flex justify-between text-[9px] text-slate-600 mt-1 px-0.5"><span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>24h</span></div>
+          <div className="flex justify-between text-[11px] text-slate-600 mt-1 px-0.5"><span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>24h</span></div>
         </div>
 
         {/* Palier par défaut */}
@@ -223,7 +223,7 @@ export default function OcScheduler() {
                     </button>
                   );
                 })}
-                {w.days.length === 0 && <span className="text-[10px] text-slate-600 ml-1">{t('tous les jours', 'every day')}</span>}
+                {w.days.length === 0 && <span className="text-[11px] text-slate-600 ml-1">{t('tous les jours', 'every day')}</span>}
               </div>
             </div>
           ))}

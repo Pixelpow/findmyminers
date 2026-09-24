@@ -659,14 +659,14 @@ export default function DashboardPage() {
         </defs>
       </svg>
 
-      <div className="space-y-8">
+      <div className="space-y-6">
 
       {/* Premier lancement : trois etapes plutot qu'un tableau de zeros. */}
       {!loading && total === 0 && <GettingStarted />}
 
       {/* Rangée KPI — trois questions, pas six chiffres : la flotte est-elle
           entière, produit-elle normalement, y a-t-il quelque chose à faire. */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-5 stagger">
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-6 stagger">
 
         {/* Flotte active */}
         <div className="kpi-card nova-glass p-5 flex flex-col min-h-[172px]">
@@ -748,10 +748,12 @@ export default function DashboardPage() {
       {theme === 'mempool' && fleet.length > 0 && <FleetBlocks miners={fleet} />}
 
       {/* Grille principale */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 stagger">
+      {/* Le tableau a huit colonnes : il prend toute la largeur jusqu'aux très
+          grands écrans, la loterie et le flux se rangent côte à côte dessous. */}
+      <div className="grid grid-cols-1 2xl:grid-cols-12 gap-6 stagger">
 
         {/* Center Fleet Table */}
-        <div className="xl:col-span-8 nova-glass flex flex-col overflow-hidden relative min-h-[260px]">
+        <div className="2xl:col-span-8 nova-glass flex flex-col overflow-hidden relative min-h-[260px]">
 
           {/* Table Toolbar */}
           {/* Titre et outils passent a la ligne quand la place manque, au lieu
@@ -765,18 +767,18 @@ export default function DashboardPage() {
               {fleetData?.ocActiveTier ? (
                 <Link
                   href="/overclock"
-                  className={`text-[9px] font-mono font-semibold border px-1.5 py-0.5 rounded ${TIER_META[fleetData.ocActiveTier.tier].chip} ${TIER_META[fleetData.ocActiveTier.tier].text}`}
+                  className={`text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded ${TIER_META[fleetData.ocActiveTier.tier].chip} ${TIER_META[fleetData.ocActiveTier.tier].text}`}
                   title={`${t('Planification overclock active — palier', 'Overclock schedule active — tier')} ${TIER_META[fleetData.ocActiveTier.tier].label} (${fleetData.ocActiveTier.source === 'window' ? fleetData.ocActiveTier.label : t('hors créneau', 'default')})`}
                 >
                   {TIER_META[fleetData.ocActiveTier.tier].emoji} {TIER_META[fleetData.ocActiveTier.tier].label.toUpperCase()}
                 </Link>
               ) : fleetData?.nightModeActive && (
-                <span className="text-[9px] font-mono font-semibold border px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border-blue-500/20" title={t('Le planning nuit (ventilation / mode réduit) est actuellement appliqué', 'Night schedule (reduced fan/mode) is currently applied')}>
+                <span className="text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border-blue-500/20" title={t('Le planning nuit (ventilation / mode réduit) est actuellement appliqué', 'Night schedule (reduced fan/mode) is currently applied')}>
                   🌙 {t('MODE NUIT', 'NIGHT MODE')}
                 </span>
               )}
               {fleetData?.vacationMode && (
-                <span className="text-[9px] font-mono font-semibold border px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 border-amber-500/20" title={t("Mode vacances : l'auto-reboot et les automatismes sont suspendus", 'Vacation mode: auto-reboot and automations are paused')}>
+                <span className="text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 border-amber-500/20" title={t("Mode vacances : l'auto-reboot et les automatismes sont suspendus", 'Vacation mode: auto-reboot and automations are paused')}>
                   ✈ {t('VACANCES', 'VACATION')}
                 </span>
               )}
@@ -799,7 +801,7 @@ export default function DashboardPage() {
                     type="button"
                     onClick={() => setFilter(f)}
                     aria-pressed={filter === f}
-                    className={`focus-ring px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-wider transition-colors ${
+                    className={`focus-ring px-2.5 py-1.5 text-[11px] font-mono uppercase tracking-wider transition-colors ${
                       filter === f
                         ? 'bg-btc-500/15 text-btc-400'
                         : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.03]'
@@ -908,7 +910,7 @@ export default function DashboardPage() {
                     }`} />
                     <span className="font-sans font-medium text-slate-200 truncate">{miner.name}</span>
                     {!miner.online && (
-                      <span className="bg-rose-500/10 text-rose-500 text-[9px] px-1 rounded border border-rose-500/20 shrink-0">{t('PANNE', 'DOWN')}</span>
+                      <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20 shrink-0">{t('PANNE', 'DOWN')}</span>
                     )}
                     <span className="ml-auto font-mono text-sm text-slate-100 shrink-0">{miner.online ? fmtHash(hr) : '—'}</span>
                   </div>
@@ -952,7 +954,7 @@ export default function DashboardPage() {
           {/* Table Container (Scrollable) */}
           <div className="hidden md:block flex-1 min-h-0 overflow-auto relative">
             <table className="nova-table w-full text-left font-mono text-xs whitespace-nowrap">
-              <thead className="text-[10px] uppercase tracking-wider text-slate-500 sticky top-0 z-10">
+              <thead className="text-[11px] uppercase tracking-wider text-slate-500 sticky top-0 z-10">
                 <tr>
                   <th className="py-4 pl-5 pr-2 w-9">
                     <input
@@ -963,7 +965,7 @@ export default function DashboardPage() {
                       className="w-3.5 h-3.5 accent-btc-500 cursor-pointer align-middle"
                     />
                   </th>
-                  <th className="py-4 px-5 w-10 font-semibold"><span className="sr-only">{t('État', 'Status')}</span></th>
+                  <th className="py-3.5 px-4 w-10 font-semibold"><span className="sr-only">{t('État', 'Status')}</span></th>
                   {([
                     ['name', 'Mineur', 'Miner', ''],
                     [null, 'Pool', 'Pool', ''],
@@ -972,7 +974,7 @@ export default function DashboardPage() {
                     ['efficiency', 'Conso · Effic.', 'Power · Effic.', 'text-right'],
                     [null, 'Meilleur diff', 'Best diff', 'text-right'],
                   ] as [SortKey | null, string, string, string][]).map(([key, fr, en, align]) => (
-                    <th key={fr} className={`py-4 px-5 font-semibold ${align}`}>
+                    <th key={fr} className={`py-3.5 px-4 font-semibold ${align}`}>
                       {key ? (
                         <button
                           type="button"
@@ -990,7 +992,7 @@ export default function DashboardPage() {
                       )}
                     </th>
                   ))}
-                  <th className="py-4 px-5 font-semibold text-center w-10"><span className="sr-only">{t('Actions', 'Actions')}</span></th>
+                  <th className="py-3.5 px-4 font-semibold text-center w-10"><span className="sr-only">{t('Actions', 'Actions')}</span></th>
                 </tr>
               </thead>
 
@@ -1089,7 +1091,7 @@ export default function DashboardPage() {
                             className="w-3.5 h-3.5 accent-btc-500 cursor-pointer align-middle"
                           />
                         </td>
-                        <td className="py-4 px-5">
+                        <td className="py-3.5 px-4">
                           {/* La sante tenait une colonne entiere pour un score
                               qui vaut 95 a 100 sur toute la flotte. Elle tient
                               desormais dans la couleur de la pastille, qui se
@@ -1104,20 +1106,20 @@ export default function DashboardPage() {
                             title={miner.online && health > 0 ? t(`Santé ${health}/100`, `Health ${health}/100`) : undefined}
                           />
                         </td>
-                        <td className={`py-4 px-5 ${!miner.online ? 'text-slate-500' : ''}`}>
+                        <td className={`py-3.5 px-4 ${!miner.online ? 'text-slate-500' : ''}`}>
                           <div className={`font-medium font-sans flex items-center gap-2 ${miner.online ? 'text-slate-200' : ''}`}>
                             {miner.name}
                             {!miner.online && (
-                              <span className="bg-rose-500/10 text-rose-500 text-[9px] px-1 rounded border border-rose-500/20">{t('PANNE', 'DOWN')}</span>
+                              <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20">{t('PANNE', 'DOWN')}</span>
                             )}
                           </div>
                           {/* Sept mineurs sur neuf portent le nom de leur
                               modele : l'afficher deux fois n'apprend rien. */}
                           {miner.model && miner.model !== miner.name && (
-                            <div className="text-[10px] text-slate-500">{miner.model}</div>
+                            <div className="text-[11px] text-slate-500">{miner.model}</div>
                           )}
                         </td>
-                        <td className="py-4 px-5">
+                        <td className="py-3.5 px-4">
                           <div className="flex items-center gap-1.5">
                             <div className={`w-1 h-1 rounded-full ${poolAlive ? 'bg-copper-500' : 'bg-rose-500'}`} />
                             {poolAlive ? (
@@ -1127,7 +1129,7 @@ export default function DashboardPage() {
                             )}
                           </div>
                         </td>
-                        <td className="py-4 px-5 text-right">
+                        <td className="py-3.5 px-4 text-right">
                           <div className={`flex items-center justify-end gap-2 ${hrTone}`}>
                             <span>{miner.online ? fmtHash(hr) : '—'}</span>
                             {miner.online ? (
@@ -1143,10 +1145,10 @@ export default function DashboardPage() {
                             )}
                           </div>
                         </td>
-                        <td className={`py-4 px-5 text-right ${tempTone}`}>{temp > 0 ? `${temp.toFixed(0)}°C` : '—'}</td>
+                        <td className={`py-3.5 px-4 text-right ${tempTone}`}>{temp > 0 ? `${temp.toFixed(0)}°C` : '—'}</td>
                         {/* Conso et efficacite disent la meme chose sous deux
                             angles : elles tiennent dans une colonne. */}
-                        <td className="py-4 px-5 text-right" title={efficiency !== null ? t(`${efficiency.toFixed(1)} joules par terahash — plus bas est meilleur`, `${efficiency.toFixed(1)} joules per terahash — lower is better`) : undefined}>
+                        <td className="py-3.5 px-4 text-right" title={efficiency !== null ? t(`${efficiency.toFixed(1)} joules par terahash — plus bas est meilleur`, `${efficiency.toFixed(1)} joules per terahash — lower is better`) : undefined}>
                           <span className={!miner.online ? 'text-slate-500' : 'text-slate-400'}>
                             {power > 0 ? <>{power.toFixed(0)}<span className="text-slate-600"> W</span></> : '—'}
                           </span>
@@ -1157,8 +1159,8 @@ export default function DashboardPage() {
                             </>
                           )}
                         </td>
-                        <td className={`py-4 px-5 text-right font-semibold ${diff > 0 ? 'text-gold-400' : 'text-slate-500'}`}>{diff > 0 ? formatDiff(diff) : '—'}</td>
-                        <td className="py-4 px-5 text-center">
+                        <td className={`py-3.5 px-4 text-right font-semibold ${diff > 0 ? 'text-gold-400' : 'text-slate-500'}`}>{diff > 0 ? formatDiff(diff) : '—'}</td>
+                        <td className="py-3.5 px-4 text-center">
                           <div className="flex items-center justify-center gap-1">
                             <PowerButton miner={miner} onChange={handlePower} />
                             <RebootButton miner={miner} onReboot={handleReboot} />
@@ -1175,26 +1177,26 @@ export default function DashboardPage() {
                   {poolWorkers.map((worker) => (
                     <tr key={worker.id} className="hover:bg-white/[0.02] transition-colors">
                       <td className="py-4 pl-5 pr-2" />
-                      <td className="py-4 px-5">
+                      <td className="py-3.5 px-4">
                         <div className="w-1.5 h-1.5 rounded-full bg-copper-500" />
                       </td>
-                      <td className="py-4 px-5">
+                      <td className="py-3.5 px-4">
                         <div className="font-medium font-sans flex items-center gap-2 text-slate-300">
                           {worker.name}
                           <span className="kicker-sm" style={{ letterSpacing: '1px' }}>{t('vu par le pool', 'seen by pool')}</span>
                         </div>
-                        <div className="text-[10px] text-slate-500">{worker.userAgent}</div>
+                        <div className="text-[11px] text-slate-500">{worker.userAgent}</div>
                       </td>
-                      <td className="py-4 px-5 text-slate-500" title={worker.walletAddress}>
+                      <td className="py-3.5 px-4 text-slate-500" title={worker.walletAddress}>
                         {worker.walletAddress.slice(0, 8)}…{worker.walletAddress.slice(-4)}
                       </td>
-                      <td className="py-4 px-5 text-right text-slate-300">{fmtHash(worker.hashrateTHs)}</td>
-                      <td className="py-4 px-5 text-right text-slate-600">—</td>
-                      <td className="py-4 px-5 text-right text-slate-600">—</td>
-                      <td className={`py-4 px-5 text-right font-semibold ${worker.bestShare > 0 ? 'text-gold-400' : 'text-slate-500'}`}>
+                      <td className="py-3.5 px-4 text-right text-slate-300">{fmtHash(worker.hashrateTHs)}</td>
+                      <td className="py-3.5 px-4 text-right text-slate-600">—</td>
+                      <td className="py-3.5 px-4 text-right text-slate-600">—</td>
+                      <td className={`py-3.5 px-4 text-right font-semibold ${worker.bestShare > 0 ? 'text-gold-400' : 'text-slate-500'}`}>
                         {worker.bestShare > 0 ? formatDiff(worker.bestShare) : '—'}
                       </td>
-                      <td className="py-4 px-5 text-center text-slate-600">—</td>
+                      <td className="py-3.5 px-4 text-center text-slate-600">—</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1204,24 +1206,24 @@ export default function DashboardPage() {
         </div>
 
         {/* Right Column Panels */}
-        <aside className="xl:col-span-4 flex flex-col gap-8">
+        <aside className="2xl:col-span-4 grid gap-6 lg:grid-cols-2 2xl:grid-cols-1 content-start">
 
           {/* Probabilité de bloc (loterie solo) */}
           <div className="nova-glass p-6">
-            <div className="flex items-start justify-between mb-2">
-              <div>
-                <div className="kicker flex items-center gap-2">
-                  <Dices className="w-3.5 h-3.5 text-copper-500" /> {t('Probabilité de bloc', 'Block odds')}
-                </div>
-                <h3 className="panel-title">{t('Loterie solo', 'Solo lottery')}</h3>
+            <div className="mb-3">
+              <div className="kicker flex items-center gap-2">
+                <Dices className="w-3.5 h-3.5 text-copper-500" /> {t('Probabilité de bloc', 'Block odds')}
               </div>
+              <h3 className="panel-title">{t('Loterie solo', 'Solo lottery')}</h3>
+              {/* Sous le titre plutôt qu'à sa droite, où la colonne étroite
+                  la coupait en trois lignes. */}
               {blockOdds && (
-                <span className="text-[10px] text-slate-500 font-mono">
+                <div className="mt-1 text-[11px] text-slate-500 font-mono">
                   {(totals?.hashrateTHs || 0).toFixed(1)} TH/s {t('vs diff réseau', 'vs network diff')}
-                </span>
+                </div>
               )}
             </div>
-            <p className="text-xs text-slate-500 font-sans mt-0 mb-4">
+            <p className="text-[13px] leading-relaxed text-slate-400 font-sans mt-0 mb-4">
               {t('Chance de trouver au moins un bloc en minant en continu au hashrate actuel — le solo est une loterie, chaque hash est un ticket.', 'Odds of finding at least one block mining continuously at the current hashrate — solo is a lottery, every hash is a ticket.')}
             </p>
             {!blockOdds ? (
@@ -1265,7 +1267,7 @@ export default function DashboardPage() {
                 <div className="kicker">{t('Flux en direct', 'Live feed')}</div>
                 <h3 className="panel-title">{t('Derniers événements', 'Latest events')}</h3>
               </div>
-              <Link href="/alerts" className="focus-ring text-[10px] uppercase font-semibold text-btc-500 hover:text-white transition-colors">
+              <Link href="/alerts" className="focus-ring text-[11px] uppercase font-semibold text-btc-500 hover:text-white transition-colors">
                 {t('Tout voir', 'View all')} →
               </Link>
             </div>
@@ -1280,8 +1282,8 @@ export default function DashboardPage() {
                     <div className="mt-1"><div className={`w-1.5 h-1.5 rounded-full ${tone.dot}`} /></div>
                     <div>
                       <div className="flex items-center gap-2 mb-1">
-                        <span className={`text-[9px] font-mono font-semibold border px-1 py-0.5 rounded ${tone.chip}`}>{t(tone.label, tone.labelEn)}</span>
-                        <span className="text-[10px] text-slate-500 font-mono">{formatTime(event.ts, lang)}</span>
+                        <span className={`text-[11px] font-mono font-semibold border px-1 py-0.5 rounded ${tone.chip}`}>{t(tone.label, tone.labelEn)}</span>
+                        <span className="text-[11px] text-slate-500 font-mono">{formatTime(event.ts, lang)}</span>
                       </div>
                       <p className="text-xs text-slate-300 whitespace-normal break-words">{event.message}</p>
                     </div>

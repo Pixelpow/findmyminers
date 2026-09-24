@@ -188,15 +188,20 @@ body {
   background-size: 4px 4px;
 }
 
-a {
-  color: inherit;
-}
+/* Réinitialisations d'éléments dans la couche de base : hors couche, elles
+   l'emportaient sur toutes les classes Tailwind. Chaque bouton et chaque
+   champ ignorait sa taille et sa police, chaque lien sa couleur. */
+@layer base {
+  a {
+    color: inherit;
+  }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
 }
 
 ::selection {
@@ -244,10 +249,10 @@ textarea {
 /* ── Typographie findmyblock : mono pour les libellés, Inter serré pour les chiffres ── */
 .kicker-sm {
   font-family: var(--font-jb-mono), 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: 1.2px;
+  line-height: 1.25;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted-2);
 }
@@ -255,10 +260,10 @@ textarea {
 /* Chiffre héros : Inter 600, très serré — comme les KPI du pool. */
 .num-hero {
   font-family: var(--font-inter), 'Inter', system-ui, sans-serif;
-  font-size: 44px;
+  font-size: 40px;
   font-weight: 600;
   line-height: 1;
-  letter-spacing: -1.5px;
+  letter-spacing: -0.035em;
   color: var(--text-strong);
 }
 .num-hero-unit {
@@ -278,24 +283,24 @@ textarea {
 /* Titre de panneau : Inter 26px, sous son kicker cuivré. */
 .panel-title {
   font-family: var(--font-inter), 'Inter', system-ui, sans-serif;
-  font-size: 26px;
+  font-size: 20px;
   font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: -0.6px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
   color: var(--text-strong);
   /* Meme respiration que les KPI, ou le kicker est suivi d'un mt-4 avant le
      chiffre. Le titre de panneau etant plus petit que le chiffre hero, l'ecart
      est proportionnellement reduit. */
-  margin-top: 12px;
+  margin-top: 6px;
 }
 
 /* ── Kicker : micro-libellé mono cuivré (signature findmyblock) ── */
 .kicker {
   font-family: var(--font-jb-mono), 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: 1.4px;
+  line-height: 1.25;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--copper);
 }
@@ -384,7 +389,8 @@ textarea {
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
   background: color-mix(in srgb, var(--background) 92%, transparent);
   font-family: var(--font-jb-mono), 'JetBrains Mono', ui-monospace, monospace;
-  letter-spacing: 1.2px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   color: var(--muted);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -1114,6 +1120,13 @@ textarea {
    deux translations superposées donneraient un effet de ressort. */
 .page-transition-enter {
   animation: pageFadeIn 0.25s ease-out;
+  /* Un seul rythme vertical pour toutes les pages : 24 px entre les blocs
+     de premier niveau, qu'une page soit enveloppée ou non. Les éléments
+     fixes (barre d'enregistrement, fenêtres) sortent du flux et n'en
+     prennent pas. */
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
 }
 
 /* ── Live pulse dot ── */
@@ -1800,10 +1813,6 @@ textarea {
   .hint-bubble { transition: none; }
 }
 
-/* Intro et onglets posés directement en tête de page (pages sans grille
-   propre) : on leur donne l'air que les grilles donnent ailleurs. */
-.page-transition-enter > .page-tabs { margin-bottom: 18px; }
-.page-transition-enter > .page-intro { margin-bottom: 20px; }
 
 /* ── Apparition en cascade : chaque bloc monte un peu après le précédent ── */
 @keyframes riseIn {
@@ -1985,7 +1994,7 @@ textarea {
 .fleet-block:hover .fleet-block-face,
 .fleet-block:focus-visible .fleet-block-face { transform: translateY(-3px); }
 .fleet-block-face b { font-size: 14px; font-weight: 500; }
-.fleet-block-face small { font-size: 10.5px; opacity: 0.85; }
+.fleet-block-face small { font-size: 11px; opacity: 0.85; }
 .fleet-block-name { font-size: 11px; color: var(--muted); max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fleet-block.is-cool, .fleet-block-legend.is-cool { --b1: #34D9B0; --b2: #12857D; }
 .fleet-block.is-mid, .fleet-block-legend.is-mid { --b1: #9B7CFF; --b2: #5534D6; }

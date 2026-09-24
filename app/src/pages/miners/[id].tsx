@@ -159,7 +159,7 @@ function Sparkline({
         <polygon points={fill} fill={color} fillOpacity={fillOpacity} />
         <polyline points={line} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" />
       </svg>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--muted-3)', marginTop: 2 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--muted-3)', marginTop: 2 }}>
         <span>Min: {min.toFixed(1)} {unit}</span>
         <span>Max: {max.toFixed(1)} {unit}</span>
       </div>
@@ -818,7 +818,7 @@ export default function MinerDetailPage() {
                     <div style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid var(--hairline)', borderTopColor: 'var(--accent)', animation: 'spin 0.8s linear infinite' }} />
                   )}
                   {detectedPerfMode && !perfMode && (
-                    <span style={{ fontSize: 10.5, color: 'var(--muted-3)', fontWeight: 400 }}>
+                    <span style={{ fontSize: 11, color: 'var(--muted-3)', fontWeight: 400 }}>
                       {t('Actuel', 'Current')} : {detectedPerfMode === 'low' ? t('Éco', 'Eco') : detectedPerfMode === 'high' ? 'Perf' : 'Normal'}
                     </span>
                   )}
@@ -846,7 +846,7 @@ export default function MinerDetailPage() {
                         }}>
                         <c.Icon size={17} strokeWidth={1.75} color={active ? c.text : 'var(--muted-2)'} />
                         <div>{p.label}</div>
-                        <div style={{ fontSize: 10.5, fontWeight: 500, marginTop: 1, color: 'var(--muted-3)' }}>
+                        <div style={{ fontSize: 11, fontWeight: 500, marginTop: 1, color: 'var(--muted-3)' }}>
                           {p.desc}
                         </div>
                       </button>
@@ -889,7 +889,7 @@ export default function MinerDetailPage() {
                     <Sparkles size={18} strokeWidth={1.75} color={autoMode ? 'var(--copper)' : 'var(--muted-2)'} />
                     <div style={{ textAlign: 'left' }}>
                       <div>{autoMode ? t('Auto activé', 'Auto on') : t('Activer Auto', 'Enable Auto')}</div>
-                      <div style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--muted-3)', marginTop: 1 }}>
+                      <div style={{ fontSize: 11, fontWeight: 400, color: 'var(--muted-3)', marginTop: 1 }}>
                         {t('Ventilation auto + cible 75°C', 'Auto fan + 75°C target')}
                       </div>
                     </div>
@@ -952,7 +952,7 @@ export default function MinerDetailPage() {
                     }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5 }}>
                         <span style={{ fontSize: 12.5, fontWeight: 600, color: colors.color }}>{insight.title}</span>
-                        <span style={{ fontSize: 10.5, color: 'var(--muted-3)', textTransform: 'uppercase' }}>{insight.severity}</span>
+                        <span style={{ fontSize: 11, color: 'var(--muted-3)', textTransform: 'uppercase' }}>{insight.severity}</span>
                       </div>
                       <div style={{ fontSize: 12.5, color: 'var(--foreground)', lineHeight: 1.45 }}>{insight.message}</div>
                     </div>
@@ -1172,7 +1172,7 @@ export default function MinerDetailPage() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
                           <span style={{
-                            fontSize: 10.5, fontWeight: 600, padding: '2px 8px', borderRadius: 9999,
+                            fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 9999,
                             background: colors.bg, border: `1px solid ${colors.border}`, color: colors.color,
                           }}>
                             {eventLabel(event)}

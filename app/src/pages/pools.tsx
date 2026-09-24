@@ -388,7 +388,7 @@ export default function PoolsPage() {
             <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
               <Droplet className="w-4 h-4 text-btc-500" /> {t('Mes pools', 'My pools')}
             </h2>
-            <span className="hidden md:inline-flex items-center gap-3 text-[10px] font-mono text-slate-500">
+            <span className="hidden md:inline-flex items-center gap-3 text-[11px] font-mono text-slate-500">
               <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> &lt; 50 ms</span>
               <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> 50–100 ms</span>
               <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-rose-500" /> &gt; 100 ms</span>
@@ -437,7 +437,7 @@ export default function PoolsPage() {
         {/* Table */}
         <div className="flex-1 overflow-auto relative max-h-[560px]">
           <table className="nova-table w-full text-left font-mono text-xs whitespace-nowrap">
-            <thead className="text-[10px] uppercase tracking-wider text-slate-500 sticky top-0 z-10">
+            <thead className="text-[11px] uppercase tracking-wider text-slate-500 sticky top-0 z-10">
               <tr>
                 <th className="py-3 px-4 w-10 font-semibold">
                   <input
@@ -511,7 +511,7 @@ export default function PoolsPage() {
                       <CoinIcon coin={guessCoin(pool)} size={16} />
                       <div>
                         <div className="text-slate-200 font-medium font-sans">{pool.name}</div>
-                        <div className="text-[10px] text-slate-500">{t('Pool enregistré', 'Saved pool')}</div>
+                        <div className="text-[11px] text-slate-500">{t('Pool enregistré', 'Saved pool')}</div>
                       </div>
                     </div>
                   </td>
@@ -634,7 +634,7 @@ export default function PoolsPage() {
                 <div className="kicker">
                   {t('Pools solo vérifiés', 'Verified solo pools')} <span className="text-btc-500">{t('· FR & 0 % d’abord', '· FR & 0% first')}</span>
                 </div>
-                <span className="inline-flex items-center gap-3 text-[9px] font-mono text-slate-500">
+                <span className="inline-flex items-center gap-3 text-[11px] font-mono text-slate-500">
                   <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> &lt; 50 ms</span>
                   <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> 50–100</span>
                   <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-rose-500" /> &gt; 100</span>
@@ -663,7 +663,7 @@ export default function PoolsPage() {
                       }`}
                     >
                       <CoinIcon coin={preset.coin} size={20} />
-                      <span className={`text-[9px] font-mono font-bold px-1.5 py-1 rounded border shrink-0 ${
+                      <span className={`text-[11px] font-mono font-bold px-1.5 py-1 rounded border shrink-0 ${
                         preset.region === 'FR'
                           ? 'bg-btc-500/10 text-btc-500 border-btc-500/25'
                           : preset.region === 'EU'
@@ -676,7 +676,7 @@ export default function PoolsPage() {
                         <span className="block text-[13px] font-sans font-semibold text-slate-100 truncate">
                           {preset.name}
                           {preset.badge && (
-                            <span className={`ml-2 align-middle text-[8px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+                            <span className={`ml-2 align-middle text-[11px] font-mono font-bold px-1.5 py-0.5 rounded border ${
                               preset.badge.tone === 'emerald'
                                 ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
                                 : 'bg-btc-500/15 text-btc-500 border-btc-500/30'
@@ -685,14 +685,14 @@ export default function PoolsPage() {
                             </span>
                           )}
                         </span>
-                        <span className="block text-[10.5px] text-slate-500 font-sans truncate mt-0.5">{t(preset.note, preset.noteEn)}</span>
+                        <span className="block text-[11px] text-slate-500 font-sans truncate mt-0.5">{t(preset.note, preset.noteEn)}</span>
                       </span>
                       <span className="shrink-0 flex flex-col items-end gap-1">
-                        <span className="text-[10px] font-mono font-semibold text-slate-400">{t('frais', 'fee')} {preset.fees}</span>
+                        <span className="text-[11px] font-mono font-semibold text-slate-400">{t('frais', 'fee')} {preset.fees}</span>
                         {(() => {
                           const ping = preset.url in presetPings ? presetPings[preset.url] : undefined;
                           if (ping === undefined) {
-                            return <span className="text-[10px] font-mono text-slate-600 animate-pulse">{t('mesure···', 'pinging···')}</span>;
+                            return <span className="text-[11px] font-mono text-slate-600 animate-pulse">{t('mesure···', 'pinging···')}</span>;
                           }
                           const meta = latencyMeta(ping, t);
                           return (
@@ -707,7 +707,7 @@ export default function PoolsPage() {
                   );
                 })}
               </div>
-              <p className="text-[10px] text-slate-600 font-sans mt-2.5 mb-0">
+              <p className="text-[11px] text-slate-600 font-sans mt-2.5 mb-0">
                 {t('Latences mesurées depuis ton serveur à l’instant. Vérifie l’URL et les frais sur le site officiel du pool avant de miner.', 'Latencies measured from your server right now. Check the URL and fees on the pool’s official site before mining.')}
               </p>
             </div>
@@ -731,7 +731,7 @@ export default function PoolsPage() {
               ))}
             </div>
             <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-white/5 bg-white/[0.01]">
-              <span className="text-[10px] text-slate-600 font-mono">
+              <span className="text-[11px] text-slate-600 font-mono">
                 {form.url.trim() ? form.url : t('Aucune adresse choisie', 'No address chosen')}
               </span>
               <div className="flex gap-2.5">
@@ -826,7 +826,7 @@ export default function PoolsPage() {
                   <button
                     type="button"
                     onClick={() => setApplySelected(applySelected.size === applyTargets.length ? new Set() : new Set(applyTargets.map((m) => m.id)))}
-                    className="focus-ring text-[10px] font-semibold text-btc-500 hover:text-white transition-colors"
+                    className="focus-ring text-[11px] font-semibold text-btc-500 hover:text-white transition-colors"
                   >
                     {applySelected.size === applyTargets.length ? t('Tout décocher', 'Deselect all') : t('Tout cocher', 'Select all')}
                   </button>
@@ -863,11 +863,11 @@ export default function PoolsPage() {
                         </span>
                         {result && (
                           result.ok ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-400 shrink-0">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-400 shrink-0">
                               <CheckCircle2 className="w-3 h-3" /> {result.queued ? t('En file (agent)', 'Queued (agent)') : 'OK'}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-mono text-rose-400 shrink-0" title={result.error}>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-mono text-rose-400 shrink-0" title={result.error}>
                               <AlertCircle className="w-3 h-3" /> {t('Échec', 'Failed')}
                             </span>
                           )
@@ -878,7 +878,7 @@ export default function PoolsPage() {
                 </div>
               </div>
 
-              <p className="text-[10px] text-amber-400/80 font-sans m-0">
+              <p className="text-[11px] text-amber-400/80 font-sans m-0">
                 {t('⚠ Chaque mineur redémarre pour appliquer le nouveau pool — quelques secondes d’interruption du hash.', '⚠ Each miner reboots to apply the new pool — a few seconds of hash interruption.')}
               </p>
             </div>

@@ -162,7 +162,7 @@ export default function RecordPanels() {
 
         {/* Top mineurs */}
         <div className="nova-glass p-5">
-          <PanelHeader icon={Trophy} title={t('Top mineurs', 'Top miners')} right={<span className="text-[10px] text-slate-500 font-mono">{t('Meilleurs diffs personnels', 'Best personal diffs')}</span>} />
+          <PanelHeader icon={Trophy} title={t('Top mineurs', 'Top miners')} right={<span className="text-[11px] text-slate-500 font-mono">{t('Meilleurs diffs personnels', 'Best personal diffs')}</span>} />
           <div className="divide-y divide-white/[0.03]">
             {loading && [0, 1, 2].map((i) => <div key={i} className="nova-shimmer h-11 rounded my-2" />)}
             {!loading && (records?.topMiners || []).length === 0 && (
@@ -184,7 +184,7 @@ export default function RecordPanels() {
                 <RankBadge index={index} />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm text-slate-200 font-medium font-sans truncate">{miner.minerName}</div>
-                  <div className="text-[10px] text-slate-500 font-mono truncate">
+                  <div className="text-[11px] text-slate-500 font-mono truncate">
                     {miner.bestDiffAccountKey || t('compte inconnu', 'unknown account')} · {formatDate(miner.bestDiffAt)}
                   </div>
                 </div>
@@ -200,7 +200,7 @@ export default function RecordPanels() {
         {/* Top comptes + dernier share */}
         <div className="flex flex-col gap-6">
           <div className="nova-glass p-5 flex-1">
-            <PanelHeader icon={Medal} title={t('Top comptes', 'Top accounts')} right={<span className="text-[10px] text-slate-500 font-mono">{t('Classement par meilleur diff', 'Ranked by best diff')}</span>} />
+            <PanelHeader icon={Medal} title={t('Top comptes', 'Top accounts')} right={<span className="text-[11px] text-slate-500 font-mono">{t('Classement par meilleur diff', 'Ranked by best diff')}</span>} />
             <div className="divide-y divide-white/[0.03]">
               {loading && [0, 1, 2].map((i) => <div key={i} className="nova-shimmer h-11 rounded my-2" />)}
               {!loading && (records?.topAccounts || []).length === 0 && (
@@ -214,7 +214,7 @@ export default function RecordPanels() {
                   <RankBadge index={index} />
                   <div className="min-w-0 flex-1">
                     <div className="text-sm text-slate-200 font-medium font-mono truncate">{account.accountKey}</div>
-                    <div className="text-[10px] text-slate-500 font-mono truncate">
+                    <div className="text-[11px] text-slate-500 font-mono truncate">
                       {account.minerCount} {t('mineur(s)', 'miner(s)')} · {account.minerName || t('mineur inconnu', 'unknown miner')} · {formatDate(account.bestDiffAt)}
                     </div>
                   </div>
@@ -242,11 +242,11 @@ export default function RecordPanels() {
           <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
             <Activity className="w-4 h-4 text-btc-500" /> {t('Activité récente des comptes', 'Recent account activity')}
           </h2>
-          <span className="text-[10px] text-slate-500 font-mono">{t('Actualisé toutes les 20 s', 'Refreshed every 20s')}</span>
+          <span className="text-[11px] text-slate-500 font-mono">{t('Actualisé toutes les 20 s', 'Refreshed every 20s')}</span>
         </div>
         <div className="overflow-auto max-h-[480px]">
           <table className="nova-table w-full text-left font-mono text-xs whitespace-nowrap">
-            <thead className="text-[10px] uppercase tracking-wider text-slate-500 sticky top-0 z-10">
+            <thead className="text-[11px] uppercase tracking-wider text-slate-500 sticky top-0 z-10">
               <tr>
                 <th className="py-3 px-4 font-semibold">{t('Compte', 'Account')}</th>
                 <th className="py-3 px-4 font-semibold text-right">{t('Meilleur diff', 'Best diff')}</th>

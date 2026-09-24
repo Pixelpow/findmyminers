@@ -75,7 +75,7 @@ export function HealthGauge({ score, size = 28 }: { score: number; size?: number
         <circle cx="18" cy="18" r="15.915" fill="none" className="stroke-white/10" strokeWidth="3" />
         <circle cx="18" cy="18" r="15.915" fill="none" className={tone} strokeWidth="3" strokeDasharray={`${Math.max(0, Math.min(100, score))}, 100`} />
       </svg>
-      <span className={`absolute text-[9px] font-semibold font-mono ${text}`}>{Math.round(score)}</span>
+      <span className={`absolute text-[11px] font-semibold font-mono ${text}`}>{Math.round(score)}</span>
     </div>
   );
 }

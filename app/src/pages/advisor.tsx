@@ -106,7 +106,7 @@ export default function AdvisorPage() {
           <button
             type="button"
             onClick={() => void refetch()}
-            className="focus-ring text-[10px] uppercase font-semibold text-btc-500 hover:text-white transition-colors"
+            className="focus-ring text-[11px] uppercase font-semibold text-btc-500 hover:text-white transition-colors"
           >
             {t('Relancer l’analyse', 'Re-run analysis')}
           </button>
@@ -183,7 +183,7 @@ export default function AdvisorPage() {
                 >
                   <div className="min-w-0">
                     <div className="text-sm text-slate-200 font-medium font-sans truncate">{miner.name}</div>
-                    <div className="text-[10px] text-slate-500 font-mono">
+                    <div className="text-[11px] text-slate-500 font-mono">
                       {(miner.latest?.hashrateTHs || 0).toFixed(2)} TH/s · {(miner.latest?.powerW || 0).toFixed(0)} W
                     </div>
                   </div>
@@ -224,7 +224,7 @@ export default function AdvisorPage() {
                 >
                   <div className="min-w-0 flex-1">
                     <div className="text-sm text-slate-200 font-medium font-sans truncate">{miner.name}</div>
-                    <div className="text-[10px] text-slate-500 font-mono">
+                    <div className="text-[11px] text-slate-500 font-mono">
                       {t('Actuel', 'Now')} {(miner.latest?.hashrateTHs || 0).toFixed(2)} vs {(miner.stats?.avgHashrate24h || 0).toFixed(2)} TH/s {t('en moyenne', 'avg')}
                     </div>
                   </div>
