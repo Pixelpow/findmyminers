@@ -24,12 +24,14 @@ export const GUARD_WINDOW_MS = 30 * 60 * 1000;
 
 /**
  * Température (max des capteurs) qui déclenche le retour en Équilibré.
- * Bitaxe et autres AxeOS : la puce est donnée pour 70 °C en continu. ASIC :
- * le seuil d'alerte de l'utilisateur, plafonné à 85 °C.
+ * Machines pilotées en fréquence/tension (Bitaxe, NerdAxe, ThorOS) : 75 °C.
+ * 70 °C, la limite continue souvent citée, est déjà atteinte en réglage
+ * d'usine par certaines (un THOR X1 tourne à 72 °C) : le filet annulerait
+ * tout Turbo aussitôt. ASIC : le seuil d'alerte, plafonné à 85 °C.
  */
 export function guardTempFor(miner: MinerNode, thermalThresholdC: number): number {
-  const isAxeOs = isMinerActionSupported(miner, 'frequency') && isMinerActionSupported(miner, 'voltage');
-  return isAxeOs ? 70 : Math.min(85, thermalThresholdC);
+  const tunable = isMinerActionSupported(miner, 'frequency') && isMinerActionSupported(miner, 'voltage');
+  return tunable ? 75 : Math.min(85, thermalThresholdC);
 }
 
 type Watch = { tier: OcTier | 'custom'; until: number };

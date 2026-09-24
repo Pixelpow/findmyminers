@@ -394,8 +394,8 @@ export default function OverclockPage() {
               <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" />
               <span>
                 {t(
-                  'Filet de sécurité : pendant 30 minutes, chaque mineur est surveillé. S’il dépasse 70 °C (Bitaxe et AxeOS) ou 85 °C (ASIC), il revient seul en Équilibré et tu es prévenu.',
-                  'Safety net: for 30 minutes, every miner is watched. If it goes above 70 °C (Bitaxe and AxeOS) or 85 °C (ASIC), it returns to Balanced on its own and you get notified.',
+                  'Filet de sécurité : pendant 30 minutes, chaque mineur est surveillé. S’il dépasse 75 °C (Bitaxe, NerdAxe, THOR) ou 85 °C (ASIC), il revient seul en Équilibré et tu es prévenu.',
+                  'Safety net: for 30 minutes, every miner is watched. If it goes above 75 °C (Bitaxe, NerdAxe, THOR) or 85 °C (ASIC), it returns to Balanced on its own and you get notified.',
                 )}
               </span>
             </div>
