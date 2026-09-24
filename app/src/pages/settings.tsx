@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
-import { Download, Upload, Wallet, Plus, Trash2, Settings2, Bot, ShieldAlert, Zap, Bell, Languages, Info, TrendingUp, MessageSquare, Send, Thermometer } from 'lucide-react';
+import { Download, Upload, Wallet, Plus, Trash2, Settings2, Bot, ShieldAlert, Zap, Bell, Languages, Info, TrendingUp, MessageSquare, Send, Thermometer, Palette, Check } from 'lucide-react';
 import { useToast } from '@/components/ToastProvider';
 import { useLang } from '@/lib/i18n';
 import { TARIFFS, findTariff, effectiveEurKwh, TARIFF_GRID_DATE } from '@/lib/energy-tariffs';
 import { notifyConfigChanged } from '@/lib/use-smart-polling';
 import PageTabs from '@/components/PageTabs';
+import { THEMES, useTheme } from '@/lib/theme';
 import { SettingSection, Switch, SaveBar, Hint } from '@/components/ui';
 
 /** Canaux et seuils d'alerte tels qu'édités dans l'onglet Notifications. */
@@ -65,6 +66,7 @@ export default function SettingsPage() {
   const router = useRouter();
   const { toast } = useToast();
   const { t, lang, setLang } = useLang();
+  const { theme, setTheme } = useTheme();
   const [tab, setTab] = useState<SettingsTab>('general');
   const [orgName, setOrgName] = useState('MiningFarm');
   const [savedOrgName, setSavedOrgName] = useState('MiningFarm');
@@ -479,7 +481,7 @@ export default function SettingsPage() {
   ];
 
   const tabIntro: Record<SettingsTab, string> = {
-    general: t('Le nom de ta ferme, la langue, la sauvegarde de ta configuration.', 'Your farm name, the language, and a backup of your configuration.'),
+    general: t('Le nom de ta ferme, l’apparence, la langue, la sauvegarde de ta configuration.', 'Your farm name, appearance, language, and a backup of your configuration.'),
     energy: t('Le prix de ton électricité, pour calculer ce que coûte vraiment ta flotte.', 'Your electricity price, to work out what your fleet really costs.'),
     notifications: t('Être prévenu quand un mineur tombe, chauffe ou bat un record : sur cet appareil, et sur Discord ou Telegram.', 'Get told when a miner goes down, overheats or sets a record: on this device, and on Discord or Telegram.'),
     wallets: t('Les adresses Bitcoin dont tu veux suivre le solde. Lecture seule : aucune clé privée n’est demandée.', 'Bitcoin addresses whose balance you want to follow. Read-only: no private key is ever asked for.'),
@@ -518,6 +520,43 @@ export default function SettingsPage() {
                 aria-label={t('Nom de la ferme', 'Farm name')}
                 className="ui-input w-full max-w-md"
               />
+            </SettingSection>
+
+            <SettingSection
+              icon={Palette}
+              title={t('Apparence', 'Appearance')}
+              description={t('Le thème de l’interface, sur cet appareil. Change immédiatement, sans enregistrer.', 'The interface theme, on this device. Applies instantly, no need to save.')}
+            >
+              <div className="theme-options" role="radiogroup" aria-label={t('Thème', 'Theme')}>
+                {THEMES.map((option) => {
+                  const [bg, panel, ink, accent] = option.swatches;
+                  const active = theme === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setTheme(option.id)}
+                      className={`theme-option focus-ring ${active ? 'is-active' : ''}`}
+                    >
+                      <span className="theme-option-preview" aria-hidden="true">
+                        <span style={{ background: bg }} />
+                        <span style={{ background: panel }}>
+                          <i style={{ background: ink, width: '70%' }} />
+                          <i style={{ background: accent, width: '45%' }} />
+                          <i style={{ background: ink, width: '55%', opacity: 0.4 }} />
+                        </span>
+                      </span>
+                      <span className="theme-option-name">
+                        {option.label}
+                        {active && <Check className="w-4 h-4 text-btc-500" />}
+                      </span>
+                      <span className="theme-option-desc">{t(option.desc, option.descEn)}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </SettingSection>
 
             <SettingSection

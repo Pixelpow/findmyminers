@@ -55,14 +55,14 @@ function RadarAnimation({ size = 160 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ display: 'block', margin: '0 auto' }}>
       {[r1, r2, r3].map((radius, index) => (
-        <circle key={index} cx={cx} cy={cx} r={radius} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="1" opacity={0.7 - index * 0.15} />
+        <circle key={index} cx={cx} cy={cx} r={radius} fill="none" stroke="color-mix(in srgb, var(--ink) 8%, transparent)" strokeWidth="1" opacity={0.7 - index * 0.15} />
       ))}
-      <line x1={cx} y1={cx - r3 - 4} x2={cx} y2={cx + r3 + 4} stroke="rgba(255,255,255,0.08)" strokeWidth="0.5" />
-      <line x1={cx - r3 - 4} y1={cx} x2={cx + r3 + 4} y2={cx} stroke="rgba(255,255,255,0.08)" strokeWidth="0.5" />
+      <line x1={cx} y1={cx - r3 - 4} x2={cx} y2={cx + r3 + 4} stroke="color-mix(in srgb, var(--ink) 8%, transparent)" strokeWidth="0.5" />
+      <line x1={cx - r3 - 4} y1={cx} x2={cx + r3 + 4} y2={cx} stroke="color-mix(in srgb, var(--ink) 8%, transparent)" strokeWidth="0.5" />
       <defs>
         <linearGradient id="radarGrad" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#ff8a26" stopOpacity="0" />
-          <stop offset="100%" stopColor="#ff8a26" stopOpacity="0.45" />
+          <stop offset="0%" stopColor="var(--accent)" stopOpacity="0" />
+          <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.45" />
         </linearGradient>
       </defs>
       <g style={{ transformOrigin: `${cx}px ${cx}px`, animation: 'radarSweep 2.2s linear infinite' }}>
@@ -70,9 +70,9 @@ function RadarAnimation({ size = 160 }: { size?: number }) {
           d={`M ${cx} ${cx} L ${cx} ${cx - r3} A ${r3} ${r3} 0 0 1 ${cx + r3 * Math.sin(Math.PI / 4)} ${cx - r3 * Math.cos(Math.PI / 4)} Z`}
           fill="url(#radarGrad)"
         />
-        <line x1={cx} y1={cx} x2={cx} y2={cx - r3} stroke="#ff8a26" strokeWidth="1.5" strokeLinecap="round" opacity="0.9" />
+        <line x1={cx} y1={cx} x2={cx} y2={cx - r3} stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" opacity="0.9" />
       </g>
-      <circle cx={cx} cy={cx} r="3" fill="#ff8a26">
+      <circle cx={cx} cy={cx} r="3" fill="var(--accent)">
         <animate attributeName="opacity" values="1;0.4;1" dur="1.5s" repeatCount="indefinite" />
       </circle>
     </svg>
@@ -82,7 +82,7 @@ function RadarAnimation({ size = 160 }: { size?: number }) {
 function StatCard({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent: string }) {
   return (
     <div className="glass-panel" style={{ padding: '16px 18px', minWidth: 160, flex: 1, overflow: 'hidden', position: 'relative' }}>
-      <div style={{ position: 'absolute', right: -16, bottom: -24, width: 80, height: 80, borderRadius: '50%', background: `${accent}12`, filter: 'blur(10px)' }} />
+      <div style={{ position: 'absolute', right: -16, bottom: -24, width: 80, height: 80, borderRadius: '50%', background: `color-mix(in srgb, ${accent} 7%, transparent)`, filter: 'blur(10px)' }} />
       <div style={{ position: 'relative' }}>
         <div className="label-micro" style={{ marginBottom: 8 }}>{label}</div>
         <div className="metric-value">{value}</div>
@@ -104,9 +104,9 @@ function StepChip({ active, done, label, number }: { active: boolean; done: bool
         justifyContent: 'center',
         fontSize: 12,
         fontWeight: 700,
-        background: done || active ? '#ff8a26' : 'rgba(255,255,255,0.03)',
-        color: done || active ? '#050505' : 'var(--muted)',
-        border: `1px solid ${done || active ? '#ff8a26' : 'var(--border-1)'}`,
+        background: done || active ? 'var(--accent)' : 'color-mix(in srgb, var(--ink) 3%, transparent)',
+        color: done || active ? 'var(--background)' : 'var(--muted)',
+        border: `1px solid ${done || active ? 'var(--accent)' : 'var(--border-1)'}`,
       }}>
         {done ? <Check style={{ width: 12, height: 12 }} /> : number}
       </div>
@@ -272,7 +272,7 @@ export default function DiscoverPage() {
     padding: '0 14px',
     borderRadius: 14,
     border: '1px solid var(--border-1)',
-    background: 'rgba(255,255,255,0.03)',
+    background: 'color-mix(in srgb, var(--ink) 3%, transparent)',
     color: 'var(--foreground)',
     fontSize: 13,
     outline: 'none',
@@ -280,7 +280,7 @@ export default function DiscoverPage() {
   const ghostButton: React.CSSProperties = {
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8,
     height: 42, padding: '0 16px', borderRadius: 14,
-    border: '1px solid var(--border-1)', background: 'rgba(255,255,255,0.04)',
+    border: '1px solid var(--border-1)', background: 'color-mix(in srgb, var(--ink) 4%, transparent)',
     color: 'var(--foreground)', cursor: 'pointer', fontSize: 12.5, fontWeight: 700,
   };
   const primaryButton: React.CSSProperties = {
@@ -288,7 +288,7 @@ export default function DiscoverPage() {
     height: 42, padding: '0 16px', borderRadius: 14,
     border: '1px solid rgba(247,147,26,0.22)',
     background: 'linear-gradient(180deg, rgba(247,147,26,0.94) 0%, rgba(214,118,11,0.94) 100%)',
-    color: '#11131a', cursor: 'pointer', fontSize: 12.5, fontWeight: 800,
+    color: 'var(--on-accent)', cursor: 'pointer', fontSize: 12.5, fontWeight: 800,
   };
 
   return (
@@ -309,10 +309,10 @@ export default function DiscoverPage() {
         </div>
 
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 22 }}>
-          <StatCard label={t('Mineurs configurés', 'Configured miners')} value={String(existingMiners.length)} sub={t('Déjà enregistrés dans cette organisation', 'Already saved in this organization')} accent="#6aa7ff" />
-          <StatCard label={t('Découverts', 'Discovered')} value={String(wizardMiners.length)} sub={t('Dernier scan réseau', 'Last network scan')} accent="#f59e0b" />
-          <StatCard label={t('Prêts à ajouter', 'Ready to add')} value={String(selectedMiners.length)} sub={duplicateCount ? `${duplicateCount} ${t('doublon(s) ignoré(s)', 'duplicate(s) skipped')}` : t('Aucun doublon détecté', 'No duplicate detected')} accent="#62c98a" />
-          <StatCard label="ASIC / Bitaxe" value={`${asicCount} / ${bitaxeCount}`} sub="Antminer, Whatsminer, Avalon, Bitaxe" accent="#fb7185" />
+          <StatCard label={t('Mineurs configurés', 'Configured miners')} value={String(existingMiners.length)} sub={t('Déjà enregistrés dans cette organisation', 'Already saved in this organization')} accent="var(--info)" />
+          <StatCard label={t('Découverts', 'Discovered')} value={String(wizardMiners.length)} sub={t('Dernier scan réseau', 'Last network scan')} accent="var(--gold)" />
+          <StatCard label={t('Prêts à ajouter', 'Ready to add')} value={String(selectedMiners.length)} sub={duplicateCount ? `${duplicateCount} ${t('doublon(s) ignoré(s)', 'duplicate(s) skipped')}` : t('Aucun doublon détecté', 'No duplicate detected')} accent="var(--success)" />
+          <StatCard label="ASIC / Bitaxe" value={`${asicCount} / ${bitaxeCount}`} sub="Antminer, Whatsminer, Avalon, Bitaxe" accent="var(--danger)" />
         </div>
 
         <div style={{ ...appCardStyle(28, '20px 22px'), marginBottom: 18 }}>
@@ -346,7 +346,7 @@ export default function DiscoverPage() {
         </div>
 
         {error && (
-          <div style={{ padding: '12px 14px', borderRadius: 14, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)', color: '#e8705f', fontSize: 13, marginBottom: 18 }}>
+          <div style={{ padding: '12px 14px', borderRadius: 14, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)', color: 'var(--danger)', fontSize: 13, marginBottom: 18 }}>
             {error}
           </div>
         )}
@@ -382,17 +382,17 @@ export default function DiscoverPage() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {wizardMiners.map((miner) => (
-                <div key={miner.id} style={{ border: '1px solid var(--border-1)', borderRadius: 18, background: miner.selected ? 'rgba(247,147,26,0.08)' : 'rgba(255,255,255,0.02)', padding: '14px 16px' }}>
+                <div key={miner.id} style={{ border: '1px solid var(--border-1)', borderRadius: 18, background: miner.selected ? 'rgba(247,147,26,0.08)' : 'color-mix(in srgb, var(--ink) 2%, transparent)', padding: '14px 16px' }}>
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                     <input type="checkbox" checked={miner.selected} disabled={miner.duplicate}
                       onChange={(event) => updateWizardMiner(miner.id, { selected: event.target.checked })}
-                      style={{ marginTop: 4, accentColor: '#ff8a26' }} />
+                      style={{ marginTop: 4, accentColor: 'var(--accent)' }} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 5 }}>
                         <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--foreground)' }}>{miner.name}</span>
-                        <span style={{ fontSize: 10.5, color: 'var(--muted)', padding: '2px 7px', borderRadius: 9999, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-1)' }}>{capabilityLabel(miner)}</span>
-                        {miner.model && <span style={{ fontSize: 10.5, color: '#bfdbfe', padding: '2px 7px', borderRadius: 9999, background: 'rgba(106,167,255,0.12)', border: '1px solid rgba(106,167,255,0.18)' }}>{miner.model}</span>}
-                        {miner.duplicate && <span style={{ fontSize: 10.5, color: '#e8705f', padding: '2px 7px', borderRadius: 9999, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.2)' }}>{t('Déjà configuré', 'Already added')}</span>}
+                        <span style={{ fontSize: 10.5, color: 'var(--muted)', padding: '2px 7px', borderRadius: 9999, background: 'color-mix(in srgb, var(--ink) 4%, transparent)', border: '1px solid var(--border-1)' }}>{capabilityLabel(miner)}</span>
+                        {miner.model && <span style={{ fontSize: 10.5, color: 'var(--info)', padding: '2px 7px', borderRadius: 9999, background: 'rgba(106,167,255,0.12)', border: '1px solid rgba(106,167,255,0.18)' }}>{miner.model}</span>}
+                        {miner.duplicate && <span style={{ fontSize: 10.5, color: 'var(--danger)', padding: '2px 7px', borderRadius: 9999, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.2)' }}>{t('Déjà configuré', 'Already added')}</span>}
                       </div>
                       <div style={{ fontSize: 12.5, color: 'var(--muted)', display: 'flex', gap: 14, flexWrap: 'wrap' }}>
                         <span>{miner.ip}:{miner.port}</span>
@@ -430,7 +430,7 @@ export default function DiscoverPage() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {selectedMiners.map((miner) => (
-                <div key={miner.id} style={{ border: '1px solid var(--border-1)', borderRadius: 18, background: 'rgba(255,255,255,0.02)', padding: '14px 16px' }}>
+                <div key={miner.id} style={{ border: '1px solid var(--border-1)', borderRadius: 18, background: 'color-mix(in srgb, var(--ink) 2%, transparent)', padding: '14px 16px' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.2fr) minmax(220px, 1.8fr) minmax(140px, 1fr)', gap: 12, alignItems: 'center' }}>
                     <div>
                       <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 4 }}>{t('Appareil détecté', 'Detected device')}</div>
@@ -469,7 +469,7 @@ export default function DiscoverPage() {
         {!scanning && step === 'done' && (
           <div style={{ ...appCardStyle(28, '34px 24px'), textAlign: 'center' }}>
             <div style={{ width: 54, height: 54, borderRadius: '50%', background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}>
-              <Check style={{ width: 24, height: 24, color: '#62c98a' }} />
+              <Check style={{ width: 24, height: 24, color: 'var(--success)' }} />
             </div>
             <div style={{ fontSize: 19, fontWeight: 700, color: 'var(--foreground)', marginBottom: 6 }}>{t('Intégration terminée', 'Onboarding complete')}</div>
             <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 18 }}>{addedIds.length} {t('mineur(s) ajouté(s) à ta configuration.', 'miner(s) added to your configuration.')}</div>

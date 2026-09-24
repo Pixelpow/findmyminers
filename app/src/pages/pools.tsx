@@ -105,7 +105,7 @@ function CoinIcon({ coin, size = 18 }: { coin: 'BTC' | 'BCH'; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" className="shrink-0" role="img" aria-label={coin}>
       <title>{isBtc ? 'Bitcoin' : 'Bitcoin Cash'}</title>
-      <circle cx="16" cy="16" r="16" fill={isBtc ? '#F7931A' : '#0AC18E'} />
+      <circle cx="16" cy="16" r="16" fill={isBtc ? 'var(--accent)' : '#0AC18E'} />
       {/* Le ₿ du logo BTC est penché à droite ; celui de BCH penche à gauche. */}
       <path fill="#FFF" d={BTC_B_PATH} transform={isBtc ? undefined : 'rotate(-28 16 16)'} />
     </svg>
@@ -444,7 +444,7 @@ export default function PoolsPage() {
                     type="checkbox"
                     checked={allVisibleSelected}
                     onChange={selectVisible}
-                    className="cursor-pointer accent-[#FF9900]"
+                    className="cursor-pointer accent-[var(--accent)]"
                     aria-label={t('Sélectionner les pools visibles', 'Select visible pools')}
                   />
                 </th>
@@ -502,7 +502,7 @@ export default function PoolsPage() {
                         if (event.target.checked) next.add(pool.id); else next.delete(pool.id);
                         setSelected(next);
                       }}
-                      className="cursor-pointer accent-[#FF9900]"
+                      className="cursor-pointer accent-[var(--accent)]"
                       aria-label={`Sélectionner ${pool.name}`}
                     />
                   </td>
@@ -853,7 +853,7 @@ export default function PoolsPage() {
                             if (event.target.checked) next.add(miner.id); else next.delete(miner.id);
                             setApplySelected(next);
                           }}
-                          className="cursor-pointer accent-[#FF9900]"
+                          className="cursor-pointer accent-[var(--accent)]"
                         />
                         {miner.online !== undefined && (
                           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${miner.online ? 'bg-emerald-500 dot-glow-emerald' : 'bg-slate-600'}`} />

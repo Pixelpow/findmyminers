@@ -29,6 +29,7 @@ import { useToast } from '@/components/ToastProvider';
 import { useT, useLang } from '@/lib/i18n';
 import { SmoothSpark } from '@/components/nova-ui';
 import { Hint, AnimatedNumber } from '@/components/ui';
+import { useTheme } from '@/lib/theme';
 
 type FleetMiner = {
   id: string;
@@ -421,6 +422,7 @@ export default function DashboardPage() {
   };
 
   const fleet = useMemo(() => fleetData?.fleet ?? [], [fleetData]);
+  const { theme } = useTheme();
 
   const toggleSelected = useCallback((id: string) => {
     setSelected((current) => {
@@ -627,17 +629,17 @@ export default function DashboardPage() {
     if (severity === 'critical') return {
       wrap: 'bg-rose-500/5 border-rose-500/10',
       action: 'text-rose-400 hover:text-rose-300',
-      icon: <AlertCircle className="w-[18px] h-[18px] text-rose-500 shrink-0 mt-0.5" fill="currentColor" stroke="#0a0a0c" />,
+      icon: <AlertCircle className="w-[18px] h-[18px] text-rose-500 shrink-0 mt-0.5" fill="currentColor" stroke="var(--background-elevated)" />,
     };
     if (severity === 'warning') return {
       wrap: 'bg-amber-500/5 border-amber-500/10',
       action: 'text-amber-400 hover:text-amber-300',
-      icon: <AlertTriangle className="w-[18px] h-[18px] text-amber-500 shrink-0 mt-0.5" fill="currentColor" stroke="#0a0a0c" />,
+      icon: <AlertTriangle className="w-[18px] h-[18px] text-amber-500 shrink-0 mt-0.5" fill="currentColor" stroke="var(--background-elevated)" />,
     };
     return {
       wrap: 'bg-blue-500/5 border-blue-500/10',
       action: 'text-blue-400 hover:text-blue-300',
-      icon: <Info className="w-[18px] h-[18px] text-blue-500 shrink-0 mt-0.5" fill="currentColor" stroke="#0a0a0c" />,
+      icon: <Info className="w-[18px] h-[18px] text-blue-500 shrink-0 mt-0.5" fill="currentColor" stroke="var(--background-elevated)" />,
     };
   };
 
@@ -651,8 +653,8 @@ export default function DashboardPage() {
       <svg style={{ width: 0, height: 0, position: 'absolute' }} aria-hidden="true" focusable="false">
         <defs>
           <linearGradient id="sparkline-gradient" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#ff8a26" stopOpacity="0.2" />
-            <stop offset="100%" stopColor="#ff8a26" stopOpacity="0" />
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.2" />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
           </linearGradient>
         </defs>
       </svg>
@@ -667,7 +669,7 @@ export default function DashboardPage() {
       <section className="grid grid-cols-1 md:grid-cols-3 gap-5 stagger">
 
         {/* Flotte active */}
-        <div className="nova-glass p-5 flex flex-col min-h-[172px]">
+        <div className="kpi-card nova-glass p-5 flex flex-col min-h-[172px]">
           <div className="kicker">{t('Flotte active', 'Active fleet')}</div>
           <div className="num-hero mt-4">{loading ? '—' : <AnimatedNumber value={total} format={(n) => Math.round(n).toLocaleString()} />}</div>
           <div className="mt-auto pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-3">
@@ -683,7 +685,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Hashrate */}
-        <div className="nova-glass p-5 flex flex-col min-h-[172px] group">
+        <div className="kpi-card nova-glass p-5 flex flex-col min-h-[172px] group">
           <div className="kicker">
             Hashrate
             <Hint>{t('La puissance de calcul de toute la flotte : combien d’essais par seconde pour trouver un bloc. 1 TH/s = mille milliards d’essais par seconde.', 'The computing power of your whole fleet: how many guesses per second at finding a block. 1 TH/s = a trillion guesses per second.')}</Hint>
@@ -722,7 +724,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Alertes actives */}
-        <div className="nova-glass p-5 flex flex-col min-h-[172px]">
+        <div className="kpi-card nova-glass p-5 flex flex-col min-h-[172px]">
           <div className="kicker">
             {t('Alertes actives', 'Active alerts')}
             <Hint>{t('Critique : à traiter maintenant (mineur hors ligne, surchauffe). Avertissement : à surveiller. Le détail est dans Alertes & Analyse.', 'Critical: deal with it now (miner offline, overheating). Warning: keep an eye on it. Details live in Alerts & Analysis.')}</Hint>
@@ -741,6 +743,9 @@ export default function DashboardPage() {
         </div>
 
       </section>
+
+      {/* Mempool : la flotte dessinée en blocs, comme un explorateur. */}
+      {theme === 'mempool' && fleet.length > 0 && <FleetBlocks miners={fleet} />}
 
       {/* Grille principale */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 stagger">
@@ -1398,6 +1403,44 @@ function GettingStarted() {
           </li>
         ))}
       </ol>
+    </section>
+  );
+}
+
+/**
+ * La flotte en blocs (thème Mempool) : un bloc par mineur, sa couleur dit
+ * sa température, sa face son hashrate. Un clic ouvre la fiche.
+ */
+function FleetBlocks({ miners }: { miners: FleetMiner[] }) {
+  const t = useT();
+  const tone = (m: FleetMiner) => {
+    if (!m.online) return 'is-off';
+    const temp = m.latest?.tempAvg || 0;
+    return temp > 65 ? 'is-hot' : temp >= 50 ? 'is-mid' : 'is-cool';
+  };
+  const short = (ths: number) => (ths >= 1 ? `${ths.toFixed(2)}T` : `${Math.round(ths * 1000)}G`);
+  return (
+    <section className="nova-glass p-5 flex flex-col gap-4" aria-label={t('La flotte en blocs', 'The fleet as blocks')}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="kicker">{t('La flotte en blocs · couleur = température', 'The fleet as blocks · colour = temperature')}</div>
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+          <span className="fleet-block-legend is-cool"><i />{'< 50 °C'}</span>
+          <span className="fleet-block-legend is-mid"><i />50–65 °C</span>
+          <span className="fleet-block-legend is-hot"><i />{'> 65 °C'}</span>
+          <span className="fleet-block-legend is-off"><i />{t('hors ligne', 'offline')}</span>
+        </div>
+      </div>
+      <div className="fleet-blocks-row">
+        {miners.map((m) => (
+          <Link key={m.id} href={`/miners/${m.id}`} className={`fleet-block focus-ring ${tone(m)}`} title={`${m.name} · ${m.ip || ''}`}>
+            <span className="fleet-block-face">
+              <b>{m.online ? short(m.latest?.hashrateTHs || 0) : '—'}</b>
+              <small>{m.online && m.latest?.tempAvg ? `${Math.round(m.latest.tempAvg)} °C` : t('éteint', 'down')}</small>
+            </span>
+            <span className="fleet-block-name">{m.name}</span>
+          </Link>
+        ))}
+      </div>
     </section>
   );
 }

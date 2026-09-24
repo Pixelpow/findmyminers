@@ -150,7 +150,7 @@ export default function OcScheduler() {
           <div className="flex items-center gap-2 mb-2">
             <span className="text-[11px] text-slate-500">{t('Aperçu', 'Preview')}</span>
             <select value={previewDay} onChange={(e) => setPreviewDay(Number(e.target.value))} className="bg-obsidian-950 border border-white/10 rounded-md py-0.5 px-1.5 text-[11px] text-slate-300">
-              {DAY_LABELS.map((d, i) => <option key={i} value={i} style={{ background: '#0a0a0c' }}>{t(d, DAY_LABELS_EN[i])}</option>)}
+              {DAY_LABELS.map((d, i) => <option key={i} value={i} style={{ background: 'var(--background-elevated)' }}>{t(d, DAY_LABELS_EN[i])}</option>)}
             </select>
           </div>
           <div className="flex rounded-lg overflow-hidden border border-white/5">
@@ -189,19 +189,19 @@ export default function OcScheduler() {
                 <div>
                   <label className="block text-[11px] text-slate-500 mb-1">{t('De', 'From')}</label>
                   <select value={w.startHour} onChange={(e) => updateWindow(w.id, { startHour: Number(e.target.value) })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
-                    {Array.from({ length: 24 }, (_, i) => <option key={i} value={i} style={{ background: '#0a0a0c' }}>{String(i).padStart(2, '0')}:00</option>)}
+                    {Array.from({ length: 24 }, (_, i) => <option key={i} value={i} style={{ background: 'var(--background-elevated)' }}>{String(i).padStart(2, '0')}:00</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="block text-[11px] text-slate-500 mb-1">{t('À', 'To')}</label>
                   <select value={w.endHour} onChange={(e) => updateWindow(w.id, { endHour: Number(e.target.value) })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
-                    {Array.from({ length: 24 }, (_, i) => <option key={i} value={i} style={{ background: '#0a0a0c' }}>{String(i).padStart(2, '0')}:00</option>)}
+                    {Array.from({ length: 24 }, (_, i) => <option key={i} value={i} style={{ background: 'var(--background-elevated)' }}>{String(i).padStart(2, '0')}:00</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="block text-[11px] text-slate-500 mb-1">{t('Palier', 'Tier')}</label>
                   <select value={w.tier} onChange={(e) => updateWindow(w.id, { tier: e.target.value as OcTier })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
-                    {TIER_ORDER.map((t) => <option key={t} value={t} style={{ background: '#0a0a0c' }}>{TIER_META[t].label}</option>)}
+                    {TIER_ORDER.map((t) => <option key={t} value={t} style={{ background: 'var(--background-elevated)' }}>{TIER_META[t].label}</option>)}
                   </select>
                 </div>
                 <div className="w-20">

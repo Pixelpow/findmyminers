@@ -1,12 +1,16 @@
 import { Html, Head, Main, NextScript } from "next/document";
+import { DEFAULT_THEME, THEME_BOOT_SCRIPT } from "@/lib/theme";
 
 export default function Document() {
   return (
-    <Html lang="fr">
+    <Html lang="fr" data-theme={DEFAULT_THEME}>
       <Head>
+        {/* Pose le thème mémorisé avant le premier affichage : sans ça, un
+            thème clair clignoterait en sombre au chargement. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/favicon.ico" />
-        <meta name="theme-color" content="#09090b" />
+        <meta name="theme-color" content="#0F1229" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

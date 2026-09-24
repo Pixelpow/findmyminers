@@ -269,7 +269,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <aside className={`w-64 fixed flex flex-col left-0 top-0 bottom-0 bg-obsidian-900 border-r border-white/5 z-40 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
         <div className="h-[72px] flex items-center px-6 border-b border-white/5 shrink-0">
           {/* Logo animé : pioche de mineur, glow pulsant + reflet balayant */}
-          <div className="logo-mark w-9 h-9 rounded-lg relative overflow-hidden bg-obsidian-950 border border-btc-500/30 flex items-center justify-center shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] shrink-0">
+          <div className="logo-mark w-9 h-9 rounded-lg relative overflow-hidden bg-obsidian-950 border border-btc-500/30 flex items-center justify-center shadow-[inset_0_1px_1px_color-mix(in srgb, var(--ink) 10%, transparent)] shrink-0">
             <div className="logo-sheen" />
             <Pickaxe className="logo-cube w-[20px] h-[20px] text-btc-500" strokeWidth={2.2} aria-label="FindMyMiners" />
           </div>
@@ -305,10 +305,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 {active && (
                   <motion.span
                     layoutId="nav-active"
-                    className="absolute inset-0 rounded-lg bg-white/[0.05] border border-white/[0.04]"
+                    className="nav-active-bg absolute inset-0 rounded-lg bg-white/[0.05] border border-white/[0.04]"
                     transition={{ type: 'spring', stiffness: 500, damping: 40 }}
                   >
-                    <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-btc-500" />
+                    <span className="nav-active-bar absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-btc-500" />
                   </motion.span>
                 )}
                 <item.icon className={`relative w-[18px] h-[18px] transition-transform group-hover:scale-110 ${active ? 'text-btc-500' : ''}`} />
@@ -331,7 +331,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               className="focus-ring w-full mb-2 bg-obsidian-950 border border-white/10 rounded-md py-1.5 px-2 text-xs text-slate-300"
             >
               {organizations.map((org) => (
-                <option key={org.id} value={org.id} style={{ background: '#0a0a0c' }}>
+                <option key={org.id} value={org.id} style={{ background: 'var(--background-elevated)' }}>
                   {org.name}
                 </option>
               ))}

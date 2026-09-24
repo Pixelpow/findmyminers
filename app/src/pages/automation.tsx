@@ -54,7 +54,7 @@ const DAY_NAMES: [string, string][] = [
 
 const TEMPO_COLOURS = [
   ['rouge', 'Rouge', 'Red', '#f87171'],
-  ['blanc', 'Blanc', 'White', '#e2e8f0'],
+  ['blanc', 'Blanc', 'White', '#94a3b8'],
   ['bleu', 'Bleu', 'Blue', '#6aa7ff'],
 ] as const;
 

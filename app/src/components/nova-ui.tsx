@@ -52,14 +52,14 @@ export function SmoothSpark({ data, width, height, strokeWidth = 1.5, withDot = 
       <path d={area} className="nova-sparkline-fill" />
       <path
         d={line}
-        stroke="#ff8a26"
+        stroke="var(--accent)"
         strokeWidth={strokeWidth}
         fill="none"
         strokeLinecap="round"
         strokeLinejoin="round"
         className="group-hover:drop-shadow-[0_0_8px_rgba(255,138,38,0.45)] transition-all duration-300"
       />
-      {withDot && <circle cx={last[0]} cy={last[1]} r="4" fill="#ff8a26" className="animate-pulse" />}
+      {withDot && <circle cx={last[0]} cy={last[1]} r="4" fill="var(--accent)" className="animate-pulse" />}
     </svg>
   );
 }

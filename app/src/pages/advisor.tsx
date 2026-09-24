@@ -68,17 +68,17 @@ export default function AdvisorPage() {
     if (severity === 'critical') return {
       wrap: 'bg-rose-500/5 border-rose-500/10',
       action: 'text-rose-400 hover:text-rose-300',
-      icon: <AlertCircle className="w-[18px] h-[18px] text-rose-500 shrink-0 mt-0.5" fill="currentColor" stroke="#0a0a0c" />,
+      icon: <AlertCircle className="w-[18px] h-[18px] text-rose-500 shrink-0 mt-0.5" fill="currentColor" stroke="var(--background-elevated)" />,
     };
     if (severity === 'warning') return {
       wrap: 'bg-amber-500/5 border-amber-500/10',
       action: 'text-amber-400 hover:text-amber-300',
-      icon: <AlertTriangle className="w-[18px] h-[18px] text-amber-500 shrink-0 mt-0.5" fill="currentColor" stroke="#0a0a0c" />,
+      icon: <AlertTriangle className="w-[18px] h-[18px] text-amber-500 shrink-0 mt-0.5" fill="currentColor" stroke="var(--background-elevated)" />,
     };
     return {
       wrap: 'bg-blue-500/5 border-blue-500/10',
       action: 'text-blue-400 hover:text-blue-300',
-      icon: <Info className="w-[18px] h-[18px] text-blue-500 shrink-0 mt-0.5" fill="currentColor" stroke="#0a0a0c" />,
+      icon: <Info className="w-[18px] h-[18px] text-blue-500 shrink-0 mt-0.5" fill="currentColor" stroke="var(--background-elevated)" />,
     };
   };
 

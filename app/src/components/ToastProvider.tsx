@@ -21,9 +21,9 @@ export function useToast() {
 }
 
 const PALETTE: Record<ToastLevel, { bg: string; border: string; color: string; icon: React.ComponentType<{ style?: React.CSSProperties }> }> = {
-  success: { bg: 'rgba(74,222,128,0.12)', border: 'rgba(74,222,128,0.24)', color: '#4ade80', icon: CheckCircle2 },
-  warning: { bg: 'rgba(251,146,60,0.12)', border: 'rgba(251,146,60,0.24)', color: '#fb923c', icon: AlertTriangle },
-  error:   { bg: 'rgba(248,113,113,0.12)', border: 'rgba(248,113,113,0.24)', color: '#f87171', icon: XCircle },
+  success: { bg: 'rgba(74,222,128,0.12)', border: 'rgba(74,222,128,0.24)', color: 'var(--success)', icon: CheckCircle2 },
+  warning: { bg: 'rgba(251,146,60,0.12)', border: 'rgba(251,146,60,0.24)', color: 'var(--warning)', icon: AlertTriangle },
+  error:   { bg: 'rgba(248,113,113,0.12)', border: 'rgba(248,113,113,0.24)', color: 'var(--danger)', icon: XCircle },
 };
 
 export default function ToastProvider({ children }: { children: React.ReactNode }) {

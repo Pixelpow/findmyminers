@@ -2,11 +2,12 @@ import "@/styles/globals.css";
 import type { AppProps } from "next/app";
 import { useEffect, useCallback } from "react";
 import { useRouter } from "next/router";
-import { Inter, JetBrains_Mono, Space_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono, Space_Mono, Sora, Roboto_Mono, Barlow, Barlow_Condensed } from "next/font/google";
 import Layout from "@/components/Layout";
 import ToastProvider from "@/components/ToastProvider";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { LangProvider } from "@/lib/i18n";
+import { ThemeProvider } from "@/lib/theme";
 import { MotionConfig } from "framer-motion";
 
 const inter = Inter({
@@ -27,6 +28,13 @@ const spaceMono = Space_Mono({
   weight: ['400', '700'],
   variable: '--font-space-mono',
 });
+
+// Polices des thèmes Mempool et Titane : pas de préchargement, le
+// navigateur ne télécharge que celles du thème affiché.
+const sora = Sora({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-sora', preload: false });
+const robotoMono = Roboto_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-roboto-mono', preload: false });
+const barlow = Barlow({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-barlow', preload: false });
+const barlowCondensed = Barlow_Condensed({ subsets: ['latin'], weight: ['500', '600'], variable: '--font-barlow-condensed', preload: false });
 
 // Pages that use the new Layout sidebar
 const LAYOUT_PAGES = ['/miners', '/pools', '/dashboard', '/advisor', '/settings', '/alerts', '/discover', '/records', '/overclock', '/automation'];
@@ -101,7 +109,9 @@ export default function App({ Component, pageProps }: AppProps) {
   // relançait toutes ses requêtes.
   const pageKey = router.asPath.split('?')[0];
 
-  const fontClasses = `${inter.variable} ${jetbrainsMono.variable} ${spaceMono.variable}`;
+  // `fmm-root` : c'est sur cet élément que les thèmes remplacent les polices
+  // (les variables next/font y sont définies).
+  const fontClasses = `fmm-root ${inter.variable} ${jetbrainsMono.variable} ${spaceMono.variable} ${sora.variable} ${robotoMono.variable} ${barlow.variable} ${barlowCondensed.variable}`;
 
   if (useLayout) {
     return (
@@ -109,6 +119,7 @@ export default function App({ Component, pageProps }: AppProps) {
         {/* « user » : les animations framer-motion se coupent d'elles-mêmes
             quand le système demande de réduire les animations. */}
         <MotionConfig reducedMotion="user">
+        <ThemeProvider>
         <LangProvider>
           <ToastProvider>
             <Layout>
@@ -120,6 +131,7 @@ export default function App({ Component, pageProps }: AppProps) {
             </Layout>
           </ToastProvider>
         </LangProvider>
+        </ThemeProvider>
         </MotionConfig>
       </div>
     );

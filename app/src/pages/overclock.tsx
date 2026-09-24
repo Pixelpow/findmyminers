@@ -452,7 +452,7 @@ export default function OverclockPage() {
                   <label className="block text-[12px] text-slate-400 mb-1.5">{t('Mineur', 'Miner')}</label>
                   <select value={manualId} onChange={(e) => setManualId(e.target.value)} className="focus-ring w-full bg-obsidian-950 border border-white/10 rounded-lg py-2 px-3 text-sm text-slate-200">
                     {freqVoltMiners.map((m) => (
-                      <option key={m.id} value={m.id} style={{ background: '#0a0a0c' }}>{m.name} · {detectChipFamily({ chipType: m.chipType, model: m.model })}</option>
+                      <option key={m.id} value={m.id} style={{ background: 'var(--background-elevated)' }}>{m.name} · {detectChipFamily({ chipType: m.chipType, model: m.model })}</option>
                     ))}
                   </select>
                 </div>

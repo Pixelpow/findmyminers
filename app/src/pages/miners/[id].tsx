@@ -129,7 +129,7 @@ type MinerEvent = {
 const RANGES = ['1h', '6h', '24h', '7d', '30d'] as const;
 
 function Sparkline({
-  data, width = 320, height = 80, color = '#ff8a26', fillOpacity = 0.1, label, unit, currentValue,
+  data, width = 320, height = 80, color = 'var(--accent)', fillOpacity = 0.1, label, unit, currentValue,
 }: {
   data: number[]; width?: number; height?: number; color?: string; fillOpacity?: number;
   label: string; unit: string; currentValue?: string;
@@ -152,14 +152,14 @@ function Sparkline({
   return (
     <div style={{ flex: 1, minWidth: 200 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
-        <span style={{ fontSize: 12, color: '#8b827a' }}>{label}</span>
+        <span style={{ fontSize: 12, color: 'var(--muted-2)' }}>{label}</span>
         {currentValue && <span style={{ fontSize: 14, fontWeight: 600, color }}>{currentValue} {unit}</span>}
       </div>
       <svg width="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ display: 'block' }}>
         <polygon points={fill} fill={color} fillOpacity={fillOpacity} />
         <polyline points={line} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" />
       </svg>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#6b635c', marginTop: 2 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--muted-3)', marginTop: 2 }}>
         <span>Min: {min.toFixed(1)} {unit}</span>
         <span>Max: {max.toFixed(1)} {unit}</span>
       </div>
@@ -168,7 +168,7 @@ function Sparkline({
 }
 
 function HealthGauge({ score }: { score: number }) {
-  const color = score >= 80 ? '#62c98a' : score >= 60 ? '#ffb481' : score >= 40 ? '#f59e0b' : '#e8705f';
+  const color = score >= 80 ? 'var(--success)' : score >= 60 ? 'var(--accent-strong)' : score >= 40 ? 'var(--gold)' : 'var(--danger)';
   const label = score >= 80 ? 'Excellent' : score >= 60 ? 'Bon' : score >= 40 ? 'Moyen' : 'Faible';
   const circumference = 2 * Math.PI * 40;
   const offset = circumference - (score / 100) * circumference;
@@ -176,13 +176,13 @@ function HealthGauge({ score }: { score: number }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
       <svg width="100" height="100" viewBox="0 0 100 100">
-        <circle cx="50" cy="50" r="40" fill="none" stroke="#2c2926" strokeWidth="6" />
+        <circle cx="50" cy="50" r="40" fill="none" stroke="var(--hairline)" strokeWidth="6" />
         <circle cx="50" cy="50" r="40" fill="none" stroke={color} strokeWidth="6"
           strokeDasharray={circumference} strokeDashoffset={offset}
           strokeLinecap="round" transform="rotate(-90 50 50)"
           style={{ transition: 'stroke-dashoffset 0.8s ease' }} />
         <text x="50" y="46" textAnchor="middle" fill={color} fontSize="22" fontWeight="700">{score}</text>
-        <text x="50" y="62" textAnchor="middle" fill="#8b827a" fontSize="9">{label}</text>
+        <text x="50" y="62" textAnchor="middle" fill="var(--muted-2)" fontSize="9">{label}</text>
       </svg>
     </div>
   );
@@ -564,10 +564,10 @@ export default function MinerDetailPage() {
   }
 
   const eventColor = (severity: MinerEvent['severity']) => {
-    if (severity === 'critical') return { bg: 'rgba(239,68,68,0.12)', border: 'rgba(239,68,68,0.25)', color: '#e8705f' };
-    if (severity === 'warning') return { bg: 'rgba(251,146,60,0.12)', border: 'rgba(251,146,60,0.25)', color: '#ffb481' };
-    if (severity === 'success') return { bg: 'rgba(34,197,94,0.12)', border: 'rgba(34,197,94,0.25)', color: '#62c98a' };
-    return { bg: 'rgba(96,165,250,0.12)', border: 'rgba(96,165,250,0.25)', color: '#9fb4d0' };
+    if (severity === 'critical') return { bg: 'rgba(239,68,68,0.12)', border: 'rgba(239,68,68,0.25)', color: 'var(--danger)' };
+    if (severity === 'warning') return { bg: 'rgba(251,146,60,0.12)', border: 'rgba(251,146,60,0.25)', color: 'var(--accent-strong)' };
+    if (severity === 'success') return { bg: 'rgba(34,197,94,0.12)', border: 'rgba(34,197,94,0.25)', color: 'var(--success)' };
+    return { bg: 'rgba(96,165,250,0.12)', border: 'rgba(96,165,250,0.25)', color: 'var(--info)' };
   };
 
   const eventLabel = (event: MinerEvent) => {
@@ -586,9 +586,9 @@ export default function MinerDetailPage() {
   };
 
   const insightColor = (severity: MaintenanceInsight['severity']) => {
-    if (severity === 'critical') return { bg: 'rgba(239,68,68,0.12)', border: 'rgba(239,68,68,0.25)', color: '#e8705f' };
-    if (severity === 'warning') return { bg: 'rgba(251,146,60,0.12)', border: 'rgba(251,146,60,0.25)', color: '#ffb481' };
-    return { bg: 'rgba(96,165,250,0.12)', border: 'rgba(96,165,250,0.25)', color: '#9fb4d0' };
+    if (severity === 'critical') return { bg: 'rgba(239,68,68,0.12)', border: 'rgba(239,68,68,0.25)', color: 'var(--danger)' };
+    if (severity === 'warning') return { bg: 'rgba(251,146,60,0.12)', border: 'rgba(251,146,60,0.25)', color: 'var(--accent-strong)' };
+    return { bg: 'rgba(96,165,250,0.12)', border: 'rgba(96,165,250,0.25)', color: 'var(--info)' };
   };
 
   // Efficacité : W / (TH/s). 'MHS 1m' est en MH/s. Seulement avec une
@@ -663,7 +663,7 @@ export default function MinerDetailPage() {
                 {menuOpen && (
                   <>
                     <div onClick={() => setMenuOpen(false)} className="fixed inset-0 z-40" />
-                    <div className="pop-in absolute right-0 top-12 z-50 min-w-[230px] rounded-md border border-white/10 bg-[#0f0e0d] p-1.5 shadow-2xl">
+                    <div className="pop-in absolute right-0 top-12 z-50 min-w-[230px] rounded-md border border-white/10 bg-[var(--background-elevated)] p-1.5 shadow-2xl">
                       <button
                         type="button"
                         onClick={() => (removeConfirm ? void removeMiner() : setRemoveConfirm(true))}
@@ -760,20 +760,20 @@ export default function MinerDetailPage() {
 
             {/* Fan Control */}
             {isOnline && data?.source !== 'axeos' && (
-              <div style={{ borderTop: '1px solid #2c2926', marginTop: 18, paddingTop: 16 }}>
+              <div style={{ borderTop: '1px solid var(--hairline)', marginTop: 18, paddingTop: 16 }}>
                 <div style={{ ...labelStyle, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
                   {t('Contrôle ventilation', 'Fan control')}
                   {fanLoading && (
-                    <div style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid #2c2926', borderTopColor: '#ff8a26', animation: 'spin 0.8s linear infinite' }} />
+                    <div style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid var(--hairline)', borderTopColor: 'var(--accent)', animation: 'spin 0.8s linear infinite' }} />
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   {(['low', 'medium', 'high'] as const).map((preset) => {
                     const active = !autoMode && fanMode === preset;
                     const colors = {
-                      low: { bg: 'rgba(59,130,246,0.1)', border: 'rgba(59,130,246,0.35)', text: '#9fb4d0' },
-                      medium: { bg: 'rgba(251,146,60,0.1)', border: 'rgba(251,146,60,0.35)', text: '#ffb481' },
-                      high: { bg: 'rgba(239,68,68,0.1)', border: 'rgba(239,68,68,0.35)', text: '#e8705f' },
+                      low: { bg: 'rgba(59,130,246,0.1)', border: 'rgba(59,130,246,0.35)', text: 'var(--info)' },
+                      medium: { bg: 'rgba(251,146,60,0.1)', border: 'rgba(251,146,60,0.35)', text: 'var(--accent-strong)' },
+                      high: { bg: 'rgba(239,68,68,0.1)', border: 'rgba(239,68,68,0.35)', text: 'var(--danger)' },
                     };
                     const c = colors[preset];
                     return (
@@ -782,14 +782,14 @@ export default function MinerDetailPage() {
                           flex: 1, padding: '12px 0', borderRadius: 10, cursor: fanLoading ? 'not-allowed' : 'pointer',
                           display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5,
                           fontSize: 13, fontWeight: 600, transition: 'all 0.15s',
-                          background: active ? c.bg : '#0c0c0e',
-                          border: `1px solid ${active ? c.border : '#2c2926'}`,
-                          color: active ? c.text : '#a1a1aa',
+                          background: active ? c.bg : 'var(--background-elevated)',
+                          border: `1px solid ${active ? c.border : 'var(--hairline)'}`,
+                          color: active ? c.text : 'var(--muted)',
                           opacity: fanLoading ? 0.6 : 1,
                         }}>
-                        <Fan size={17} strokeWidth={1.75} color={active ? c.text : '#8b827a'} />
+                        <Fan size={17} strokeWidth={1.75} color={active ? c.text : 'var(--muted-2)'} />
                         <div>{FAN_LABELS[preset]}</div>
-                        <div style={{ fontSize: 11, fontWeight: 500, color: active ? c.text : '#6b635c', opacity: active ? 0.8 : 1 }}>
+                        <div style={{ fontSize: 11, fontWeight: 500, color: active ? c.text : 'var(--muted-3)', opacity: active ? 0.8 : 1 }}>
                           {FAN_PRESETS[preset]}%
                         </div>
                       </button>
@@ -800,7 +800,7 @@ export default function MinerDetailPage() {
                   <div style={{
                     marginTop: 8, fontSize: 12, padding: '6px 10px', borderRadius: 6,
                     background: /^(Erreur|Error)/.test(fanFeedback) ? 'rgba(239,68,68,0.1)' : 'rgba(34,197,94,0.1)',
-                    color: /^(Erreur|Error)/.test(fanFeedback) ? '#e8705f' : '#62c98a',
+                    color: /^(Erreur|Error)/.test(fanFeedback) ? 'var(--danger)' : 'var(--success)',
                     border: `1px solid ${/^(Erreur|Error)/.test(fanFeedback) ? 'rgba(239,68,68,0.2)' : 'rgba(34,197,94,0.2)'}`,
                   }}>
                     {fanFeedback}
@@ -811,14 +811,14 @@ export default function MinerDetailPage() {
 
             {/* Performance Profile (Hashrate) */}
             {isOnline && data?.source !== 'axeos' && (
-              <div style={{ borderTop: '1px solid #2c2926', marginTop: 18, paddingTop: 16 }}>
+              <div style={{ borderTop: '1px solid var(--hairline)', marginTop: 18, paddingTop: 16 }}>
                 <div style={{ ...labelStyle, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
                   {t('Profil de performance', 'Performance profile')}
                   {perfLoading && (
-                    <div style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid #2c2926', borderTopColor: '#ff8a26', animation: 'spin 0.8s linear infinite' }} />
+                    <div style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid var(--hairline)', borderTopColor: 'var(--accent)', animation: 'spin 0.8s linear infinite' }} />
                   )}
                   {detectedPerfMode && !perfMode && (
-                    <span style={{ fontSize: 10.5, color: '#6b635c', fontWeight: 400 }}>
+                    <span style={{ fontSize: 10.5, color: 'var(--muted-3)', fontWeight: 400 }}>
                       {t('Actuel', 'Current')} : {detectedPerfMode === 'low' ? t('Éco', 'Eco') : detectedPerfMode === 'high' ? 'Perf' : 'Normal'}
                     </span>
                   )}
@@ -828,9 +828,9 @@ export default function MinerDetailPage() {
                     const active = perfMode === preset || (!perfMode && detectedPerfMode === preset);
                     const p = PERF_PRESETS[preset];
                     const colors = {
-                      low: { bg: 'rgba(74,222,128,0.1)', border: 'rgba(74,222,128,0.35)', text: '#62c98a', Icon: Leaf },
-                      normal: { bg: 'rgba(251,146,60,0.1)', border: 'rgba(251,146,60,0.35)', text: '#ffb481', Icon: Zap },
-                      high: { bg: 'rgba(239,68,68,0.1)', border: 'rgba(239,68,68,0.35)', text: '#e8705f', Icon: Flame },
+                      low: { bg: 'rgba(74,222,128,0.1)', border: 'rgba(74,222,128,0.35)', text: 'var(--success)', Icon: Leaf },
+                      normal: { bg: 'rgba(251,146,60,0.1)', border: 'rgba(251,146,60,0.35)', text: 'var(--accent-strong)', Icon: Zap },
+                      high: { bg: 'rgba(239,68,68,0.1)', border: 'rgba(239,68,68,0.35)', text: 'var(--danger)', Icon: Flame },
                     };
                     const c = colors[preset];
                     return (
@@ -839,14 +839,14 @@ export default function MinerDetailPage() {
                           flex: 1, padding: '12px 0', borderRadius: 10, cursor: perfLoading ? 'not-allowed' : 'pointer',
                           display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5,
                           fontSize: 13, fontWeight: 600, transition: 'all 0.15s',
-                          background: active ? c.bg : '#0c0c0e',
-                          border: `1px solid ${active ? c.border : '#2c2926'}`,
-                          color: active ? c.text : '#a1a1aa',
+                          background: active ? c.bg : 'var(--background-elevated)',
+                          border: `1px solid ${active ? c.border : 'var(--hairline)'}`,
+                          color: active ? c.text : 'var(--muted)',
                           opacity: perfLoading ? 0.6 : 1,
                         }}>
-                        <c.Icon size={17} strokeWidth={1.75} color={active ? c.text : '#8b827a'} />
+                        <c.Icon size={17} strokeWidth={1.75} color={active ? c.text : 'var(--muted-2)'} />
                         <div>{p.label}</div>
-                        <div style={{ fontSize: 10.5, fontWeight: 500, marginTop: 1, color: '#6b635c' }}>
+                        <div style={{ fontSize: 10.5, fontWeight: 500, marginTop: 1, color: 'var(--muted-3)' }}>
                           {p.desc}
                         </div>
                       </button>
@@ -857,7 +857,7 @@ export default function MinerDetailPage() {
                   <div style={{
                     marginTop: 8, fontSize: 12, padding: '6px 10px', borderRadius: 6,
                     background: /^(Erreur|Error)/.test(perfFeedback) ? 'rgba(239,68,68,0.1)' : 'rgba(34,197,94,0.1)',
-                    color: /^(Erreur|Error)/.test(perfFeedback) ? '#e8705f' : '#62c98a',
+                    color: /^(Erreur|Error)/.test(perfFeedback) ? 'var(--danger)' : 'var(--success)',
                     border: `1px solid ${/^(Erreur|Error)/.test(perfFeedback) ? 'rgba(239,68,68,0.2)' : 'rgba(34,197,94,0.2)'}`,
                   }}>
                     {perfFeedback}
@@ -868,11 +868,11 @@ export default function MinerDetailPage() {
 
             {/* Auto Mode */}
             {isOnline && data?.source !== 'axeos' && (
-              <div style={{ borderTop: '1px solid #2c2926', marginTop: 18, paddingTop: 16 }}>
+              <div style={{ borderTop: '1px solid var(--hairline)', marginTop: 18, paddingTop: 16 }}>
                 <div style={{ ...labelStyle, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
                   {t('Mode auto', 'Auto mode')}
                   {autoLoading && (
-                    <div style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid #2c2926', borderTopColor: '#ff8a26', animation: 'spin 0.8s linear infinite' }} />
+                    <div style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid var(--hairline)', borderTopColor: 'var(--accent)', animation: 'spin 0.8s linear infinite' }} />
                   )}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -881,25 +881,25 @@ export default function MinerDetailPage() {
                       flex: 1, padding: '12px 16px', borderRadius: 8, cursor: autoLoading ? 'not-allowed' : 'pointer',
                       fontSize: 13, fontWeight: 600, transition: 'all 0.15s',
                       display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
-                      background: autoMode ? 'rgba(168,85,247,0.12)' : '#050505',
-                      border: `1.5px solid ${autoMode ? 'rgba(168,85,247,0.3)' : '#2c2926'}`,
-                      color: autoMode ? '#c58050' : '#8b827a',
+                      background: autoMode ? 'rgba(168,85,247,0.12)' : 'var(--background)',
+                      border: `1.5px solid ${autoMode ? 'rgba(168,85,247,0.3)' : 'var(--hairline)'}`,
+                      color: autoMode ? 'var(--copper)' : 'var(--muted-2)',
                       opacity: autoLoading ? 0.6 : 1,
                     }}>
-                    <Sparkles size={18} strokeWidth={1.75} color={autoMode ? '#c58050' : '#8b827a'} />
+                    <Sparkles size={18} strokeWidth={1.75} color={autoMode ? 'var(--copper)' : 'var(--muted-2)'} />
                     <div style={{ textAlign: 'left' }}>
                       <div>{autoMode ? t('Auto activé', 'Auto on') : t('Activer Auto', 'Enable Auto')}</div>
-                      <div style={{ fontSize: 10.5, fontWeight: 400, color: '#6b635c', marginTop: 1 }}>
+                      <div style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--muted-3)', marginTop: 1 }}>
                         {t('Ventilation auto + cible 75°C', 'Auto fan + 75°C target')}
                       </div>
                     </div>
                     <div style={{
                       marginLeft: 'auto', width: 36, height: 20, borderRadius: 10,
-                      background: autoMode ? '#a855f7' : '#2c2926',
+                      background: autoMode ? '#a855f7' : 'var(--hairline)',
                       position: 'relative', transition: 'background 0.2s',
                     }}>
                       <div style={{
-                        width: 16, height: 16, borderRadius: '50%', background: '#f2eae0',
+                        width: 16, height: 16, borderRadius: '50%', background: 'var(--text-strong)',
                         position: 'absolute', top: 2, transition: 'left 0.2s',
                         left: autoMode ? 18 : 2,
                       }} />
@@ -910,7 +910,7 @@ export default function MinerDetailPage() {
                   <div style={{
                     marginTop: 8, fontSize: 12, padding: '6px 10px', borderRadius: 6,
                     background: /^(Erreur|Error)/.test(autoFeedback) ? 'rgba(239,68,68,0.1)' : 'rgba(168,85,247,0.1)',
-                    color: /^(Erreur|Error)/.test(autoFeedback) ? '#e8705f' : '#c58050',
+                    color: /^(Erreur|Error)/.test(autoFeedback) ? 'var(--danger)' : 'var(--copper)',
                     border: `1px solid ${/^(Erreur|Error)/.test(autoFeedback) ? 'rgba(239,68,68,0.2)' : 'rgba(168,85,247,0.2)'}`,
                   }}>
                     {autoFeedback}
@@ -922,13 +922,13 @@ export default function MinerDetailPage() {
             {/* ASIC chip temps */}
             {chipTemps.length > 0 && (
               <>
-                <div style={{ borderTop: '1px solid #2c2926', paddingTop: 16 }}>
+                <div style={{ borderTop: '1px solid var(--hairline)', paddingTop: 16 }}>
                   <div style={{ ...labelStyle, marginBottom: 10 }}>{t(`Températures des puces (${chipTemps.length} puces)`, `Chip temperatures (${chipTemps.length} chips)`)}</div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
                     {chipTemps.map((t, i) => (
                       <span key={i} style={{
                         fontSize: 12.5, fontWeight: 500,
-                        color: t > 94 ? '#e8705f' : t > 88 ? '#ffb481' : '#8b827a',
+                        color: t > 94 ? 'var(--danger)' : t > 88 ? 'var(--accent-strong)' : 'var(--muted-2)',
                       }}>
                         {t}°
                       </span>
@@ -938,7 +938,7 @@ export default function MinerDetailPage() {
               </>
             )}
 
-            <div style={{ borderTop: '1px solid #2c2926', marginTop: 18, paddingTop: 16 }}>
+            <div style={{ borderTop: '1px solid var(--hairline)', marginTop: 18, paddingTop: 16 }}>
               <div style={{ ...labelStyle, marginBottom: 10 }}>{t('Diagnostic maintenance', 'Maintenance diagnostics')}</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {(data?.maintenanceInsights || []).map((insight) => {
@@ -952,68 +952,68 @@ export default function MinerDetailPage() {
                     }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5 }}>
                         <span style={{ fontSize: 12.5, fontWeight: 600, color: colors.color }}>{insight.title}</span>
-                        <span style={{ fontSize: 10.5, color: '#6b635c', textTransform: 'uppercase' }}>{insight.severity}</span>
+                        <span style={{ fontSize: 10.5, color: 'var(--muted-3)', textTransform: 'uppercase' }}>{insight.severity}</span>
                       </div>
-                      <div style={{ fontSize: 12.5, color: '#d4d4d8', lineHeight: 1.45 }}>{insight.message}</div>
+                      <div style={{ fontSize: 12.5, color: 'var(--foreground)', lineHeight: 1.45 }}>{insight.message}</div>
                     </div>
                   );
                 })}
                 {!data?.maintenanceInsights?.length && (
-                  <div style={{ fontSize: 12.5, color: '#6b635c' }}>{t('Aucun diagnostic de maintenance pour l’instant.', 'No maintenance diagnostics yet.')}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--muted-3)' }}>{t('Aucun diagnostic de maintenance pour l’instant.', 'No maintenance diagnostics yet.')}</div>
                 )}
               </div>
             </div>
 
-            <div style={{ borderTop: '1px solid #2c2926', marginTop: 18, paddingTop: 16 }}>
+            <div style={{ borderTop: '1px solid var(--hairline)', marginTop: 18, paddingTop: 16 }}>
               <div style={{ ...labelStyle, marginBottom: 10 }}>{t('Records de difficulté', 'Difficulty records')}</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12, marginBottom: 12 }}>
-                <div style={{ background: '#0b0b0b', border: '1px solid #2c2926', borderRadius: 10, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 11.5, color: '#8b827a', marginBottom: 4 }}>{t('Meilleur diff du mineur', 'Miner best diff')}</div>
-                  <div style={{ fontSize: 18, fontWeight: 700, color: '#f0c67a', textShadow: '0 0 10px rgba(245, 158, 11, 0.45)' }}>{fmtDiff(data?.diffRecords?.minerRecord?.bestDiff)}</div>
-                  <div style={{ fontSize: 11.5, color: '#6b635c', marginTop: 4 }}>{data?.diffRecords?.minerRecord?.bestDiffAccountKey || t('Aucun compte', 'No account')}</div>
+                <div style={{ background: 'var(--background-elevated)', border: '1px solid var(--hairline)', borderRadius: 10, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted-2)', marginBottom: 4 }}>{t('Meilleur diff du mineur', 'Miner best diff')}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--gold)', textShadow: '0 0 10px rgba(245, 158, 11, 0.45)' }}>{fmtDiff(data?.diffRecords?.minerRecord?.bestDiff)}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted-3)', marginTop: 4 }}>{data?.diffRecords?.minerRecord?.bestDiffAccountKey || t('Aucun compte', 'No account')}</div>
                 </div>
-                <div style={{ background: '#0b0b0b', border: '1px solid #2c2926', borderRadius: 10, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 11.5, color: '#8b827a', marginBottom: 4 }}>{t('Dernier diff du mineur', 'Miner last diff')}</div>
-                  <div style={{ fontSize: 18, fontWeight: 700, color: '#f2eae0' }}>{fmtDiff(data?.diffRecords?.minerRecord?.lastDiff)}</div>
-                  <div style={{ fontSize: 11.5, color: '#6b635c', marginTop: 4 }}>{fmtWhen(data?.diffRecords?.minerRecord?.lastDiffAt)}</div>
+                <div style={{ background: 'var(--background-elevated)', border: '1px solid var(--hairline)', borderRadius: 10, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted-2)', marginBottom: 4 }}>{t('Dernier diff du mineur', 'Miner last diff')}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-strong)' }}>{fmtDiff(data?.diffRecords?.minerRecord?.lastDiff)}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted-3)', marginTop: 4 }}>{fmtWhen(data?.diffRecords?.minerRecord?.lastDiffAt)}</div>
                 </div>
-                <div style={{ background: '#0b0b0b', border: '1px solid #2c2926', borderRadius: 10, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 11.5, color: '#8b827a', marginBottom: 4 }}>{t('Meilleur diff de la flotte', 'Fleet best diff')}</div>
-                  <div style={{ fontSize: 18, fontWeight: 700, color: '#f0c67a', textShadow: '0 0 10px rgba(245, 158, 11, 0.45)' }}>{fmtDiff(data?.diffRecords?.globalRecord?.bestDiff)}</div>
-                  <div style={{ fontSize: 11.5, color: '#6b635c', marginTop: 4 }}>{data?.diffRecords?.globalRecord?.bestDiffMinerName || t('Aucun record flotte', 'No fleet record')}</div>
+                <div style={{ background: 'var(--background-elevated)', border: '1px solid var(--hairline)', borderRadius: 10, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted-2)', marginBottom: 4 }}>{t('Meilleur diff de la flotte', 'Fleet best diff')}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--gold)', textShadow: '0 0 10px rgba(245, 158, 11, 0.45)' }}>{fmtDiff(data?.diffRecords?.globalRecord?.bestDiff)}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted-3)', marginTop: 4 }}>{data?.diffRecords?.globalRecord?.bestDiffMinerName || t('Aucun record flotte', 'No fleet record')}</div>
                 </div>
               </div>
 
               {data?.diffRecords?.accountRecords?.length ? (
-                <div style={{ border: '1px solid #2c2926', borderRadius: 10, overflow: 'hidden' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr 0.8fr', gap: 12, padding: '10px 14px', background: '#111114', color: '#8b827a', fontSize: 11.5, fontWeight: 600 }}>
+                <div style={{ border: '1px solid var(--hairline)', borderRadius: 10, overflow: 'hidden' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr 0.8fr', gap: 12, padding: '10px 14px', background: 'var(--background-elevated)', color: 'var(--muted-2)', fontSize: 11.5, fontWeight: 600 }}>
                     <div>{t('Compte / Adresse', 'Account / Address')}</div>
                     <div>{t('Meilleur diff', 'Best diff')}</div>
                     <div>{t('Dernier diff', 'Last diff')}</div>
                     <div>Pool</div>
                   </div>
                   {data.diffRecords.accountRecords.map((record) => (
-                    <div key={`${record.accountKey}-${record.updatedAt}`} style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr 0.8fr', gap: 12, padding: '12px 14px', borderTop: '1px solid #2c2926', background: '#0b0b0b' }}>
+                    <div key={`${record.accountKey}-${record.updatedAt}`} style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr 0.8fr', gap: 12, padding: '12px 14px', borderTop: '1px solid var(--hairline)', background: 'var(--background-elevated)' }}>
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 13, color: '#f2eae0', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{record.accountKey}</div>
-                        <div style={{ fontSize: 11.5, color: '#6b635c', marginTop: 3 }}>{fmtWhen(record.updatedAt)}</div>
+                        <div style={{ fontSize: 13, color: 'var(--text-strong)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{record.accountKey}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--muted-3)', marginTop: 3 }}>{fmtWhen(record.updatedAt)}</div>
                       </div>
                       <div>
-                        <div style={{ fontSize: 13, color: '#f0c67a', fontWeight: 600 }}>{fmtDiff(record.bestDiff)}</div>
-                        <div style={{ fontSize: 11.5, color: '#6b635c', marginTop: 3 }}>{fmtWhen(record.bestDiffAt)}</div>
+                        <div style={{ fontSize: 13, color: 'var(--gold)', fontWeight: 600 }}>{fmtDiff(record.bestDiff)}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--muted-3)', marginTop: 3 }}>{fmtWhen(record.bestDiffAt)}</div>
                       </div>
                       <div>
-                        <div style={{ fontSize: 13, color: '#f2eae0', fontWeight: 600 }}>{fmtDiff(record.lastDiff)}</div>
-                        <div style={{ fontSize: 11.5, color: '#6b635c', marginTop: 3 }}>A:{fmtDiff(record.diffAccepted)} R:{fmtDiff(record.diffRejected)}</div>
+                        <div style={{ fontSize: 13, color: 'var(--text-strong)', fontWeight: 600 }}>{fmtDiff(record.lastDiff)}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--muted-3)', marginTop: 3 }}>A:{fmtDiff(record.diffAccepted)} R:{fmtDiff(record.diffRejected)}</div>
                       </div>
-                      <div style={{ fontSize: 12, color: '#8b827a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <div style={{ fontSize: 12, color: 'var(--muted-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {record.poolUrl || record.source || '—'}
                       </div>
                     </div>
                   ))}
                 </div>
               ) : (
-                <div style={{ fontSize: 12.5, color: '#6b635c' }}>{t('Aucun record de diff enregistré pour ce mineur.', 'No diff record saved for this miner.')}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--muted-3)' }}>{t('Aucun record de diff enregistré pour ce mineur.', 'No diff record saved for this miner.')}</div>
               )}
             </div>
           </div>
@@ -1021,20 +1021,20 @@ export default function MinerDetailPage() {
 
         {tab === 'status' && (
           /* Advanced stats */
-          <div style={{ border: '1px solid #2c2926', borderRadius: 10, overflow: 'hidden' }}>
+          <div style={{ border: '1px solid var(--hairline)', borderRadius: 10, overflow: 'hidden' }}>
             <button
               onClick={() => setAdvancedOpen((v) => !v)}
               style={{
                 width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '14px 22px', background: '#18181b', border: 'none', cursor: 'pointer',
-                color: '#8b827a', fontSize: 14,
+                padding: '14px 22px', background: 'var(--surface-raised)', border: 'none', cursor: 'pointer',
+                color: 'var(--muted-2)', fontSize: 14,
               }}
             >
               <span>{t('Stats avancées', 'Advanced stats')}</span>
               {advancedOpen ? <ChevronUp style={{ width: 16, height: 16 }} /> : <ChevronDown style={{ width: 16, height: 16 }} />}
             </button>
             {advancedOpen && (
-              <div style={{ padding: '14px 22px', background: '#18181b', borderTop: '1px solid #2c2926' }}>
+              <div style={{ padding: '14px 22px', background: 'var(--surface-raised)', borderTop: '1px solid var(--hairline)' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px 32px' }}>
                   {[
                     ['Pool URL', activePool?.URL || '—'],
@@ -1069,8 +1069,8 @@ export default function MinerDetailPage() {
                   <button key={r} onClick={() => setHistoryRange(r)}
                     style={{
                       padding: '5px 12px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 500,
-                      background: historyRange === r ? '#ff8a26' : '#2c2926',
-                      color: historyRange === r ? '#fff' : '#8b827a',
+                      background: historyRange === r ? 'var(--accent)' : 'var(--hairline)',
+                      color: historyRange === r ? '#fff' : 'var(--muted-2)',
                       transition: 'background 0.15s',
                     }}>
                     {r}
@@ -1080,9 +1080,9 @@ export default function MinerDetailPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                 {history?.stats && (
                   <span style={{
-                    fontSize: 12, color: '#6b635c',
+                    fontSize: 12, color: 'var(--muted-3)',
                   }}>
-                    Uptime: <span style={{ color: (history.stats.uptimeRatio * 100) >= 95 ? '#62c98a' : '#ffb481', fontWeight: 600 }}>
+                    Uptime: <span style={{ color: (history.stats.uptimeRatio * 100) >= 95 ? 'var(--success)' : 'var(--accent-strong)', fontWeight: 600 }}>
                       {(history.stats.uptimeRatio * 100).toFixed(1)}%
                     </span>
                   </span>
@@ -1093,7 +1093,7 @@ export default function MinerDetailPage() {
 
             {historyLoading && !history ? (
               <div style={{ ...cardStyle, display: 'flex', justifyContent: 'center', padding: 40 }}>
-                <div style={{ width: 24, height: 24, borderRadius: '50%', border: '2px solid #2c2926', borderTopColor: '#ff8a26', animation: 'spin 0.8s linear infinite' }} />
+                <div style={{ width: 24, height: 24, borderRadius: '50%', border: '2px solid var(--hairline)', borderTopColor: 'var(--accent)', animation: 'spin 0.8s linear infinite' }} />
               </div>
             ) : history?.points?.length ? (
               <>
@@ -1102,17 +1102,17 @@ export default function MinerDetailPage() {
                   <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
                     <Sparkline
                       data={history.points.map((p) => p.hashrateTHs)}
-                      label="Hashrate" unit="TH/s" color="#ff8a26"
+                      label="Hashrate" unit="TH/s" color="var(--accent)"
                       currentValue={history.points[history.points.length - 1]?.hashrateTHs.toFixed(2)}
                     />
                     <Sparkline
                       data={history.points.map((p) => p.tempAvg)}
-                      label={t('Température', 'Temperature')} unit="°C" color="#ffb481"
+                      label={t('Température', 'Temperature')} unit="°C" color="var(--accent-strong)"
                       currentValue={history.points[history.points.length - 1]?.tempAvg.toFixed(0)}
                     />
                     <Sparkline
                       data={history.points.map((p) => p.powerW)}
-                      label={t('Conso', 'Power')} unit="W" color="#9fb4d0"
+                      label={t('Conso', 'Power')} unit="W" color="var(--info)"
                       currentValue={history.points[history.points.length - 1]?.powerW.toFixed(0)}
                     />
                   </div>
@@ -1129,14 +1129,14 @@ export default function MinerDetailPage() {
                     ].map(({ label, value }) => (
                       <div key={label}>
                         <div style={labelStyle}>{label}</div>
-                        <div style={{ fontSize: 16, fontWeight: 600, color: '#f2eae0' }}>{value}</div>
+                        <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-strong)' }}>{value}</div>
                       </div>
                     ))}
                   </div>
                 </div>
               </>
             ) : (
-              <div style={{ ...cardStyle, textAlign: 'center', padding: 40, color: '#6b635c' }}>
+              <div style={{ ...cardStyle, textAlign: 'center', padding: 40, color: 'var(--muted-3)' }}>
                 {t('Aucune donnée de télémétrie sur cette plage.', 'No telemetry data for this range.')}
               </div>
             )}
@@ -1147,18 +1147,18 @@ export default function MinerDetailPage() {
           <div style={cardStyle}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
               <div>
-                <h3 style={{ fontSize: 15, fontWeight: 600, color: '#f2eae0', margin: 0 }}>{t('Historique des événements', 'Event history')}</h3>
-                <p style={{ fontSize: 12.5, color: '#8b827a', margin: '6px 0 0' }}>{t('Transitions système, alertes, actions manuelles et maintenance auto.', 'System transitions, alerts, manual actions and auto maintenance.')}</p>
+                <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-strong)', margin: 0 }}>{t('Historique des événements', 'Event history')}</h3>
+                <p style={{ fontSize: 12.5, color: 'var(--muted-2)', margin: '6px 0 0' }}>{t('Transitions système, alertes, actions manuelles et maintenance auto.', 'System transitions, alerts, manual actions and auto maintenance.')}</p>
               </div>
-              <span style={{ fontSize: 12, color: '#6b635c' }}>{t(`${events.length} événements`, `${events.length} events`)}</span>
+              <span style={{ fontSize: 12, color: 'var(--muted-3)' }}>{t(`${events.length} événements`, `${events.length} events`)}</span>
             </div>
 
             {eventsLoading && events.length === 0 ? (
               <div style={{ display: 'flex', justifyContent: 'center', padding: 32 }}>
-                <div style={{ width: 24, height: 24, borderRadius: '50%', border: '2px solid #2c2926', borderTopColor: '#ff8a26', animation: 'spin 0.8s linear infinite' }} />
+                <div style={{ width: 24, height: 24, borderRadius: '50%', border: '2px solid var(--hairline)', borderTopColor: 'var(--accent)', animation: 'spin 0.8s linear infinite' }} />
               </div>
             ) : events.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: 40, color: '#6b635c' }}>{t('Aucun événement enregistré pour ce mineur.', 'No event recorded for this miner.')}</div>
+              <div style={{ textAlign: 'center', padding: 40, color: 'var(--muted-3)' }}>{t('Aucun événement enregistré pour ce mineur.', 'No event recorded for this miner.')}</div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {events.map((event, index) => {
@@ -1166,7 +1166,7 @@ export default function MinerDetailPage() {
                   return (
                     <div key={`${event.ts}-${event.type}-${index}`} style={{
                       display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 14px', borderRadius: 10,
-                      background: '#0b0b0b', border: '1px solid #2c2926',
+                      background: 'var(--background-elevated)', border: '1px solid var(--hairline)',
                     }}>
                       <div style={{ width: 10, height: 10, borderRadius: '50%', marginTop: 6, flexShrink: 0, background: colors.color }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -1177,9 +1177,9 @@ export default function MinerDetailPage() {
                           }}>
                             {eventLabel(event)}
                           </span>
-                          <span style={{ fontSize: 11.5, color: '#6b635c' }}>{formatEventTime(event.ts)}</span>
+                          <span style={{ fontSize: 11.5, color: 'var(--muted-3)' }}>{formatEventTime(event.ts)}</span>
                         </div>
-                        <div style={{ fontSize: 13.5, color: '#e4e4e7', lineHeight: 1.45 }}>{event.message}</div>
+                        <div style={{ fontSize: 13.5, color: 'var(--foreground)', lineHeight: 1.45 }}>{event.message}</div>
                       </div>
                     </div>
                   );

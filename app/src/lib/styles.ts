@@ -7,8 +7,8 @@ import type React from 'react';
  */
 export function appCardStyle(radius = 3, padding = '20px'): React.CSSProperties {
   return {
-    background: 'rgba(255, 255, 255, 0.02)',
-    border: '1px solid rgba(255, 255, 255, 0.14)',
+    background: 'var(--card-bg)',
+    border: '1px solid var(--card-border)',
     borderRadius: radius > 8 ? 3 : radius,
     padding,
     boxShadow: 'none',
