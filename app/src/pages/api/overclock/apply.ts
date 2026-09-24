@@ -10,7 +10,8 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireAuth } from '@/server/saas-auth';
 import { readDashboardConfig } from '@/server/miner-config';
 import { applyOverclock } from '@/server/overclock-apply';
-import { TIER_ORDER, type OcTier } from '@/lib/overclock';
+import { watchOverclock } from '@/server/overclock-guard';
+import { TIER_ORDER, type OcTier, detectChipFamily, resolveProfile } from '@/lib/overclock';
 
 const MAX_MINERS = 100;
 
@@ -68,6 +69,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         fanPercent,
         chipType: chipByMiner[minerId],
       });
+      // Turbo, Extrême, ou manuel au-dessus de l'usine : 30 minutes de
+      // surveillance thermique. Un undervolt manuel n'est pas surveillé :
+      // le « corriger » vers Équilibré le ferait chauffer davantage.
+      if (outcome.ok) {
+        const factoryMHz = resolveProfile(detectChipFamily({ chipType: chipByMiner[minerId], model: miner.model }), 'balanced').freqMHz;
+        watchOverclock(orgId, minerId, custom ? (custom.freqMHz > factoryMHz ? 'custom' : 'balanced') : tier);
+      }
       return { minerId, name: miner.name, ...outcome };
     }));
 

@@ -12,6 +12,7 @@ import {
   Wand2,
   X,
   RotateCcw,
+  ShieldCheck,
 } from 'lucide-react';
 import { useSmartPolling } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
@@ -45,7 +46,7 @@ type FleetMiner = {
   capabilities?: string[];
   frequencyMHz?: number;
   coreVoltageMV?: number;
-  latest?: { hashrateTHs?: number; tempAvg?: number; tempMax?: number } | null;
+  latest?: { hashrateTHs?: number; tempAvg?: number; tempMax?: number; powerW?: number } | null;
 };
 
 type ActiveTier = { tier: OcTier; label: string; source: 'window' | 'default' };
@@ -121,11 +122,17 @@ export default function OverclockPage() {
       coreVoltageMV: clamp(profile.coreVoltageMV, CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]),
       targetTHs: profile.perChipTHs * count,
       currentTHs: m.latest?.hashrateTHs || 0,
+      targetW: profile.perChipW * count,
+      currentW: m.latest?.powerW || 0,
     };
   }), [selectedMiners, selectedTier]);
 
   const targetTotalTHs = preview.reduce((s, p) => s + p.targetTHs, 0);
   const currentTotalTHs = preview.reduce((s, p) => s + p.currentTHs, 0);
+  const targetTotalW = preview.reduce((s, p) => s + p.targetW, 0);
+  // Conso actuelle : seulement si chaque mineur coché la mesure, sinon la
+  // comparaison mélangerait mesures et zéros.
+  const currentTotalW = preview.every((p) => p.currentW > 0) ? preview.reduce((s, p) => s + p.currentW, 0) : null;
 
   const runApply = useCallback(async () => {
     if (selectedMiners.length === 0) return;
@@ -355,11 +362,21 @@ export default function OverclockPage() {
           {/* Barre d'action */}
           {selectedMiners.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
-              <div className="text-[12px] text-slate-400">
-                Hashrate estimé : <span className="font-mono text-slate-300">{fmtHash(currentTotalTHs)}</span>
-                <span className="text-slate-600 mx-1.5">→</span>
-                <span className={`font-mono ${targetTotalTHs >= currentTotalTHs ? 'text-emerald-400' : 'text-amber-400'}`}>{fmtHash(targetTotalTHs)}</span>
-                <span className="text-slate-600 ml-2">sur {selectedMiners.length} mineur{selectedMiners.length > 1 ? 's' : ''}</span>
+              <div className="grid gap-1 text-[12px] text-slate-400">
+                <div>
+                  {t('Hashrate estimé', 'Estimated hashrate')} : <span className="font-mono text-slate-300">{fmtHash(currentTotalTHs)}</span>
+                  <span className="text-slate-600 mx-1.5">→</span>
+                  <span className={`font-mono ${targetTotalTHs >= currentTotalTHs ? 'text-emerald-400' : 'text-amber-400'}`}>{fmtHash(targetTotalTHs)}</span>
+                  <span className="text-slate-600 ml-2">{t(`sur ${selectedMiners.length} mineur(s)`, `on ${selectedMiners.length} miner(s)`)}</span>
+                </div>
+                {targetTotalW > 0 && (
+                  <div>
+                    {t('Conso estimée', 'Estimated power')} :{' '}
+                    {currentTotalW !== null && <><span className="font-mono text-slate-300">{Math.round(currentTotalW)} W</span><span className="text-slate-600 mx-1.5">→</span></>}
+                    <span className={`font-mono ${currentTotalW !== null && targetTotalW > currentTotalW ? 'text-amber-400' : 'text-emerald-400'}`}>{Math.round(targetTotalW)} W</span>
+                    <span className="text-slate-600 ml-2">{t('plus de watts = plus de chaleur', 'more watts = more heat')}</span>
+                  </div>
+                )}
               </div>
               <button
                 onClick={onApplyClick}
@@ -368,6 +385,19 @@ export default function OverclockPage() {
               >
                 {applying ? t('Application…', 'Applying…') : `${t('Appliquer', 'Apply')} ${TIER_META[selectedTier].label} ${t('à', 'to')} ${selectedMiners.length} ${t('mineur(s)', 'miner(s)')}`}
               </button>
+            </div>
+          )}
+
+          {/* Filet de sécurité : rassure au moment où on pousse les machines. */}
+          {(selectedTier === 'turbo' || selectedTier === 'extreme') && selectedMiners.length > 0 && (
+            <div className="mt-4 flex items-start gap-2.5 rounded-md border border-emerald-400/20 bg-emerald-400/[0.05] px-4 py-3 text-[12.5px] leading-relaxed text-slate-300">
+              <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" />
+              <span>
+                {t(
+                  'Filet de sécurité : pendant 30 minutes, chaque mineur est surveillé. S’il dépasse 70 °C (Bitaxe et AxeOS) ou 85 °C (ASIC), il revient seul en Équilibré et tu es prévenu.',
+                  'Safety net: for 30 minutes, every miner is watched. If it goes above 70 °C (Bitaxe and AxeOS) or 85 °C (ASIC), it returns to Balanced on its own and you get notified.',
+                )}
+              </span>
             </div>
           )}
         </section>

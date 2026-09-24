@@ -8,6 +8,7 @@
  */
 import type { MinerNode, OcSchedule, OcTier } from '@/server/miner-config';
 import { applyOverclock } from '@/server/overclock-apply';
+import { watchOverclock } from '@/server/overclock-guard';
 import { appendMinerEvent } from '@/server/event-history';
 import { TIER_META } from '@/lib/overclock';
 
@@ -75,6 +76,7 @@ export async function enforceOcSchedule(args: {
         chipType: args.chipByMiner?.[miner.id],
       });
       if (outcome.ok) {
+        watchOverclock(args.orgId, miner.id, active.tier);
         await appendMinerEvent({
           ts: Date.now(),
           type: 'oc-schedule',

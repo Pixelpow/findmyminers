@@ -10,6 +10,7 @@ import { notifyRecordDiffChanges } from '@/server/push-notifications';
 import { pollMiner, getDriverForMiner } from '@/server/drivers';
 import { ensureMinerProtocols } from '@/server/detect-protocols';
 import { enforceOcSchedule, activeTierForSchedule } from '@/server/overclock-scheduler';
+import { enforceOverclockGuard } from '@/server/overclock-guard';
 import { enforceMinerPower, desiredMode, type PowerRestorePoint } from '@/server/miner-power';
 import { tempoWantsIdle } from '@/server/tempo';
 import { fetchPoolWorkersFrom, selectOwnWorkers, poolApisForFleet, poolSightings, poolApiForHost, type ObservedMiner } from '@/server/pool-workers';
@@ -357,6 +358,18 @@ async function buildFleetPayload(orgId: string) {
         if (ct) chipByMiner[m.id] = ct;
       });
       void enforceOcSchedule({ orgId, schedule: config.ocSchedule, miners: enabledMiners, chipByMiner });
+    }
+
+    // Filet thermique : un mineur passe en Turbo, Extreme ou manuel depuis
+    // moins de 30 minutes et qui chauffe trop repasse seul en Equilibre.
+    {
+      const tempMaxByMiner: Record<string, number | undefined> = {};
+      const chipOfGuard: Record<string, string> = {};
+      for (const m of fleet) {
+        if (m.online) tempMaxByMiner[m.id] = m.latest?.tempMax || m.latest?.tempAvg;
+        if (m.chipType) chipOfGuard[m.id] = m.chipType;
+      }
+      void enforceOverclockGuard({ orgId, miners: enabledMiners, tempMaxByMiner, chipByMiner: chipOfGuard, alerts: config.alerts });
     }
 
     // Veille et arret programmes. Comme l'overclock, l'application part du

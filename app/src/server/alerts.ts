@@ -63,7 +63,7 @@ async function sendTelegram(token: string, chatId: string, message: string) {
   });
 }
 
-async function sendAlert(message: string, settings: AlertSettings) {
+export async function sendAlert(message: string, settings: AlertSettings) {
   const webhook = settings.webhookUrl;
   const telegramToken = settings.telegramBotToken;
   const telegramChatId = settings.telegramChatId;
