@@ -1878,72 +1878,81 @@ body {
    bloc redéfinit les variables de l'app ET les palettes Tailwind : les
    classes `text-slate-400`, `bg-white/5`… suivent sans toucher aux pages.
    Forge, le thème d'origine, est celui de :root.
+
+   Les deux thèmes parlent Bitcoin : l'orange officiel #F7931A est la
+   couleur de marque, le gris #4D4D4D et le blanc complètent la palette.
    ══════════════════════════════════════════════════════════════════════ */
 
-/* ── Mempool : bleu nuit d'explorateur de blocs, violet et orange ── */
+/* ── Mempool : bleu nuit d'explorateur de blocs, orange Bitcoin ── */
 :root[data-theme="mempool"] {
   color-scheme: dark;
-  --background: #0F1229;
-  --background-elevated: #0B0E22;
-  --obsidian-700: #161A36;
-  --border-1: rgba(140, 150, 255, 0.10);
-  --border-2: rgba(140, 150, 255, 0.18);
-  --border-strong: rgba(124, 92, 255, 0.45);
-  --foreground: #D9DCF7;
-  --muted: #9CA1D0;
-  --muted-2: #7D83B8;
-  --muted-3: #5E6496;
-  --text-strong: #EEF0FF;
-  --text-soft: #D9DCF7;
+  --background: #0E1126;
+  --background-elevated: #0A0D1E;
+  --obsidian-700: #151933;
+  --border-1: rgba(150, 160, 220, 0.10);
+  --border-2: rgba(150, 160, 220, 0.18);
+  --border-strong: rgba(247, 147, 26, 0.45);
+  --foreground: #DCDEF2;
+  --muted: #9EA3C8;
+  --muted-2: #7F85AF;
+  --muted-3: #60668E;
+  --text-strong: #F2F3FB;
+  --text-soft: #DCDEF2;
   --accent: #F7931A;
-  --accent-strong: #FFB45C;
+  --accent-strong: #FFB457;
   --accent-soft: rgba(247, 147, 26, 0.14);
-  --accent-border: rgba(247, 147, 26, 0.32);
-  --copper: #A594FF;
-  --copper-soft: rgba(165, 148, 255, 0.12);
-  --copper-border: rgba(165, 148, 255, 0.25);
+  --accent-border: rgba(247, 147, 26, 0.36);
+  /* Libellés : orange Bitcoin adouci, pour marquer sans crier. */
+  --copper: #F2A94E;
+  --copper-soft: rgba(242, 169, 78, 0.12);
+  --copper-border: rgba(242, 169, 78, 0.25);
   --info: #8FB5FF;
-  --success: #2BD9A6;
-  --success-soft: rgba(43, 217, 166, 0.12);
-  --success-border: rgba(43, 217, 166, 0.22);
-  --warning: #FF9F43;
-  --danger: #FF6B81;
-  --danger-soft: rgba(255, 107, 129, 0.12);
-  --danger-border: rgba(255, 107, 129, 0.22);
+  --success: #3DDC97;
+  --success-soft: rgba(61, 220, 151, 0.12);
+  --success-border: rgba(61, 220, 151, 0.22);
+  --warning: #FFB457;
+  --danger: #FF6B5E;
+  --danger-soft: rgba(255, 107, 94, 0.12);
+  --danger-border: rgba(255, 107, 94, 0.22);
   --gold: #FFC857;
-  --hairline: #262B52;
-  --surface-raised: #1D2143;
-  --on-accent: #1B1002;
-  --card-bg: #161A36;
-  --card-border: #262B52;
-  --card-border-hover: #343A6B;
-  --shadow-glow: 0 0 0 1px rgba(124, 92, 255, 0.2), 0 0 30px rgba(124, 92, 255, 0.10);
+  --hairline: #252A4D;
+  --surface-raised: #1C2042;
+  --on-accent: #1A0F00;
+  --card-bg: #151933;
+  --card-border: #252A4D;
+  --card-border-hover: #3A3F66;
+  --shadow-glow: 0 0 0 1px rgba(247, 147, 26, 0.18), 0 0 30px rgba(247, 147, 26, 0.08);
   --radius-sm: 10px;
   --radius-md: 10px;
   --radius-lg: 14px;
-  --color-obsidian-900: #0B0E22;
-  --color-obsidian-950: #0F1229;
-  --color-slate-50: #F5F6FF;
-  --color-slate-100: #EEF0FF;
-  --color-slate-200: #D9DCF7;
-  --color-slate-300: #C3C7EC;
-  --color-slate-400: #9CA1D0;
-  --color-slate-500: #7D83B8;
-  --color-slate-600: #5E6496;
-  --color-slate-700: #444A7C;
-  --color-slate-800: #2B305A;
-  --color-slate-900: #1D2143;
-  --color-slate-950: #13163A;
-  --color-copper: #A594FF;
-  --color-copper-400: #B8AAFF;
-  --color-copper-500: #A594FF;
-  --color-copper-600: #7C5CFF;
-  --color-emerald-300: #7BF0CF;
-  --color-emerald-400: #2BD9A6;
-  --color-emerald-500: #16B98C;
-  --color-rose-300: #FF9DAE;
-  --color-rose-400: #FF6B81;
-  --color-rose-500: #F2455F;
+  --color-obsidian-900: #0A0D1E;
+  --color-obsidian-950: #0E1126;
+  --color-slate-50: #F6F7FC;
+  --color-slate-100: #F2F3FB;
+  --color-slate-200: #DCDEF2;
+  --color-slate-300: #C4C8E6;
+  --color-slate-400: #9EA3C8;
+  --color-slate-500: #7F85AF;
+  --color-slate-600: #60668E;
+  --color-slate-700: #454B75;
+  --color-slate-800: #2B3057;
+  --color-slate-900: #1C2042;
+  --color-slate-950: #121536;
+  --color-btc: #F7931A;
+  --color-btc-300: #FFC98A;
+  --color-btc-400: #FFB457;
+  --color-btc-500: #F7931A;
+  --color-btc-600: #D97D0B;
+  --color-copper: #F2A94E;
+  --color-copper-400: #F7BC6E;
+  --color-copper-500: #F2A94E;
+  --color-copper-600: #D98A2B;
+  --color-emerald-300: #8AF0C0;
+  --color-emerald-400: #3DDC97;
+  --color-emerald-500: #22B97A;
+  --color-rose-300: #FFA095;
+  --color-rose-400: #FF6B5E;
+  --color-rose-500: #F04A3C;
   --color-gold-300: #FFE0A0;
   --color-gold-400: #FFC857;
   --color-gold-500: #F5B335;
@@ -1953,16 +1962,14 @@ body {
   --font-jb-mono: var(--font-roboto-mono);
   --font-space-mono: var(--font-roboto-mono);
 }
-/* Entrée de menu active : un bloc violet plein, comme le bloc « suivant ». */
-:root[data-theme="mempool"] .nav-active-bg { background: #7C5CFF; border-color: transparent; }
+/* Entrée de menu active : un bloc orange Bitcoin plein, texte sombre. */
+:root[data-theme="mempool"] .nav-active-bg { background: #F7931A; border-color: transparent; box-shadow: 0 6px 18px -8px rgba(247, 147, 26, 0.55); }
 :root[data-theme="mempool"] .nav-active-bar { display: none; }
 :root[data-theme="mempool"] .nav-item[aria-current="page"],
-:root[data-theme="mempool"] .nav-item[aria-current="page"] svg { color: #FFFFFF; }
-:root[data-theme="mempool"] .page-tabs-indicator { background: #7C5CFF; box-shadow: 0 0 10px rgba(124, 92, 255, 0.5); }
-:root[data-theme="mempool"] .page-tabs-item.is-active svg { color: #A594FF; }
-:root[data-theme="mempool"] .kicker { letter-spacing: 1.1px; }
+:root[data-theme="mempool"] .nav-item[aria-current="page"] svg { color: #1A0F00; }
 
-/* La flotte en blocs : chaque mineur est un bloc, sa couleur dit sa température. */
+/* La flotte en blocs : chaque mineur est un bloc, sa couleur dit sa
+   température, sur une échelle Bitcoin — or, orange, braise. */
 .fleet-blocks-row { display: flex; flex-wrap: wrap; gap: 18px 16px; }
 .fleet-block { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 82px; text-decoration: none; }
 .fleet-block-face {
@@ -1975,7 +1982,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 1px;
-  color: #FFFFFF;
+  color: var(--bt, #FFFFFF);
   font-family: var(--font-jb-mono), ui-monospace, monospace;
   background: linear-gradient(180deg, var(--b1), var(--b2));
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
@@ -1988,49 +1995,51 @@ body {
   top: -9px;
   height: 9px;
   background: var(--b1);
-  filter: brightness(1.3);
+  filter: brightness(1.18);
   clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
 }
 .fleet-block:hover .fleet-block-face,
 .fleet-block:focus-visible .fleet-block-face { transform: translateY(-3px); }
-.fleet-block-face b { font-size: 14px; font-weight: 500; }
-.fleet-block-face small { font-size: 11px; opacity: 0.85; }
+.fleet-block-face b { font-size: 14px; font-weight: 600; }
+.fleet-block-face small { font-size: 11px; opacity: 0.8; }
 .fleet-block-name { font-size: 11px; color: var(--muted); max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fleet-block.is-cool, .fleet-block-legend.is-cool { --b1: #34D9B0; --b2: #12857D; }
-.fleet-block.is-mid, .fleet-block-legend.is-mid { --b1: #9B7CFF; --b2: #5534D6; }
-.fleet-block.is-hot, .fleet-block-legend.is-hot { --b1: #FFB45C; --b2: #E7760B; }
-.fleet-block.is-off, .fleet-block-legend.is-off { --b1: #4A4F78; --b2: #2B305A; }
+.fleet-block.is-cool, .fleet-block-legend.is-cool { --b1: #FFD98A; --b2: #E9AE45; --bt: #2A1800; }
+.fleet-block.is-mid, .fleet-block-legend.is-mid { --b1: #FFA93D; --b2: #F7931A; --bt: #1A0F00; }
+.fleet-block.is-hot, .fleet-block-legend.is-hot { --b1: #FF7A45; --b2: #C8401C; --bt: #FFFFFF; }
+.fleet-block.is-off, .fleet-block-legend.is-off { --b1: #4A4F74; --b2: #2B3057; --bt: #C4C8E6; }
 .fleet-block-legend { display: inline-flex; align-items: center; gap: 6px; }
 .fleet-block-legend i { width: 9px; height: 9px; display: inline-block; background: linear-gradient(180deg, var(--b1), var(--b2)); }
 @media (prefers-reduced-motion: reduce) { .fleet-block-face { transition: none; } }
 
-/* ── Titane : acier clair, graphite, LED ── */
+/* ── Titane : acier neutre, palette officielle Bitcoin (orange, gris, blanc) ── */
 :root[data-theme="titane"] {
   color-scheme: light;
-  --ink: #1F2328;
-  --background: #DCDFE3;
-  --background-elevated: #E9ECEF;
-  --obsidian-700: #CFD3D8;
-  --surface-1: rgba(31, 35, 40, 0.03);
-  --surface-2: rgba(31, 35, 40, 0.04);
-  --surface-3: rgba(31, 35, 40, 0.06);
-  --surface-soft: rgba(31, 35, 40, 0.03);
-  --border-1: rgba(31, 35, 40, 0.12);
-  --border-2: rgba(31, 35, 40, 0.20);
-  --border-strong: rgba(242, 107, 29, 0.45);
-  --foreground: #2B3037;
-  --muted: #555C66;
-  --muted-2: #6B727C;
-  --muted-3: #8A9099;
-  --text-strong: #16191D;
-  --text-soft: #2B3037;
-  --accent: #F26B1D;
-  --accent-strong: #C2410C;
-  --accent-soft: rgba(242, 107, 29, 0.12);
-  --accent-border: rgba(242, 107, 29, 0.35);
-  --copper: #5F6670;
-  --copper-soft: rgba(31, 35, 40, 0.06);
-  --copper-border: rgba(31, 35, 40, 0.15);
+  --ink: #1E1E1E;
+  --background: #DEDEDE;
+  --background-elevated: #EBEBEB;
+  --obsidian-700: #D2D2D2;
+  --surface-1: rgba(30, 30, 30, 0.03);
+  --surface-2: rgba(30, 30, 30, 0.04);
+  --surface-3: rgba(30, 30, 30, 0.06);
+  --surface-soft: rgba(30, 30, 30, 0.03);
+  --border-1: rgba(30, 30, 30, 0.12);
+  --border-2: rgba(30, 30, 30, 0.20);
+  --border-strong: rgba(247, 147, 26, 0.5);
+  --foreground: #2E2E2E;
+  --muted: #4D4D4D;
+  --muted-2: #666666;
+  --muted-3: #8C8C8C;
+  --text-strong: #161616;
+  --text-soft: #2E2E2E;
+  --accent: #F7931A;
+  /* L'orange Bitcoin est trop clair pour du texte sur fond clair : les
+     textes orange prennent sa version foncée. */
+  --accent-strong: #B35C00;
+  --accent-soft: rgba(247, 147, 26, 0.14);
+  --accent-border: rgba(247, 147, 26, 0.45);
+  --copper: #4D4D4D;
+  --copper-soft: rgba(30, 30, 30, 0.06);
+  --copper-border: rgba(30, 30, 30, 0.15);
   --info: #2F5E9E;
   --info-soft: rgba(47, 94, 158, 0.10);
   --info-border: rgba(47, 94, 158, 0.20);
@@ -2038,58 +2047,58 @@ body {
   --success: #1B8A4E;
   --success-soft: rgba(27, 138, 78, 0.10);
   --success-border: rgba(27, 138, 78, 0.22);
-  --warning: #B8650A;
-  --warning-soft: rgba(184, 101, 10, 0.10);
-  --warning-border: rgba(184, 101, 10, 0.22);
+  --warning: #B35C00;
+  --warning-soft: rgba(179, 92, 0, 0.10);
+  --warning-border: rgba(179, 92, 0, 0.22);
   --danger: #C8322A;
   --danger-soft: rgba(200, 50, 42, 0.10);
   --danger-border: rgba(200, 50, 42, 0.22);
   --gold: #9A5B0F;
-  --hairline: #C3C8CF;
-  --surface-raised: #E9ECEF;
-  --on-accent: #FFFFFF;
-  --card-bg: linear-gradient(180deg, #F7F8FA 0%, #ECEEF1 100%);
-  --card-border: #B7BCC4;
-  --card-border-hover: #9DA3AC;
-  --shadow-card: 0 1px 2px rgba(20, 24, 30, 0.14);
-  --shadow-glow: 0 0 0 1px rgba(242, 107, 29, 0.15);
-  --shadow-lg: 0 20px 50px rgba(20, 24, 30, 0.18);
+  --hairline: #C6C6C6;
+  --surface-raised: #EBEBEB;
+  --on-accent: #1A0F00;
+  --card-bg: linear-gradient(180deg, #FAFAFA 0%, #EFEFEF 100%);
+  --card-border: #BDBDBD;
+  --card-border-hover: #A3A3A3;
+  --shadow-card: 0 1px 2px rgba(20, 20, 20, 0.14);
+  --shadow-glow: 0 0 0 1px rgba(247, 147, 26, 0.2);
+  --shadow-lg: 0 20px 50px rgba(20, 20, 20, 0.18);
   --radius-sm: 8px;
   --radius-md: 8px;
   --radius-lg: 12px;
-  --color-white: #1F2328;
-  --color-obsidian-900: #CFD3D8;
-  --color-obsidian-950: #DCDFE3;
-  --color-slate-50: #0E1114;
-  --color-slate-100: #16191D;
-  --color-slate-200: #23272D;
-  --color-slate-300: #30353C;
-  --color-slate-400: #4F5660;
-  --color-slate-500: #656C76;
-  --color-slate-600: #7E858F;
-  --color-slate-700: #9AA0A9;
-  --color-slate-800: #B7BCC4;
-  --color-slate-900: #CDD1D6;
-  --color-slate-950: #E1E4E8;
-  --color-btc: #F26B1D;
-  --color-btc-200: #7C2D12;
-  --color-btc-300: #9A3412;
-  --color-btc-400: #C2410C;
-  --color-btc-500: #F26B1D;
-  --color-btc-600: #D95A12;
+  --color-white: #1E1E1E;
+  --color-obsidian-900: #D2D2D2;
+  --color-obsidian-950: #DEDEDE;
+  --color-slate-50: #0F0F0F;
+  --color-slate-100: #161616;
+  --color-slate-200: #222222;
+  --color-slate-300: #2E2E2E;
+  --color-slate-400: #4D4D4D;
+  --color-slate-500: #666666;
+  --color-slate-600: #808080;
+  --color-slate-700: #9C9C9C;
+  --color-slate-800: #BDBDBD;
+  --color-slate-900: #D2D2D2;
+  --color-slate-950: #E6E6E6;
+  --color-btc: #F7931A;
+  --color-btc-200: #7A3E00;
+  --color-btc-300: #8F4A00;
+  --color-btc-400: #B35C00;
+  --color-btc-500: #F7931A;
+  --color-btc-600: #D97D0B;
   --color-gold-300: #7A4A0C;
   --color-gold-400: #9A5B0F;
   --color-gold-500: #A8661A;
-  --color-copper: #5F6670;
-  --color-copper-400: #4F5660;
-  --color-copper-500: #5F6670;
-  --color-copper-600: #3A4048;
+  --color-copper: #4D4D4D;
+  --color-copper-400: #3D3D3D;
+  --color-copper-500: #4D4D4D;
+  --color-copper-600: #2E2E2E;
   --color-emerald-300: #137A43;
   --color-emerald-400: #1B8A4E;
   --color-emerald-500: #1FA35C;
-  --color-amber-300: #9A5A08;
-  --color-amber-400: #B8650A;
-  --color-amber-500: #D97706;
+  --color-amber-300: #8F4A00;
+  --color-amber-400: #B35C00;
+  --color-amber-500: #D97D0B;
   --color-rose-300: #A92A23;
   --color-rose-400: #C8322A;
   --color-rose-500: #D9463B;
@@ -2106,7 +2115,7 @@ body {
 :root[data-theme="titane"] .nova-glass,
 :root[data-theme="titane"] .setting-section,
 :root[data-theme="titane"] .miner-tile {
-  box-shadow: inset 0 1px 0 #FFFFFF, 0 1px 2px rgba(20, 24, 30, 0.14);
+  box-shadow: inset 0 1px 0 #FFFFFF, 0 1px 2px rgba(20, 20, 20, 0.14);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -2117,7 +2126,7 @@ body {
   font-weight: 600;
   letter-spacing: 0.14em;
   font-size: 11.5px;
-  color: #5F6670;
+  color: #4D4D4D;
 }
 :root[data-theme="titane"] .panel-title,
 :root[data-theme="titane"] header h1 {
@@ -2127,8 +2136,8 @@ body {
   font-weight: 600;
 }
 :root[data-theme="titane"] .num-hero { font-family: var(--font-barlow-condensed), var(--font-barlow), sans-serif; letter-spacing: 0; font-weight: 600; }
-/* Vis aux coins des cartes de chiffres. */
-:root[data-theme="titane"] .kpi-card { position: relative; }
+/* Vis aux coins des cartes de chiffres, et un liseré orange Bitcoin en tête. */
+:root[data-theme="titane"] .kpi-card { position: relative; border-top: 3px solid #F7931A; }
 :root[data-theme="titane"] .kpi-card::before,
 :root[data-theme="titane"] .kpi-card::after {
   content: "";
@@ -2137,7 +2146,7 @@ body {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #C3C8CF;
+  background: #C6C6C6;
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.3), 0 1px 0 #FFFFFF;
 }
 :root[data-theme="titane"] .kpi-card::before { left: 9px; }
@@ -2146,24 +2155,28 @@ body {
 :root[data-theme="titane"] .dot-glow-emerald,
 :root[data-theme="titane"] .dot-glow-btc,
 :root[data-theme="titane"] .dot-glow-amber,
-:root[data-theme="titane"] .dot-glow-rose { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3px #B7BCC4, 0 0 6px currentColor; }
+:root[data-theme="titane"] .dot-glow-rose { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3px #BDBDBD, 0 0 6px currentColor; }
+/* LED « en bonne santé » en vert : sur l'acier, l'orange se confondrait
+   avec l'ambre des avertissements. L'orange reste la marque et la donnée. */
 :root[data-theme="titane"] .dot-glow-btc { background: radial-gradient(circle at 35% 35%, #7CF2AD, #1FA35C 60%); color: rgba(31, 163, 92, 0.7); }
-:root[data-theme="titane"] .dot-glow-amber { color: rgba(217, 119, 6, 0.7); }
+:root[data-theme="titane"] .dot-glow-amber { color: rgba(217, 125, 11, 0.7); }
 :root[data-theme="titane"] .dot-glow-rose { color: rgba(217, 70, 59, 0.7); }
-/* Menu : l'entrée active est un interrupteur graphite, liseré orange. */
-:root[data-theme="titane"] .nav-active-bg { background: #1F2328; border-color: transparent; }
-:root[data-theme="titane"] .nav-item[aria-current="page"] { color: #F1F3F5; }
+/* Menu : l'entrée active est une pastille orange Bitcoin. */
+:root[data-theme="titane"] .nav-active-bg { background: #F7931A; border-color: transparent; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(20, 20, 20, 0.2); }
+:root[data-theme="titane"] .nav-active-bar { display: none; }
+:root[data-theme="titane"] .nav-item[aria-current="page"],
+:root[data-theme="titane"] .nav-item[aria-current="page"] svg { color: #1A0F00; }
 :root[data-theme="titane"] .glow-btc,
 :root[data-theme="titane"] .glow-emerald,
 :root[data-theme="titane"] .glow-amber,
 :root[data-theme="titane"] .glow-rose { text-shadow: none; }
 :root[data-theme="titane"] .logo-cube { animation: none; filter: none; }
-:root[data-theme="titane"] .btn-primary { background: #F26B1D; color: #FFFFFF; border-color: #D95A12; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 2px rgba(20, 24, 30, 0.2); }
-:root[data-theme="titane"] .save-bar { background: rgba(241, 243, 245, 0.95); }
-:root[data-theme="titane"] .hint-bubble { background: #1F2328; color: #F1F3F5; border-color: #1F2328; }
+:root[data-theme="titane"] .btn-primary { background: #F7931A; color: #1A0F00; border-color: #D97D0B; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(20, 20, 20, 0.2); }
+:root[data-theme="titane"] .save-bar { background: rgba(245, 245, 245, 0.95); }
+:root[data-theme="titane"] .hint-bubble { background: #1E1E1E; color: #F5F5F5; border-color: #1E1E1E; }
 :root[data-theme="titane"] .ui-switch-thumb,
 :root[data-theme="titane"] .ui-switch.is-on .ui-switch-thumb { background: #FFFFFF; }
-:root[data-theme="titane"] .ui-input { background: #FFFFFF; color: #16191D; }
+:root[data-theme="titane"] .ui-input { background: #FFFFFF; color: #161616; }
 
 /* ── Sélecteur d'apparence (Paramètres) ── */
 .theme-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
