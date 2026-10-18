@@ -16,6 +16,7 @@ import {
   Twitter,
   Github,
   ShoppingCart,
+  Thermometer,
 } from 'lucide-react';
 import { buildFleetRecommendations, type AdvisorFleetMiner } from '@/lib/advisor';
 import { setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
@@ -33,6 +34,9 @@ type NavItem = {
   hint: string;
   hintEn: string;
   badge?: 'alerts';
+  /** Libellé court du menu en haut (thème Observatoire), où la place compte. */
+  short?: string;
+  shortEn?: string;
 };
 
 /**
@@ -43,7 +47,9 @@ type NavItem = {
 const NAV_ITEMS: NavItem[] = [
   { label: 'Tableau de bord', labelEn: 'Dashboard', href: '/dashboard', icon: LayoutGrid,
     hint: 'L’état de toute la flotte en un coup d’œil', hintEn: 'Your whole fleet at a glance' },
-  { label: 'Ajouter des mineurs', labelEn: 'Add miners', href: '/discover', icon: Radar,
+  { label: 'Températures', labelEn: 'Temperatures', href: '/temperatures', icon: Thermometer,
+    hint: 'La chaleur de chaque mineur, tranche par tranche', hintEn: 'Each miner’s heat, slice by slice' },
+  { label: 'Ajouter des mineurs', labelEn: 'Add miners', short: 'Ajouter', shortEn: 'Add', href: '/discover', icon: Radar,
     hint: 'Scanner le réseau ou ajouter une IP', hintEn: 'Scan the network or add an IP' },
   { label: 'Overclock', labelEn: 'Overclock', href: '/overclock', icon: Gauge,
     hint: 'Plus de hashrate ou moins de conso', hintEn: 'More hashrate or less power' },
@@ -51,13 +57,14 @@ const NAV_ITEMS: NavItem[] = [
     hint: 'Où tes mineurs envoient leur travail', hintEn: 'Where your miners send their work' },
   { label: 'Automatisation', labelEn: 'Automation', href: '/automation', icon: CalendarClock,
     hint: 'Veille, redémarrage auto, plannings', hintEn: 'Idle, auto-reboot, schedules' },
-  { label: 'Alertes & Analyse', labelEn: 'Alerts & Analysis', href: '/alerts', icon: Bell, alsoActive: ['/advisor', '/records'], badge: 'alerts',
+  { label: 'Alertes & Analyse', labelEn: 'Alerts & Analysis', short: 'Alertes', shortEn: 'Alerts', href: '/alerts', icon: Bell, alsoActive: ['/advisor', '/records'], badge: 'alerts',
     hint: 'Ce qui s’est passé et ce qu’il faut faire', hintEn: 'What happened and what to do' },
 ];
 
 /** Titres du header par préfixe de route : [FR, EN]. */
 const PAGE_TITLES: Record<string, [string, string]> = {
   dashboard: ['Tableau de bord', 'Dashboard'],
+  temperatures: ['Températures', 'Temperatures'],
   miners: ['Mineur', 'Miner'],
   overclock: ['Overclock', 'Overclock'],
   advisor: ['Alertes & Analyse', 'Alerts & Analysis'],
@@ -250,7 +257,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <div className="font-sans antialiased flex min-h-[100dvh] relative overflow-x-clip bg-obsidian-950 text-slate-300">
 
       {/* Ambient Background Orbs */}
-      <div className="fixed inset-0 pointer-events-none z-[-1] overflow-hidden">
+      <div className="ambient-orbs fixed inset-0 pointer-events-none z-[-1] overflow-hidden">
         <div className="absolute top-[-10%] right-[-5%] w-[800px] h-[800px] rounded-full bg-btc-500/5 blur-[150px]" />
         <div className="absolute bottom-[-20%] left-[-10%] w-[600px] h-[600px] rounded-full bg-blue-500/[0.03] blur-[120px]" />
       </div>
@@ -260,13 +267,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           aria-label="Fermer la navigation"
-          className="fixed inset-0 z-30 bg-obsidian-950/60 backdrop-blur-sm lg:hidden fade-in"
+          className="shell-overlay fixed inset-0 z-30 bg-obsidian-950/60 backdrop-blur-sm lg:hidden fade-in"
           onClick={() => setMobileNavOpen(false)}
         />
       )}
 
       {/* Persistent Left Sidebar */}
-      <aside className={`w-64 fixed flex flex-col left-0 top-0 bottom-0 bg-obsidian-900 border-r border-white/5 z-40 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
+      <aside className={`shell-sidebar w-64 fixed flex flex-col left-0 top-0 bottom-0 bg-obsidian-900 border-r border-white/5 z-40 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobileNavOpen ? 'shell-open translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
         <div className="h-[72px] flex items-center px-6 border-b border-white/5 shrink-0">
           {/* Logo animé : pioche de mineur, glow pulsant + reflet balayant */}
           <div className="logo-mark w-9 h-9 rounded-lg relative overflow-hidden bg-obsidian-950 border border-btc-500/30 flex items-center justify-center shadow-[inset_0_1px_1px_color-mix(in srgb, var(--ink) 10%, transparent)] shrink-0">
@@ -280,7 +287,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </div>
           <button
             type="button"
-            className="lg:hidden p-1.5 text-slate-500 hover:text-white rounded"
+            className="shell-drawer-close lg:hidden p-1.5 text-slate-500 hover:text-white rounded"
             onClick={() => setMobileNavOpen(false)}
             aria-label="Fermer le menu"
           >
@@ -395,10 +402,97 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 lg:ml-64 flex flex-col min-w-0 w-full transition-all">
+      <main className="shell-main flex-1 lg:ml-64 flex flex-col min-w-0 w-full transition-all">
 
         {/* Header & Economics Strip */}
-        <header className="flex flex-col sticky top-0 z-30 bg-obsidian-950/80 backdrop-blur-xl border-b border-white/5">
+        <header className="shell-header flex flex-col sticky top-0 z-30 bg-obsidian-950/80 backdrop-blur-xl border-b border-white/5">
+          {/* Observatoire : le menu en haut, comme la maquette. Sous 1280 px,
+              le bouton menu ouvre le tiroir des autres thèmes. */}
+          <div className="shell-topnav items-center gap-x-5 min-h-14 px-4 sm:px-6 lg:px-8 py-2">
+            <button
+              type="button"
+              className="focus-ring xl:hidden p-2 -ml-2 text-slate-400 hover:text-white rounded-lg"
+              aria-label={t('Ouvrir le menu', 'Open menu')}
+              onClick={() => setMobileNavOpen(true)}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <Link href="/dashboard" className="focus-ring flex items-center gap-2.5 shrink-0 rounded">
+              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="2" y="2" width="20" height="20" rx="5" fill="none" stroke="var(--accent)" strokeWidth="2" />
+                <path d="M6 15l4-4 3 3 5-6" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="text-[15px] font-semibold text-slate-100">FindMyMiners</span>
+            </Link>
+            <span className="hidden sm:block xl:hidden text-[13px] text-slate-400 truncate">{pageTitle}</span>
+            <h1 className="sr-only">{pageTitle}</h1>
+            <nav className="hidden xl:flex items-center gap-0.5 min-w-0" aria-label={t('Navigation principale', 'Main navigation')}>
+              {NAV_ITEMS.map((item, index) => {
+                const active = isItemActive(item);
+                const badgeCount = item.badge === 'alerts' ? alertsBadge : 0;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    title={`${t(item.hint, item.hintEn)} · ${index + 1}`}
+                    aria-current={active ? 'page' : undefined}
+                    className="topnav-link focus-ring inline-flex items-center gap-1.5"
+                  >
+                    {t(item.short ?? item.label, item.shortEn ?? item.labelEn)}
+                    {badgeCount > 0 && (
+                      <span className="min-w-4 h-4 px-1 rounded-full flex items-center justify-center text-[10px] font-bold bg-rose-500/20 text-rose-300">{badgeCount}</span>
+                    )}
+                  </Link>
+                );
+              })}
+              <Link href="/settings" aria-current={router.pathname === '/settings' ? 'page' : undefined} className="topnav-link focus-ring">
+                {t('Paramètres', 'Settings')}
+              </Link>
+            </nav>
+            <div className="ml-auto flex items-center gap-4 text-[12px] text-slate-400 whitespace-nowrap">
+              {backendDown && (
+                <span className="inline-flex items-center gap-1.5 text-rose-400">
+                  <span className="w-2 h-2 rounded-full bg-rose-500" aria-hidden="true" />
+                  {t('Serveur hors ligne', 'Server offline')}
+                </span>
+              )}
+              {crypto?.btcPriceEur !== undefined && (
+                <span className="hidden 2xl:inline">BTC <span className="text-slate-200 tabular-nums">{fmtEur0(crypto.btcPriceEur)}</span></span>
+              )}
+              {organizations.length > 1 && (
+                <select
+                  value={activeOrgId}
+                  onChange={(event) => void switchOrg(event.target.value)}
+                  aria-label={t('Organisation', 'Organization')}
+                  className="focus-ring hidden xl:block bg-obsidian-950 border border-white/10 rounded-md py-1 px-2 text-xs text-slate-300"
+                >
+                  {organizations.map((org) => (
+                    <option key={org.id} value={org.id} style={{ background: 'var(--background-elevated)' }}>{org.name}</option>
+                  ))}
+                </select>
+              )}
+              <Link href="/alerts" className="focus-ring inline-flex items-center gap-1.5 rounded hover:text-slate-200">
+                <span className={`w-2 h-2 rounded-full ${alertsBadge > 0 ? 'bg-rose-500' : 'bg-emerald-500'}`} aria-hidden="true" />
+                {alertsBadge > 0
+                  ? t(`${alertsBadge} alerte${alertsBadge > 1 ? 's' : ''}`, `${alertsBadge} alert${alertsBadge > 1 ? 's' : ''}`)
+                  : t('Aucune alerte', 'No alerts')}
+              </Link>
+              {authUser && (
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="focus-ring p-1 rounded text-slate-500 hover:text-slate-200"
+                  aria-label={t('Déconnexion', 'Log out')}
+                  title={t('Déconnexion', 'Log out')}
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              )}
+              <span className="tabular-nums" title={t('Heure locale', 'Local time')}>{clock || '··:··'}</span>
+            </div>
+          </div>
+
+          <div className="shell-classic">
           {/* Top Bar */}
           <div className="h-[72px] flex items-center justify-between px-4 sm:px-6 lg:px-8">
             <div className="flex items-center gap-4">
@@ -477,11 +571,26 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               )}
             </div>
           </div>
+          </div>
         </header>
 
-        <div className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6">
+        <div className="shell-content flex-1 p-4 sm:p-6 lg:p-8 space-y-6">
           {children}
         </div>
+
+        {/* Observatoire : sans barre latérale, ses liens discrets passent en
+            pied de page. */}
+        <footer className="shell-footer shell-content flex-wrap items-center gap-x-5 gap-y-2 px-4 sm:px-6 lg:px-8 pb-6 text-[11px] text-slate-500">
+          <a href="https://github.com/Pixelpow/findmyminers" target="_blank" rel="noopener noreferrer" className="focus-ring inline-flex items-center gap-1 hover:text-slate-200 transition-colors">
+            <Github className="w-3.5 h-3.5" /> GitHub
+          </a>
+          <a href="https://x.com/pixel_pow" target="_blank" rel="noopener noreferrer" className="focus-ring inline-flex items-center gap-1 hover:text-btc-500 transition-colors">
+            <Twitter className="w-3 h-3" /> {t('par Pixel', 'by Pixel')}
+          </a>
+          <a href="https://mineshop.eu/?wpam_id=35" target="_blank" rel="noopener noreferrer" className="focus-ring inline-flex items-center gap-1 hover:text-btc-500 transition-colors">
+            <ShoppingCart className="w-3 h-3" /> {t('Besoin d’un mineur ?', 'Need a miner?')}
+          </a>
+        </footer>
       </main>
 
       {/* Aide des raccourcis clavier — touche « ? » */}
@@ -509,7 +618,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </div>
             <dl className="space-y-2.5">
               {[
-                ['1 – 6', t('Aller \u00e0 la page correspondante du menu', 'Jump to the matching menu page')],
+                ['1 – 7', t('Aller \u00e0 la page correspondante du menu', 'Jump to the matching menu page')],
                 ['R', t('Rafra\u00eechir les donn\u00e9es de la page', 'Refresh the page data')],
                 ['Ctrl / \u2318 + K', t('Aller au champ de recherche', 'Focus the search field')],
                 ['Esc', t('Fermer la fen\u00eatre ouverte', 'Close the open dialog')],

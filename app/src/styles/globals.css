@@ -2234,3 +2234,177 @@ body {
 .theme-option-preview i { display: block; height: 5px; border-radius: 3px; }
 .theme-option-name { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 600; color: var(--text-strong); }
 .theme-option-desc { font-size: 12px; line-height: 1.45; color: var(--muted); }
+
+/* ── Observatoire : graphite sobre, données en bleu, menu en haut ──
+   Le thème par défaut, tiré de la maquette « Observatoire ». Une seule
+   police (IBM Plex Sans), chiffres alignés dans les tableaux, libellés en
+   casse normale. L'orange Bitcoin ne reste que pour la marque et les
+   actions ; le bleu est la couleur de la donnée ; les états gardent leurs
+   quatre couleurs fixes (vert, ambre, orange, rouge). */
+:root[data-theme="observatoire"] {
+  color-scheme: dark;
+  --background: #0D0D0D;
+  --background-elevated: #0D0D0D;
+  --obsidian-700: #1A1A19;
+  --surface-1: rgba(240, 239, 236, 0.02);
+  --surface-2: rgba(240, 239, 236, 0.03);
+  --surface-3: rgba(240, 239, 236, 0.05);
+  --surface-soft: rgba(240, 239, 236, 0.02);
+  --border-1: rgba(255, 255, 255, 0.10);
+  --border-2: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(57, 135, 229, 0.45);
+  --foreground: #C3C2B7;
+  --muted: #C3C2B7;
+  --muted-2: #898781;
+  --muted-3: #6B6A66;
+  --text-strong: #F0EFEC;
+  --text-soft: #E3E2DC;
+  --accent: #F7931A;
+  --accent-strong: #FFB457;
+  --accent-soft: rgba(247, 147, 26, 0.12);
+  --accent-border: rgba(247, 147, 26, 0.32);
+  --copper: #C3C2B7;
+  --copper-soft: rgba(240, 239, 236, 0.06);
+  --copper-border: rgba(240, 239, 236, 0.14);
+  --info: #3987E5;
+  --info-soft: rgba(57, 135, 229, 0.12);
+  --info-border: rgba(57, 135, 229, 0.3);
+  --accent-blue: #3987E5;
+  --accent-blue-soft: rgba(57, 135, 229, 0.16);
+  --success: #0CA30C;
+  --success-soft: rgba(12, 163, 12, 0.12);
+  --success-border: rgba(12, 163, 12, 0.24);
+  --warning: #FAB219;
+  --warning-soft: rgba(250, 178, 25, 0.12);
+  --warning-border: rgba(250, 178, 25, 0.24);
+  --danger: #D03B3B;
+  --danger-soft: rgba(208, 59, 59, 0.14);
+  --danger-border: rgba(208, 59, 59, 0.28);
+  --gold: #E9B949;
+  --hairline: #2C2C2A;
+  --surface-raised: #242422;
+  --on-accent: #1A0F00;
+  --card-bg: #1A1A19;
+  --card-border: rgba(255, 255, 255, 0.10);
+  --card-border-hover: rgba(255, 255, 255, 0.18);
+  --shadow-glow: none;
+  --shadow-card: none;
+  --radius-sm: 10px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --focus-ring-color: #3987E5;
+  --color-obsidian-900: #141413;
+  --color-obsidian-950: #0D0D0D;
+  --color-slate-50: #FAFAF8;
+  --color-slate-100: #F0EFEC;
+  --color-slate-200: #E3E2DC;
+  --color-slate-300: #C3C2B7;
+  --color-slate-400: #A3A29A;
+  --color-slate-500: #898781;
+  --color-slate-600: #6B6A66;
+  --color-slate-700: #4A4945;
+  --color-slate-800: #2C2C2A;
+  --color-slate-900: #1F1F1E;
+  --color-slate-950: #141413;
+  --color-btc: #F7931A;
+  --color-btc-300: #FFC98A;
+  --color-btc-400: #FFB457;
+  --color-btc-500: #F7931A;
+  --color-btc-600: #D97D0B;
+  --color-copper: #C3C2B7;
+  --color-copper-400: #C3C2B7;
+  --color-copper-500: #A3A29A;
+  --color-copper-600: #898781;
+  --color-emerald-300: #7FDB7F;
+  --color-emerald-400: #3DBF3D;
+  --color-emerald-500: #0CA30C;
+  --color-amber-300: #FFD27A;
+  --color-amber-400: #FAB219;
+  --color-amber-500: #E09A00;
+  --color-rose-300: #F08A8A;
+  --color-rose-400: #E35D5D;
+  --color-rose-500: #D03B3B;
+  --color-blue-300: #86B6EF;
+  --color-blue-400: #5598E7;
+  --color-blue-500: #3987E5;
+  --color-gold-300: #F2D38A;
+  --color-gold-400: #E9B949;
+  --color-gold-500: #D9A21B;
+}
+:root[data-theme="observatoire"] .fmm-root {
+  --font-inter: var(--font-plex);
+  --font-jb-mono: var(--font-plex);
+  --font-space-mono: var(--font-plex);
+}
+:root[data-theme="observatoire"] ::selection { background: rgba(57, 135, 229, 0.3); }
+:root[data-theme="observatoire"] :focus-visible { outline-color: #3987E5; }
+/* Panneaux plats, sans verre ni lueur. */
+:root[data-theme="observatoire"] .nova-glass { backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-theme="observatoire"] .dot-glow-emerald,
+:root[data-theme="observatoire"] .dot-glow-btc,
+:root[data-theme="observatoire"] .dot-glow-amber,
+:root[data-theme="observatoire"] .dot-glow-rose { box-shadow: none; }
+:root[data-theme="observatoire"] .glow-btc,
+:root[data-theme="observatoire"] .glow-emerald,
+:root[data-theme="observatoire"] .glow-amber,
+:root[data-theme="observatoire"] .glow-rose { text-shadow: none; }
+/* Libellés en casse normale, chiffres pleins : le grand chiffre en tête, les
+   repères autour plus petits. */
+:root[data-theme="observatoire"] .kicker,
+:root[data-theme="observatoire"] .kicker-sm {
+  font-family: var(--font-plex), system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #C3C2B7;
+}
+:root[data-theme="observatoire"] .panel-title { font-size: 16px; letter-spacing: 0; }
+:root[data-theme="observatoire"] .num-hero { letter-spacing: -0.02em; }
+:root[data-theme="observatoire"] .num-hero-unit { font-size: 14px; color: #C3C2B7; }
+:root[data-theme="observatoire"] .kpi-card .num-hero { font-size: 30px; }
+:root[data-theme="observatoire"] .kpi-hero .num-hero { font-size: 56px; letter-spacing: -0.03em; }
+/* Tableaux : en-têtes sobres, chiffres alignés. */
+:root[data-theme="observatoire"] .nova-table { font-variant-numeric: tabular-nums; }
+:root[data-theme="observatoire"] .nova-table thead,
+:root[data-theme="observatoire"] .nova-table th,
+:root[data-theme="observatoire"] .nova-table th button { text-transform: none; letter-spacing: 0; }
+:root[data-theme="observatoire"] .nova-table th {
+  background: #1A1A19;
+  color: #898781;
+  font-size: 12px;
+  font-weight: 500;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* Bouton choisi d'un groupe (période, filtre) : une pastille relevée, neutre. */
+:root[data-theme="observatoire"] button[aria-pressed="true"].bg-btc-500\/15 { background: #2A2A28; color: #F0EFEC; }
+/* Filtres et liens « Tout voir » : en casse normale, comme le reste. */
+:root[data-theme="observatoire"] [role="group"] button.uppercase,
+:root[data-theme="observatoire"] a.uppercase { text-transform: none; letter-spacing: 0; }
+
+/* Menu en haut. La bascule se fait ici, en CSS, sur l'attribut posé avant le
+   premier affichage : aucun saut de mise en page au chargement. La barre
+   latérale ne sert plus que de tiroir, ouvert par le bouton menu. */
+.shell-topnav,
+.shell-footer { display: none; }
+:root[data-theme="observatoire"] .shell-topnav,
+:root[data-theme="observatoire"] .shell-footer { display: flex; }
+:root[data-theme="observatoire"] .shell-classic,
+:root[data-theme="observatoire"] .ambient-orbs { display: none; }
+:root[data-theme="observatoire"] .shell-main { margin-left: 0; }
+:root[data-theme="observatoire"] .shell-sidebar:not(.shell-open) { translate: -100% 0; }
+:root[data-theme="observatoire"] .shell-overlay { display: block; }
+:root[data-theme="observatoire"] .shell-drawer-close { display: inline-flex; }
+:root[data-theme="observatoire"] .shell-header { background: rgba(13, 13, 13, 0.92); }
+:root[data-theme="observatoire"] .shell-content { width: 100%; max-width: 1440px; margin-left: auto; margin-right: auto; }
+.topnav-link {
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--muted-2);
+  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.topnav-link:hover { color: var(--text-strong); background: rgba(240, 239, 236, 0.04); }
+.topnav-link[aria-current="page"] { background: #262624; color: #F0EFEC; font-weight: 500; }

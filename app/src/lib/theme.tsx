@@ -9,10 +9,17 @@
  */
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
-export type ThemeId = 'mempool' | 'titane' | 'forge';
+export type ThemeId = 'observatoire' | 'mempool' | 'titane' | 'forge';
 
-export const DEFAULT_THEME: ThemeId = 'mempool';
+export const DEFAULT_THEME: ThemeId = 'observatoire';
 export const THEME_STORAGE_KEY = 'fmm_theme';
+/**
+ * Revision du theme par defaut. L'Observatoire remplace Mempool : chaque
+ * appareil y passe une fois, meme s'il avait memorise un autre theme ; son
+ * choix suivant est ensuite respecte.
+ */
+const THEME_REVISION_KEY = 'fmm_theme_rev';
+const THEME_REVISION = '2';
 
 export type ThemeMeta = {
   id: ThemeId;
@@ -26,6 +33,14 @@ export type ThemeMeta = {
 };
 
 export const THEMES: ThemeMeta[] = [
+  {
+    id: 'observatoire',
+    label: 'Observatoire',
+    desc: 'Graphite sobre et données en bleu, menu en haut : un poste de supervision où les chiffres passent d’abord.',
+    descEn: 'Quiet graphite with data in blue and a top menu: a monitoring desk where the numbers come first.',
+    swatches: ['#0D0D0D', '#1A1A19', '#F0EFEC', '#3987E5'],
+    chrome: '#0D0D0D',
+  },
   {
     id: 'mempool',
     label: 'Mempool',
@@ -90,6 +105,7 @@ export const useTheme = () => useContext(Ctx);
 
 /**
  * Script exécuté avant l'hydratation (voir _document.tsx) : lit le choix
- * mémorisé et pose `data-theme`, sans attendre React.
+ * mémorisé et pose `data-theme`, sans attendre React. Au premier passage
+ * d'une nouvelle révision, il remet le thème par défaut.
  */
-export const THEME_BOOT_SCRIPT = `(function(){var t='${DEFAULT_THEME}';try{var s=localStorage.getItem('${THEME_STORAGE_KEY}');if(s==='mempool'||s==='titane'||s==='forge')t=s;}catch(e){}document.documentElement.setAttribute('data-theme',t);})();`;
+export const THEME_BOOT_SCRIPT = `(function(){var t='${DEFAULT_THEME}',ok=${JSON.stringify(THEMES.map((theme) => theme.id))};try{if(localStorage.getItem('${THEME_REVISION_KEY}')!=='${THEME_REVISION}'){localStorage.setItem('${THEME_REVISION_KEY}','${THEME_REVISION}');localStorage.setItem('${THEME_STORAGE_KEY}',t);}var s=localStorage.getItem('${THEME_STORAGE_KEY}');if(ok.indexOf(s)>=0)t=s;}catch(e){}document.documentElement.setAttribute('data-theme',t);})();`;

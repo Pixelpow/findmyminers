@@ -1,5 +1,5 @@
 import { Html, Head, Main, NextScript } from "next/document";
-import { DEFAULT_THEME, THEME_BOOT_SCRIPT } from "@/lib/theme";
+import { DEFAULT_THEME, THEMES, THEME_BOOT_SCRIPT } from "@/lib/theme";
 
 export default function Document() {
   return (
@@ -10,7 +10,7 @@ export default function Document() {
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/favicon.ico" />
-        <meta name="theme-color" content="#0E1126" />
+        <meta name="theme-color" content={THEMES.find((theme) => theme.id === DEFAULT_THEME)?.chrome ?? "#0D0D0D"} />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

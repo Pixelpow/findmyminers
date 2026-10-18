@@ -2,7 +2,7 @@ import "@/styles/globals.css";
 import type { AppProps } from "next/app";
 import { useEffect, useCallback } from "react";
 import { useRouter } from "next/router";
-import { Inter, JetBrains_Mono, Space_Mono, Sora, Roboto_Mono, Barlow, Barlow_Condensed } from "next/font/google";
+import { Inter, JetBrains_Mono, Space_Mono, Sora, Roboto_Mono, Barlow, Barlow_Condensed, IBM_Plex_Sans } from "next/font/google";
 import Layout from "@/components/Layout";
 import ToastProvider from "@/components/ToastProvider";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -35,12 +35,14 @@ const sora = Sora({ subsets: ['latin'], weight: ['400', '500', '600', '700'], va
 const robotoMono = Roboto_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-roboto-mono', preload: false });
 const barlow = Barlow({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-barlow', preload: false });
 const barlowCondensed = Barlow_Condensed({ subsets: ['latin'], weight: ['500', '600'], variable: '--font-barlow-condensed', preload: false });
+// Police du thème Observatoire, le thème par défaut : préchargée.
+const plex = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-plex' });
 
 // Pages that use the new Layout sidebar
-const LAYOUT_PAGES = ['/miners', '/pools', '/dashboard', '/advisor', '/settings', '/alerts', '/discover', '/records', '/overclock', '/automation'];
+const LAYOUT_PAGES = ['/miners', '/pools', '/dashboard', '/temperatures', '/advisor', '/settings', '/alerts', '/discover', '/records', '/overclock', '/automation'];
 
 // Keyboard shortcut page map (1-based) — aligné sur l'ordre de la barre latérale
-const SHORTCUT_PAGES = ['/dashboard', '/discover', '/overclock', '/pools', '/automation', '/alerts'];
+const SHORTCUT_PAGES = ['/dashboard', '/temperatures', '/discover', '/overclock', '/pools', '/automation', '/alerts'];
 
 export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();
@@ -111,7 +113,7 @@ export default function App({ Component, pageProps }: AppProps) {
 
   // `fmm-root` : c'est sur cet élément que les thèmes remplacent les polices
   // (les variables next/font y sont définies).
-  const fontClasses = `fmm-root ${inter.variable} ${jetbrainsMono.variable} ${spaceMono.variable} ${sora.variable} ${robotoMono.variable} ${barlow.variable} ${barlowCondensed.variable}`;
+  const fontClasses = `fmm-root ${inter.variable} ${jetbrainsMono.variable} ${spaceMono.variable} ${sora.variable} ${robotoMono.variable} ${barlow.variable} ${barlowCondensed.variable} ${plex.variable}`;
 
   if (useLayout) {
     return (

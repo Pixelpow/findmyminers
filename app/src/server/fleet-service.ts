@@ -24,7 +24,7 @@ import { tempoWantsIdle } from '@/server/tempo';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { appendMinerEvent } from '@/server/event-history';
 import { rememberChipType } from '@/server/hardware-limits';
-import { fetchPoolWorkersFrom, selectOwnWorkers, poolApisForFleet, poolSightings, poolApiForHost, type ObservedMiner } from '@/server/pool-workers';
+import { fetchPoolWorkersFrom, poolApisForFleet, poolSightings, poolApiForHost } from '@/server/pool-workers';
 
 /* ------------------------------------------------------------------ */
 /*  Cache et mutualisation                                            */
@@ -318,31 +318,15 @@ async function buildFleetPayload(orgId: string) {
     }),
   );
 
-  // Mineurs vus par le pool mais injoignables en local (NerdNOS et
-  // assimiles, qui n'ouvrent aucun port une fois configures).
-  let poolWorkers: ObservedMiner[] = [];
+  // Le pool recoit-il ce que chaque machine dit produire ? Le verdict sert au
+  // conseiller (« mineur qui hashe dans le vide ») ; les sessions du pool ne
+  // s'affichent plus dans la liste des mineurs.
   const poolWatch = config.poolWatch;
   if (poolWatch?.enabled !== false) {
     try {
       // Certains drivers renvoient « wallet.worker » entier comme accountKey :
       // on ne garde que la partie avant le point.
       const walletOf = (key: string) => key.split('.')[0].trim();
-      const wallets = new Set<string>();
-      for (const miner of fleet) {
-        if (miner.accountKey) wallets.add(walletOf(miner.accountKey));
-      }
-      for (const extra of poolWatch?.extraWallets || []) {
-        if (extra.trim()) wallets.add(extra.trim());
-      }
-
-      const locals = fleet
-        .filter((miner) => miner.accountKey)
-        .map((miner) => ({
-          wallet: walletOf(miner.accountKey as string),
-          name: miner.name,
-          hashrateTHs: miner.latest?.hashrateTHs || 0,
-        }));
-
       const manual = poolWatch?.apiUrls?.length
         ? poolWatch.apiUrls
         : poolWatch?.apiUrl
@@ -353,9 +337,7 @@ async function buildFleetPayload(orgId: string) {
         manual,
       );
       const all = await fetchPoolWorkersFrom(endpoints);
-      poolWorkers = selectOwnWorkers(all, wallets, locals);
 
-      // Le pool recoit-il ce que chaque machine dit produire ?
       const sightings = poolSightings(
         all,
         fleet
@@ -371,7 +353,6 @@ async function buildFleetPayload(orgId: string) {
       for (const miner of fleet) miner.seenByPool = sightings[miner.id] ?? null;
     } catch {
       // Le pool ne doit jamais faire echouer l'affichage de la flotte locale.
-      poolWorkers = [];
     }
   }
 
@@ -465,7 +446,6 @@ async function buildFleetPayload(orgId: string) {
       totalAccepted,
       bestShareFleet,
     },
-    poolWorkers,
     nightModeActive,
     tempoIdle,
     ocScheduleEnabled: config.ocSchedule?.enabled || false,
