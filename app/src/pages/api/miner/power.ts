@@ -1,13 +1,19 @@
 /**
  * POST /api/miner/power — met un mineur en veille, l'arrete, ou le reprend.
  *
- * `idle` et `stopped` descendent la puce a son minimum ; `mining` lui rend les
- * reglages releves juste avant. Un arret decide ici est une consigne : aucun
- * creneau du calendrier ne le levera.
+ * `idle` et `stopped` descendent la puce a son minimum et tiennent jusqu'a ce
+ * que l'utilisateur reprenne la main : aucun creneau ne les leve. `mining`
+ * rend les reglages d'avant la veille, ou le palier du planning d'overclock
+ * s'il est actif. Une reprise pendant une veille programmee tient jusqu'a la
+ * fin du creneau en cours, puis le calendrier reprend la main.
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { readDashboardConfig, updateDashboardConfig } from '@/server/miner-config';
-import { applyPowerMode, forgetAppliedState, type MinerPowerMode } from '@/server/miner-power';
+import { applyPowerMode, forgetAppliedState, scheduledIdleEndsAt, type MinerPowerMode } from '@/server/miner-power';
+import { activeTierForSchedule } from '@/server/overclock-scheduler';
+import { reportedChipType } from '@/server/hardware-limits';
+import { lastKnownSettings } from '@/server/fleet-service';
+import { tempoWantsIdle } from '@/server/tempo';
 import { appendMinerEvent } from '@/server/event-history';
 import { requireAuth } from '@/server/saas-auth';
 
@@ -30,20 +36,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!miner) return res.status(404).json({ error: 'Mineur inconnu' });
 
   const stored = config.minerPower?.states?.[minerId];
-  // En descendant, on retient les reglages du moment pour pouvoir les rendre.
+  // En descendant, on retient les reglages du moment pour pouvoir les rendre :
+  // ceux que le serveur a lui-meme releves, a defaut ceux du navigateur.
+  const known = lastKnownSettings(orgId, minerId);
   const restore = mode === 'mining'
     ? undefined
     : stored?.restore ?? {
-        frequencyMHz: Number(frequencyMHz) || undefined,
-        coreVoltageMV: Number(coreVoltageMV) || undefined,
+        frequencyMHz: known?.frequencyMHz ?? (Number(frequencyMHz) || undefined),
+        coreVoltageMV: known?.coreVoltageMV ?? (Number(coreVoltageMV) || undefined),
       };
+
+  const ocTier = mode === 'mining' && config.ocSchedule?.enabled && !config.vacationMode?.enabled
+    ? activeTierForSchedule(config.ocSchedule)?.tier
+    : undefined;
 
   const outcome = await applyPowerMode({
     miner,
     orgId,
     mode,
-    chipType: miner.model,
+    chipType: reportedChipType(orgId, minerId),
     restore: mode === 'mining' ? stored?.restore : undefined,
+    ocTier,
   });
 
   if (!outcome.ok) {
@@ -54,9 +67,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
   }
 
+  // Reprise pendant une veille programmee : elle tient jusqu'a la fin du
+  // creneau (ou du jour Tempo) en cours, sinon le poll suivant la defaisait.
+  let until: number | undefined;
+  if (mode === 'mining') {
+    const tempoIdle = await tempoWantsIdle(config.minerPower?.tempo).catch(() => false);
+    until = scheduledIdleEndsAt(config.minerPower, minerId, new Date(), tempoIdle) ?? undefined;
+  }
+
   forgetAppliedState(orgId, minerId);
   await updateDashboardConfig({
-    minerPower: { states: { [minerId]: { mode, since: Date.now(), by: 'user', restore } } },
+    minerPower: { states: { [minerId]: { mode, since: Date.now(), by: 'user', restore, until } } },
   }, orgId);
 
   await appendMinerEvent({

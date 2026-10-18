@@ -11,7 +11,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Clock, Plus, Save, Trash2 } from 'lucide-react';
-import { TIER_META, TIER_ORDER, type OcTier } from '@/lib/overclock';
+import { FAN_MIN_PERCENT, TIER_META, TIER_ORDER, type OcTier } from '@/lib/overclock';
 import { useToast } from '@/components/ToastProvider';
 import { useT } from '@/lib/i18n';
 
@@ -206,7 +206,22 @@ export default function OcScheduler() {
                 </div>
                 <div className="w-20">
                   <label className="block text-[11px] text-slate-500 mb-1">{t('Ventilo %', 'Fan %')}</label>
-                  <input type="number" min={0} max={100} value={w.fanPercent ?? ''} placeholder="auto" onChange={(e) => updateWindow(w.id, { fanPercent: e.target.value === '' ? undefined : Number(e.target.value) })} className="focus-ring w-full bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200" />
+                  {/* Vide = regulation automatique du mineur. Jamais sous FAN_MIN_PERCENT :
+                      la consigne coupe la regulation, et a 0 % la puce grille. */}
+                  <input
+                    type="number"
+                    min={FAN_MIN_PERCENT}
+                    max={100}
+                    value={w.fanPercent ?? ''}
+                    placeholder="auto"
+                    onChange={(e) => updateWindow(w.id, { fanPercent: e.target.value === '' ? undefined : Number(e.target.value) })}
+                    onBlur={(e) => {
+                      if (e.target.value === '') return;
+                      const pct = Number(e.target.value);
+                      updateWindow(w.id, { fanPercent: Number.isFinite(pct) ? Math.min(100, Math.max(FAN_MIN_PERCENT, Math.round(pct))) : undefined });
+                    }}
+                    className="focus-ring w-full bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200"
+                  />
                 </div>
                 <button onClick={() => removeWindow(w.id)} className="focus-ring p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors" title={t('Supprimer ce créneau', 'Remove this window')}>
                   <Trash2 className="w-4 h-4" />

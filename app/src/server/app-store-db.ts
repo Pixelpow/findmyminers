@@ -15,8 +15,21 @@ type PushSubscriptionRecord = {
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DB_PATH = path.join(DATA_DIR, 'app-store.sqlite');
-const MAX_POINTS = 12_000;
 const MAX_EVENTS = 5_000;
+
+/**
+ * Retention de la telemetrie. L'ancien plafond de 12 000 points par mineur ne
+ * couvrait que 2,8 jours (un point toutes les 20 s), alors que l'interface
+ * propose 7 et 30 jours. On garde desormais :
+ *   - la pleine resolution (20 s) sur les 48 dernieres heures ;
+ *   - un point par tranche de 5 minutes au-dela, jusqu'a 31 jours.
+ * Soit environ 17 000 lignes par mineur pour un mois complet.
+ */
+const FULL_RESOLUTION_MS = 48 * 60 * 60 * 1000;
+const RETENTION_MS = 31 * 24 * 60 * 60 * 1000;
+const THINNED_BUCKET_MS = 5 * 60 * 1000;
+const COMPACTION_INTERVAL_MS = 10 * 60 * 1000;
+const lastCompactionByMiner = new Map<string, number>();
 
 let db: DatabaseSync | null = null;
 const importedTelemetryKeys = new Set<string>();
@@ -28,6 +41,14 @@ function getDb() {
 
   fs.mkdirSync(DATA_DIR, { recursive: true });
   db = new DatabaseSync(DB_PATH);
+  // WAL : les lectures ne bloquent plus les ecritures, et une ecriture coute
+  // un ajout au journal au lieu d'une reecriture synchronisee de la page.
+  try {
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+  } catch {
+    // Base ouverte en meme temps par un autre processus : on reste en mode
+    // par defaut, sans consequence sur les donnees.
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS telemetry_points (
       org_id TEXT NOT NULL,
@@ -301,6 +322,75 @@ function importAlertsIfNeeded(orgId: string) {
   }
 }
 
+type TelemetryRow = {
+  ts: number;
+  hashrate_ths: number;
+  temp_avg: number;
+  temp_max: number;
+  power_w: number;
+  best_share: number;
+  last_diff: number;
+  diff_accepted: number;
+  diff_rejected: number;
+  stale: number;
+  rejected: number;
+  accepted: number;
+  hardware_errors: number;
+  pool_alive: number;
+};
+
+const TELEMETRY_COLUMNS = `ts, hashrate_ths, temp_avg, temp_max, power_w, best_share, last_diff,
+           diff_accepted, diff_rejected, stale, rejected, accepted, hardware_errors, pool_alive`;
+
+/** Points d'un mineur depuis `sinceTs` (inclus), du plus ancien au plus recent. */
+export function readTelemetrySince(orgId: string, minerId: string, sinceTs: number): MinerSnapshot[] {
+  importTelemetryIfNeeded(orgId, minerId);
+  const rows = getDb().prepare(`
+    SELECT ${TELEMETRY_COLUMNS}
+    FROM telemetry_points
+    WHERE org_id = ? AND miner_id = ? AND ts >= ?
+    ORDER BY ts ASC
+  `).all<TelemetryRow>(orgId, minerId, sinceTs);
+  return rows.map(rowToSnapshot);
+}
+
+/** Les `limit` derniers points d'un mineur, du plus ancien au plus recent. */
+export function readRecentTelemetryPoints(orgId: string, minerId: string, limit: number): MinerSnapshot[] {
+  importTelemetryIfNeeded(orgId, minerId);
+  const rows = getDb().prepare(`
+    SELECT ${TELEMETRY_COLUMNS}
+    FROM telemetry_points
+    WHERE org_id = ? AND miner_id = ?
+    ORDER BY ts DESC
+    LIMIT ?
+  `).all<TelemetryRow>(orgId, minerId, limit);
+  return rows.reverse().map(rowToSnapshot);
+}
+
+/** Le dernier point connu d'un mineur, ou null. */
+export function readLatestTelemetryPoint(orgId: string, minerId: string): MinerSnapshot | null {
+  return readRecentTelemetryPoints(orgId, minerId, 1)[0] ?? null;
+}
+
+function rowToSnapshot(row: TelemetryRow): MinerSnapshot {
+  return {
+    ts: row.ts,
+    hashrateTHs: row.hashrate_ths,
+    tempAvg: row.temp_avg,
+    tempMax: row.temp_max,
+    powerW: row.power_w,
+    bestShare: row.best_share,
+    lastDiff: row.last_diff,
+    diffAccepted: row.diff_accepted,
+    diffRejected: row.diff_rejected,
+    stale: row.stale,
+    rejected: row.rejected,
+    accepted: row.accepted,
+    hardwareErrors: row.hardware_errors,
+    poolAlive: !!row.pool_alive,
+  };
+}
+
 export function readTelemetryPoints(orgId: string, minerId: string): MinerSnapshot[] {
   importTelemetryIfNeeded(orgId, minerId);
   const database = getDb();
@@ -310,22 +400,7 @@ export function readTelemetryPoints(orgId: string, minerId: string): MinerSnapsh
     FROM telemetry_points
     WHERE org_id = ? AND miner_id = ?
     ORDER BY ts ASC
-  `).all<{
-    ts: number;
-    hashrate_ths: number;
-    temp_avg: number;
-    temp_max: number;
-    power_w: number;
-    best_share: number;
-    last_diff: number;
-    diff_accepted: number;
-    diff_rejected: number;
-    stale: number;
-    rejected: number;
-    accepted: number;
-    hardware_errors: number;
-    pool_alive: number;
-  }>(orgId, minerId);
+  `).all<TelemetryRow>(orgId, minerId);
 
   return rows.map((row) => ({
     ts: row.ts,
@@ -374,15 +449,34 @@ export function appendTelemetryPoint(orgId: string, minerId: string, snapshot: M
     snapshot.poolAlive ? 1 : 0,
   );
 
+  compactTelemetryIfDue(orgId, minerId);
+}
+
+/**
+ * Retention (voir FULL_RESOLUTION_MS) : au plus une fois toutes les 10 minutes
+ * par mineur, plutot qu'une suppression a chaque insertion comme avant.
+ */
+function compactTelemetryIfDue(orgId: string, minerId: string) {
+  const key = `${orgId}:${minerId}`;
+  const now = Date.now();
+  if (now - (lastCompactionByMiner.get(key) ?? 0) < COMPACTION_INTERVAL_MS) return;
+  lastCompactionByMiner.set(key, now);
+
+  const database = getDb();
+  database.prepare('DELETE FROM telemetry_points WHERE org_id = ? AND miner_id = ? AND ts < ?')
+    .run(orgId, minerId, now - RETENTION_MS);
+
+  // Au-dela de 48 h : un seul point (le dernier) par tranche de 5 minutes.
+  const thinBefore = now - FULL_RESOLUTION_MS;
   database.prepare(`
     DELETE FROM telemetry_points
-    WHERE rowid IN (
-      SELECT rowid FROM telemetry_points
-      WHERE org_id = ? AND miner_id = ?
-      ORDER BY ts DESC
-      LIMIT -1 OFFSET ?
-    )
-  `).run(orgId, minerId, MAX_POINTS);
+    WHERE org_id = ? AND miner_id = ? AND ts < ?
+      AND rowid NOT IN (
+        SELECT MAX(rowid) FROM telemetry_points
+        WHERE org_id = ? AND miner_id = ? AND ts < ?
+        GROUP BY CAST(ts / ? AS INTEGER)
+      )
+  `).run(orgId, minerId, thinBefore, orgId, minerId, thinBefore, THINNED_BUCKET_MS);
 }
 
 export function readMinerEventRows(orgId: string): MinerEvent[] {
@@ -479,6 +573,15 @@ export function appendAlertEventRow(orgId: string, event: AlertEvent) {
       LIMIT -1 OFFSET ?
     )
   `).run(orgId, MAX_EVENTS);
+}
+
+/** Ferme les alertes encore ouvertes d'un type, pour un mineur. */
+export function resolveAlertEventRows(orgId: string, minerId: string, type: string) {
+  importAlertsIfNeeded(orgId);
+  getDb().prepare(`
+    UPDATE alert_events SET resolved = 1
+    WHERE org_id = ? AND miner_id = ? AND type = ? AND resolved = 0
+  `).run(orgId, minerId, type);
 }
 
 export function savePushSubscription(orgId: string, subscription: PushSubscriptionRecord) {

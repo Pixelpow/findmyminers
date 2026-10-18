@@ -1,8 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireAuth } from '@/server/saas-auth';
 import { readDashboardConfig } from '@/server/miner-config';
-import { executeMinerAction } from '@/server/miner-actions';
+import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { appendMinerEvent } from '@/server/event-history';
+import { FAN_MIN_PERCENT } from '@/lib/overclock';
 
 /**
  * POST /api/miner/night-mode
@@ -32,8 +33,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   for (const miner of enabledMiners) {
     try {
       if (apply) {
-        // Apply night mode: set fan speed + work mode
-        await executeMinerAction({ miner, orgId, action: 'fan', value: String(schedule.fanPercent) });
+        // Apply night mode: set fan speed + work mode (jamais sous le plancher)
+        const fanPercent = Math.min(100, Math.max(FAN_MIN_PERCENT, Number(schedule.fanPercent) || FAN_MIN_PERCENT));
+        await executeMinerAction({ miner, orgId, action: 'fan', value: String(fanPercent) });
         await executeMinerAction({ miner, orgId, action: 'mode', value: schedule.workMode });
         await appendMinerEvent({
           ts: Date.now(), type: 'night-mode-on', category: 'action', severity: 'info',
@@ -41,9 +43,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           message: `Night mode applied: fan ${schedule.fanPercent}%, mode ${schedule.workMode === '0' ? 'low' : schedule.workMode === '2' ? 'high' : 'normal'}`,
         }, orgId, { dedupeKey: `${miner.id}:night-mode-on`, dedupeWindowMs: 60_000 });
       } else {
-        // Revert to normal: mode=1 (normal), fan=100%
+        // Revert to normal: mode=1 (normal), regulation automatique du
+        // ventilateur quand le mineur la connait, sinon 100 %.
         await executeMinerAction({ miner, orgId, action: 'mode', value: '1' });
-        await executeMinerAction({ miner, orgId, action: 'fan', value: '100' });
+        if (isMinerActionSupported(miner, 'smart-speed')) {
+          await executeMinerAction({ miner, orgId, action: 'smart-speed', value: '1' });
+        } else {
+          await executeMinerAction({ miner, orgId, action: 'fan', value: '100' });
+        }
         await appendMinerEvent({
           ts: Date.now(), type: 'night-mode-off', category: 'action', severity: 'info',
           minerId: miner.id, minerName: miner.name,

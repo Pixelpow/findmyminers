@@ -59,6 +59,8 @@ type ConfigMiner = { id: string; name: string; port?: number; ip?: string; model
 type Hardware = {
   MAC?: string;
   MPO?: string;
+  /** Consommation mesuree (W), quel que soit le protocole ; null si inconnue. */
+  PowerW?: number | null;
   WORKMODE?: string;
   TAvg?: number;
   FanR?: number;
@@ -359,7 +361,11 @@ export default function MinerDetailPage() {
   const total = accepted + rejected + stale;
   const rejPct = total ? ((rejected / total) * 100).toFixed(1) : '0.0';
   const tempAvg = hardware?.TAvg ?? 0;
-  const powerW = hardware?.MPO ? parseFloat(hardware.MPO) : hardware?.WORKMODE === '0' ? 65 : hardware?.WORKMODE === '2' ? 140 : 90;
+  // Consommation mesuree par le mineur, ou rien : jamais d'estimation affichee
+  // comme une mesure (avant : 90 W pour tout AxeOS et tout mineur hors ligne).
+  const powerW = typeof hardware?.PowerW === 'number' && hardware.PowerW > 0
+    ? hardware.PowerW
+    : hardware?.MPO ? parseFloat(hardware.MPO) || 0 : 0;
   const fanRpm = hardware?.FanR ?? 0;
   const fanPct = fanRpm > 0 ? Math.round(Math.min(100, (fanRpm / 6000) * 100)) : (hardware?.FanP ?? hardware?.FanPct ?? 0);
   const isOnline = !data?.offline;
@@ -592,9 +598,9 @@ export default function MinerDetailPage() {
   };
 
   // Efficacité : W / (TH/s). 'MHS 1m' est en MH/s. Seulement avec une
-  // conso mesurée (MPO), pas l'estimation par mode de travail.
+  // conso mesurée : powerW ne contient plus d'estimation.
   const hashrateTHs = summary?.['MHS 1m'] ? summary['MHS 1m'] / 1_000_000 : 0;
-  const efficiencyJth = hashrateTHs > 0 && powerW > 0 && hardware?.MPO ? powerW / hashrateTHs : null;
+  const efficiencyJth = isOnline && hashrateTHs > 0 && powerW > 0 ? powerW / hashrateTHs : null;
 
   // L'état en une phrase, du plus grave au plus rassurant.
   const status: { tone: 'ok' | 'warn' | 'bad'; text: string } = !isOnline
@@ -751,7 +757,7 @@ export default function MinerDetailPage() {
           <div style={cardStyle}>
             <h3 className="text-[15px] font-semibold text-slate-100">{t('Réglages rapides', 'Quick controls')}</h3>
             <p className="mt-1 text-[12.5px] text-slate-500">
-              {isOnline && data?.source !== 'axeos'
+              {isOnline && data?.source === 'cgminer'
                 ? t('Appliqués tout de suite sur la machine. Pour la fréquence et la tension, passe par Overclock.', 'Applied to the machine right away. For frequency and voltage, use Overclock.')
                 : isOnline
                   ? t('Ce mineur se règle depuis la page Overclock (fréquence, tension) ou sa propre interface web.', 'This miner is tuned from the Overclock page (frequency, voltage) or its own web interface.')
@@ -759,7 +765,7 @@ export default function MinerDetailPage() {
             </p>
 
             {/* Fan Control */}
-            {isOnline && data?.source !== 'axeos' && (
+            {isOnline && data?.source === 'cgminer' && (
               <div style={{ borderTop: '1px solid var(--hairline)', marginTop: 18, paddingTop: 16 }}>
                 <div style={{ ...labelStyle, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
                   {t('Contrôle ventilation', 'Fan control')}
@@ -810,7 +816,7 @@ export default function MinerDetailPage() {
             )}
 
             {/* Performance Profile (Hashrate) */}
-            {isOnline && data?.source !== 'axeos' && (
+            {isOnline && data?.source === 'cgminer' && (
               <div style={{ borderTop: '1px solid var(--hairline)', marginTop: 18, paddingTop: 16 }}>
                 <div style={{ ...labelStyle, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
                   {t('Profil de performance', 'Performance profile')}
@@ -867,7 +873,7 @@ export default function MinerDetailPage() {
             )}
 
             {/* Auto Mode */}
-            {isOnline && data?.source !== 'axeos' && (
+            {isOnline && data?.source === 'cgminer' && (
               <div style={{ borderTop: '1px solid var(--hairline)', marginTop: 18, paddingTop: 16 }}>
                 <div style={{ ...labelStyle, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
                   {t('Mode auto', 'Auto mode')}

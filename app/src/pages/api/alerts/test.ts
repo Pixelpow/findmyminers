@@ -28,9 +28,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'No channel to test' });
   }
 
-  const result = await testAlertChannels(
-    channels,
-    `✅ FindMyMiners — ${auth.organization.name || 'test'}: notifications are working.`,
-  );
+  // Meme chemin et meme format que les vraies alertes, dans la langue choisie.
+  const farm = auth.organization.name || 'FindMyMiners';
+  const message = body.language === 'fr'
+    ? `✅ FindMyMiners — ${farm} : les notifications fonctionnent. Les alertes arriveront sous cette forme : « 🌡️ Bitaxe chauffe : 78.0 °C (max 81.0 °C). »`
+    : `✅ FindMyMiners — ${farm}: notifications are working. Alerts will look like this: "🌡️ Bitaxe is overheating: 78.0 °C (max 81.0 °C)."`;
+  const result = await testAlertChannels(channels, message);
   return res.status(200).json(result);
 }

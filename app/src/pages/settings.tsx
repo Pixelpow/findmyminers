@@ -284,6 +284,8 @@ export default function SettingsPage() {
           thermalThresholdC: alertsForm.thermalThresholdC,
           hashrateDropRatio: alertsForm.hashrateDropPct / 100,
           reportHourLocal: alertsForm.reportHourLocal,
+          // Les messages Discord, Telegram et push suivent la langue de l'interface.
+          language: lang,
         };
       }
       const res = await fetch('/api/miner/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -309,6 +311,7 @@ export default function SettingsPage() {
           webhookUrl: alertsForm.webhookUrl,
           telegramBotToken: alertsForm.telegramBotToken,
           telegramChatId: alertsForm.telegramChatId,
+          language: lang,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -503,12 +506,14 @@ export default function SettingsPage() {
   return (
     <>
       <Head><title>{t('Paramètres', 'Settings')} · FindMyMiners</title></Head>
-      <div className="grid gap-5 max-w-4xl pb-24">
+      {/* grid-cols-1 = minmax(0, 1fr) : sans lui, la colonne implicite prenait la
+          largeur de la barre d'onglets et tout le contenu debordait sur mobile. */}
+      <div className="grid grid-cols-1 gap-5 max-w-4xl pb-24">
         <PageTabs tabs={tabMeta} active={tab} onChange={switchTab} layoutId="settings-tabs" />
         <p key={tab} className="page-intro -mt-1 fade-in">{tabIntro[tab]}</p>
 
         {tab === 'general' && (
-          <div className="grid gap-4 stagger">
+          <div className="grid grid-cols-1 gap-4 stagger">
             <SettingSection
               icon={Settings2}
               title={t('Nom de la ferme', 'Farm name')}
@@ -635,7 +640,7 @@ export default function SettingsPage() {
         )}
 
         {tab === 'energy' && (
-          <div className="grid gap-4 stagger">
+          <div className="grid grid-cols-1 gap-4 stagger">
             <SettingSection
               icon={Zap}
               title={t('Tarif de l’électricité', 'Electricity tariff')}
@@ -738,7 +743,7 @@ export default function SettingsPage() {
         )}
 
         {tab === 'notifications' && (
-          <div className="grid gap-4 stagger">
+          <div className="grid grid-cols-1 gap-4 stagger">
             <SettingSection
               icon={Bell}
               title={t('Notifications sur cet appareil', 'Notifications on this device')}
@@ -877,7 +882,7 @@ export default function SettingsPage() {
         )}
 
         {tab === 'wallets' && (
-          <div className="grid gap-4 stagger">
+          <div className="grid grid-cols-1 gap-4 stagger">
           <SettingSection
             icon={Wallet}
             title={t('Adresses suivies', 'Tracked addresses')}
@@ -898,7 +903,7 @@ export default function SettingsPage() {
                 <Plus className="w-4 h-4" /> {t('Ajouter', 'Add')}
               </button>
             </form>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               {wallets.length === 0 ? (
                 <div className="text-[13px] text-slate-500">{t('Aucune adresse suivie pour l’instant.', 'No address tracked yet.')}</div>
               ) : wallets.map((wallet) => (
@@ -909,7 +914,7 @@ export default function SettingsPage() {
                   </div>
                   <button
                     type="button"
-                    className="focus-ring p-2 text-slate-500 hover:text-rose-400 transition-colors"
+                    className="focus-ring shrink-0 p-2.5 text-slate-500 hover:text-rose-400 transition-colors"
                     onClick={() => void removeWallet(wallet.address)}
                     aria-label={t('Retirer cette adresse', 'Remove this address')}
                     title={t('Retirer cette adresse', 'Remove this address')}
@@ -924,7 +929,7 @@ export default function SettingsPage() {
         )}
 
         {tab === 'agent' && (
-          <div className="grid gap-4 stagger">
+          <div className="grid grid-cols-1 gap-4 stagger">
             <SettingSection
               icon={Bot}
               title={t('État de l’agent', 'Agent status')}
@@ -939,7 +944,7 @@ export default function SettingsPage() {
               )}
             >
               {agentData ? (
-                <div className="grid gap-2">
+                <div className="grid grid-cols-1 gap-2">
                   {infoRow(t('Nom de la machine', 'Hostname'), agentData.hostname)}
                   {infoRow(t('Version', 'Version'), agentData.version)}
                   {infoRow(t('Dernière version dispo', 'Latest available'), agentData.latestVersion || agentVersion || '—')}

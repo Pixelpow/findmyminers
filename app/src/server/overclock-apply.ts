@@ -10,13 +10,14 @@
  */
 import type { MinerNode } from '@/server/miner-config';
 import { executeMinerAction, isMinerActionSupported, unsupportedReason } from '@/server/miner-actions';
+import { chipFamilyFor } from '@/server/hardware-limits';
 import {
   type OcTier,
   CHIP_FREQ_RANGE,
   CHIP_MAX_VOLTAGE,
   CHIP_MIN_VOLTAGE,
+  FAN_MIN_PERCENT,
   clamp,
-  detectChipFamily,
   resolveProfile,
   tierToWorkmode,
 } from '@/lib/overclock';
@@ -48,7 +49,9 @@ export async function applyOverclock(args: { miner: MinerNode; orgId: string } &
     let queued = false;
 
     if (supportsFreq) {
-      const chip = detectChipFamily({ chipType, model: miner.model });
+      // La puce declaree par le mineur au dernier poll fait foi ; l'indication
+      // de l'appelant ne sert que si on n'en sait rien d'autre.
+      const chip = chipFamilyFor(miner, orgId, chipType);
       const range = CHIP_FREQ_RANGE[chip];
       let freqMHz: number;
       let coreVoltageMV: number;
@@ -77,10 +80,12 @@ export async function applyOverclock(args: { miner: MinerNode; orgId: string } &
     }
 
     // Ventilation optionnelle (absorbe le réglage de l'ancien mode nuit).
+    // Jamais sous FAN_MIN_PERCENT : la consigne coupe la regulation auto.
     if (typeof fanPercent === 'number' && Number.isFinite(fanPercent) && isMinerActionSupported(miner, 'fan')) {
-      const fan = await executeMinerAction({ miner, orgId, action: 'fan', value: String(clamp(Math.round(fanPercent), 0, 100)) });
+      const fanValue = clamp(Math.round(fanPercent), FAN_MIN_PERCENT, 100);
+      const fan = await executeMinerAction({ miner, orgId, action: 'fan', value: String(fanValue) });
       queued = queued || Boolean(fan.queued);
-      applied += ` · ventilo ${clamp(Math.round(fanPercent), 0, 100)}%`;
+      applied += ` · ventilo ${fanValue}%`;
     }
 
     return { ok: true, applied, queued };

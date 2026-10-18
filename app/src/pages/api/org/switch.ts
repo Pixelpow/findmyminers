@@ -6,6 +6,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  if (process.env.LOCAL_MODE === '1') {
+    return res.status(404).json({ error: 'Organisations désactivées en mode local.' });
+  }
+
   try {
     const orgId = typeof req.body?.orgId === 'string' ? req.body.orgId : '';
     if (!orgId) return res.status(400).json({ error: 'orgId is required' });

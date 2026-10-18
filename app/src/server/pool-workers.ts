@@ -98,21 +98,42 @@ const CACHE_TTL_MS = 60_000;
 /** Une entree de cache par endpoint : une flotte peut miner sur plusieurs pools. */
 const cache = new Map<string, { at: number; workers: PoolWorker[] }>();
 
+/** Apres un echec, on attend avant de reessayer : sinon chaque poll attendait 8 s. */
+const FAILURE_BACKOFF_MS = 60_000;
+const failedAt = new Map<string, number>();
+const inFlight = new Map<string, Promise<PoolWorker[]>>();
+
 /** Lit la liste des sessions d'un pool, avec un cache d'une minute. */
 export async function fetchPoolWorkers(apiUrl: string, timeoutMs = 8000): Promise<PoolWorker[]> {
   const known = cache.get(apiUrl);
   if (known && Date.now() - known.at < CACHE_TTL_MS) return known.workers;
+  if (Date.now() - (failedAt.get(apiUrl) ?? 0) < FAILURE_BACKOFF_MS) return known?.workers ?? [];
 
+  let pending = inFlight.get(apiUrl);
+  if (!pending) {
+    pending = requestPoolWorkers(apiUrl, timeoutMs, known?.workers).finally(() => inFlight.delete(apiUrl));
+    inFlight.set(apiUrl, pending);
+  }
+  return pending;
+}
+
+async function requestPoolWorkers(apiUrl: string, timeoutMs: number, previous?: PoolWorker[]): Promise<PoolWorker[]> {
+  const known = previous ? { workers: previous } : undefined;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(apiUrl, { signal: controller.signal });
-    if (!response.ok) return known?.workers ?? [];
+    if (!response.ok) {
+      failedAt.set(apiUrl, Date.now());
+      return known?.workers ?? [];
+    }
     const payload = await response.json();
     const workers: PoolWorker[] = Array.isArray(payload) ? payload : (payload?.miners ?? []);
     cache.set(apiUrl, { at: Date.now(), workers });
+    failedAt.delete(apiUrl);
     return workers;
   } catch {
+    failedAt.set(apiUrl, Date.now());
     // Pool injoignable : on garde la derniere liste connue plutot que de faire
     // disparaitre les mineurs observes a la moindre coupure reseau.
     return known?.workers ?? [];

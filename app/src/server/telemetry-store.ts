@@ -1,4 +1,10 @@
-import { appendTelemetryPoint, readTelemetryPoints } from './app-store-db';
+import {
+  appendTelemetryPoint,
+  readLatestTelemetryPoint,
+  readRecentTelemetryPoints,
+  readTelemetryPoints,
+  readTelemetrySince as readTelemetrySinceRows,
+} from './app-store-db';
 
 export type MinerSnapshot = {
   ts: number;
@@ -22,6 +28,36 @@ const lastPersistByMiner: Record<string, number> = {};
 export async function readTelemetry(minerId = 'findmyminers-main', orgId = 'public'): Promise<MinerSnapshot[]> {
   const effectiveOrgId = orgId || 'public';
   return readTelemetryPoints(effectiveOrgId, minerId);
+}
+
+/** Points depuis `sinceTs` : lecture bornee, sans charger tout l'historique. */
+export async function readTelemetrySince(minerId: string, orgId: string, sinceTs: number): Promise<MinerSnapshot[]> {
+  return readTelemetrySinceRows(orgId || 'public', minerId, sinceTs);
+}
+
+/** Les `limit` derniers points. */
+export async function readRecentTelemetry(minerId: string, orgId: string, limit: number): Promise<MinerSnapshot[]> {
+  return readRecentTelemetryPoints(orgId || 'public', minerId, limit);
+}
+
+/** Le dernier point connu, ou null. */
+export async function readLatestTelemetry(minerId: string, orgId: string): Promise<MinerSnapshot | null> {
+  return readLatestTelemetryPoint(orgId || 'public', minerId);
+}
+
+/**
+ * Total d'un compteur cumulatif (parts acceptees, rejetees…) sur une serie.
+ * Les mineurs exposent un cumul depuis leur demarrage : additionner les
+ * valeurs, comme avant, comptait chaque part des centaines de fois. On somme
+ * les increments, et un redemarrage (compteur qui retombe) repart de zero.
+ */
+export function sumCounterDeltas(values: number[]): number {
+  let total = 0;
+  for (let i = 1; i < values.length; i++) {
+    const delta = values[i] - values[i - 1];
+    total += delta >= 0 ? delta : values[i];
+  }
+  return total;
 }
 
 export async function appendTelemetry(minerId: string, snapshot: MinerSnapshot, orgId = 'public'): Promise<void> {

@@ -11,7 +11,7 @@
  * restaurer remettrait en veille des mineurs qui tournent.
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { readDashboardConfig, updateDashboardConfig } from '@/server/miner-config';
+import { readDashboardConfig, sanitizeMiners, updateDashboardConfig } from '@/server/miner-config';
 import { requireAuth } from '@/server/saas-auth';
 
 const FORMAT = 'findmyminers-config';
@@ -55,7 +55,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!config || typeof config !== 'object' || !Array.isArray(config.miners)) {
       return res.status(400).json({ error: 'Sauvegarde illisible : aucun mineur dedans.' });
     }
-    const merged = await updateDashboardConfig(config, orgId);
+    const miners = sanitizeMiners(config.miners);
+    if (config.miners.length > 0 && miners.length === 0) {
+      return res.status(400).json({ error: 'Sauvegarde illisible : aucun mineur valide dedans.' });
+    }
+    // L'etat courant de veille ne se restaure jamais (voir plus haut).
+    const { minerPower, ...rest } = config;
+    const merged = await updateDashboardConfig({
+      ...rest,
+      miners,
+      ...(minerPower && typeof minerPower === 'object'
+        ? { minerPower: { schedule: minerPower.schedule, tempo: minerPower.tempo } }
+        : {}),
+    }, orgId);
     return res.status(200).json({ ok: true, miners: merged.miners.length });
   }
 

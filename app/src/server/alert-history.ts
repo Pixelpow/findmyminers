@@ -1,8 +1,8 @@
-import { appendAlertEventRow, readAlertEventRows } from './app-store-db';
+import { appendAlertEventRow, readAlertEventRows, resolveAlertEventRows } from './app-store-db';
 
 export type AlertEvent = {
   ts: number;
-  type: 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'daily-report' | 'maintenance';
+  type: 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'offline' | 'daily-report' | 'maintenance';
   minerId: string;
   minerName: string;
   message: string;
@@ -17,4 +17,9 @@ export async function readAlertHistory(orgId = 'public'): Promise<AlertEvent[]> 
 export async function appendAlertEvent(event: AlertEvent, orgId = 'public'): Promise<void> {
   const effectiveOrgId = orgId || 'public';
   appendAlertEventRow(effectiveOrgId, event);
+}
+
+/** Marque comme resolues les alertes encore ouvertes de ce type, pour ce mineur. */
+export async function markAlertsResolved(orgId: string, minerId: string, type: AlertEvent['type']): Promise<void> {
+  resolveAlertEventRows(orgId || 'public', minerId, type);
 }

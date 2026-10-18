@@ -310,6 +310,20 @@ export async function getAuthContext(req: NextApiRequest) {
   return null;
 }
 
+/**
+ * Organisations que la boucle serveur surveille : en mode local, celle que
+ * l'interface utilise (meme regle que getAuthContext) ; sinon, toutes.
+ */
+export async function listOrgIdsForBackground(): Promise<string[]> {
+  if (process.env.DEMO_MODE === '1') return [];
+  const store = await readStore();
+  if (process.env.LOCAL_MODE === '1') {
+    const lastSession = [...store.sessions].sort((a, b) => b.createdAt - a.createdAt)[0];
+    return [process.env.LOCAL_ORG_ID || lastSession?.orgId || store.organizations[0]?.id || 'public'];
+  }
+  return store.organizations.map((org) => org.id);
+}
+
 export async function switchSessionOrganization(req: NextApiRequest, res: NextApiResponse, orgId: string) {
   const cookies = parseCookies(req);
   const token = cookies[SESSION_COOKIE];

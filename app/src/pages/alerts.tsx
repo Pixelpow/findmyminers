@@ -10,7 +10,7 @@ import { InsightsTabs } from '@/components/PageTabs';
 
 type AlertEvent = {
   ts: number;
-  type: 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'daily-report' | 'maintenance';
+  type: 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'offline' | 'daily-report' | 'maintenance';
   minerId: string;
   minerName: string;
   message: string;
@@ -18,6 +18,7 @@ type AlertEvent = {
 };
 
 const TYPE_META: Record<string, { label: string; labelEn: string; chip: string; dot: string }> = {
+  offline: { label: 'HORS LIGNE', labelEn: 'OFFLINE', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   thermal: { label: 'THERMIQUE', labelEn: 'THERMAL', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   'pool-down': { label: 'POOL HS', labelEn: 'POOL DOWN', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   'hashrate-drop': { label: 'HASHRATE', labelEn: 'HASHRATE', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
@@ -71,7 +72,7 @@ export default function AlertsPage() {
     return counts;
   }, [events]);
 
-  const criticalCount = events.filter((event) => event.type === 'thermal' || event.type === 'pool-down').length;
+  const criticalCount = events.filter((event) => event.type === 'thermal' || event.type === 'pool-down' || event.type === 'offline').length;
   const resolvedCount = events.filter((event) => event.resolved).length;
   const unresolvedCount = Math.max(events.length - resolvedCount, 0);
 

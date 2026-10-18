@@ -1,7 +1,17 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { average, getPointsForRange, readTelemetry } from '@/server/telemetry-store';
-import { resolveMinerId } from '@/server/miner-config';
+import { average, rangeToMs, readTelemetrySince, sumCounterDeltas, type MinerSnapshot } from '@/server/telemetry-store';
+import { MinerNotFoundError, resolveMinerId } from '@/server/miner-config';
 import { requireAuth } from '@/server/saas-auth';
+
+/** Assez pour un graphique net sur un ecran 4K, sans envoyer des Mo de JSON. */
+const MAX_CHART_POINTS = 1_500;
+
+/** Garde des points regulierement espaces (le premier et le dernier compris). */
+function thin(points: MinerSnapshot[], maxPoints: number): MinerSnapshot[] {
+  if (points.length <= maxPoints) return points;
+  const step = (points.length - 1) / (maxPoints - 1);
+  return Array.from({ length: maxPoints }, (_, i) => points[Math.round(i * step)]);
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
@@ -16,16 +26,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const compareRange = typeof req.query.compareRange === 'string' ? req.query.compareRange : '7d';
     const minerId = await resolveMinerId(typeof req.query.minerId === 'string' ? req.query.minerId : undefined, auth.organization.id);
 
-    const all = await readTelemetry(minerId, auth.organization.id);
-    const points = getPointsForRange(all, range);
-    const comparePoints = getPointsForRange(all, compareRange);
+    // Une seule lecture, bornee a la plus longue des deux plages.
+    const now = Date.now();
+    const rangeStart = now - rangeToMs(range);
+    const compareStart = now - rangeToMs(compareRange);
+    const all = await readTelemetrySince(minerId, auth.organization.id, Math.min(rangeStart, compareStart));
+    const points = all.filter((point) => point.ts >= rangeStart);
+    const comparePoints = all.filter((point) => point.ts >= compareStart);
 
     const avgHashrate = average(points.map((point) => point.hashrateTHs));
     const avgTemp = average(points.map((point) => point.tempAvg));
     const avgPower = average(points.map((point) => point.powerW));
-    const rejectedTotal = points.reduce((sum, point) => sum + point.rejected, 0);
-    const acceptedTotal = points.reduce((sum, point) => sum + point.accepted, 0);
-    const staleTotal = points.reduce((sum, point) => sum + point.stale, 0);
+    const rejectedTotal = sumCounterDeltas(points.map((point) => point.rejected));
+    const acceptedTotal = sumCounterDeltas(points.map((point) => point.accepted));
+    const staleTotal = sumCounterDeltas(points.map((point) => point.stale));
 
     const uptimeRatio = points.length
       ? points.filter((point) => point.poolAlive).length / points.length
@@ -38,7 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       minerId,
       range,
       compareRange,
-      points,
+      points: thin(points, MAX_CHART_POINTS),
       stats: {
         avgHashrate,
         avgTemp,
@@ -52,6 +66,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       },
     });
   } catch (error: any) {
+    if (error instanceof MinerNotFoundError) return res.status(404).json({ error: error.message });
     res.status(500).json({ error: error.message || 'Failed to read history' });
   }
 }

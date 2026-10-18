@@ -9,6 +9,7 @@ import { controlMiner, isActionSupported, getDriverForMiner, type DriverActionNa
 import type { MinerNode } from '@/server/miner-config';
 import { appendMinerEvent } from '@/server/event-history';
 import { enqueueAgentCommand } from '@/server/command-queue';
+import { checkHardwareValue } from '@/server/hardware-limits';
 
 /** Action names accepted by the control endpoints (= driver capabilities). */
 export type MinerActionName = DriverActionName;
@@ -61,11 +62,15 @@ export async function executeMinerAction(args: {
   action: MinerActionName;
   value?: string;
 }): Promise<{ ok: true; queued?: boolean; commandId?: string }> {
-  const { miner, orgId, action, value } = args;
+  const { miner, orgId, action } = args;
 
   if (!isActionSupported(miner, action)) {
     throw new Error(unsupportedReason(miner, action));
   }
+
+  // Bornes materielles : aucune valeur hors plage ne part vers un mineur,
+  // quelle que soit la route qui l'a demandee.
+  const value = checkHardwareValue({ miner, orgId, action, value: args.value });
 
   // Agent-managed miners: queue the command for the on-prem agent instead of
   // trying (and failing) to reach the LAN directly from the server.

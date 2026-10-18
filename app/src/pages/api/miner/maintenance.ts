@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireAuth } from '@/server/saas-auth';
-import { readDashboardConfig, writeDashboardConfig } from '@/server/miner-config';
+import { mutateDashboardConfig } from '@/server/miner-config';
 
 /**
  * POST /api/miner/maintenance
@@ -21,14 +21,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'Missing minerId' });
   }
 
-  const config = await readDashboardConfig(orgId);
-  const minerIndex = config.miners.findIndex((m) => m.id === minerId);
-  if (minerIndex === -1) {
+  const now = Date.now();
+  let found = false;
+  await mutateDashboardConfig(orgId, (config) => {
+    const miner = config.miners.find((m) => m.id === minerId);
+    if (!miner) return;
+    miner.lastMaintenanceTs = now;
+    found = true;
+  });
+  if (!found) {
     return res.status(404).json({ error: 'Miner not found' });
   }
 
-  config.miners[minerIndex].lastMaintenanceTs = Date.now();
-  await writeDashboardConfig(config, orgId);
-
-  return res.status(200).json({ ok: true, lastMaintenanceTs: config.miners[minerIndex].lastMaintenanceTs });
+  return res.status(200).json({ ok: true, lastMaintenanceTs: now });
 }

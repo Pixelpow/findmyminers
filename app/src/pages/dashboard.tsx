@@ -110,6 +110,7 @@ type AlertEvent = {
 };
 
 const FEED_TONES: Record<string, { label: string; labelEn: string; chip: string; dot: string }> = {
+  offline: { label: 'HORS LIGNE', labelEn: 'OFFLINE', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   'pool-down': { label: 'POOL HS', labelEn: 'POOL DOWN', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   thermal: { label: 'THERMIQUE', labelEn: 'THERMAL', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
   'hashrate-drop': { label: 'HASHRATE', labelEn: 'HASHRATE', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
@@ -156,23 +157,37 @@ type SortKey = 'name' | 'hashrate' | 'temp' | 'power' | 'efficiency' | 'health';
  * La veille se leve toute seule a la fin d'un creneau du calendrier ;
  * l'arret, lui, ne se leve que d'ici.
  */
+/**
+ * Cible tactile des boutons d'action d'une ligne : 40 px sur mobile (sous
+ * 24 px, avant, trois icones collees se touchaient au doigt), compacte au
+ * pointeur.
+ */
+const ACTION_BUTTON = 'focus-ring inline-flex items-center justify-center rounded min-w-10 min-h-10 md:min-w-7 md:min-h-7';
+
 function PowerButton({ miner, onChange }: { miner: FleetMiner; onChange: (m: FleetMiner, mode: 'mining' | 'idle' | 'stopped') => Promise<void> }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
   const mode = miner.powerMode || 'mining';
   const next = mode === 'mining' ? 'idle' : mode === 'idle' ? 'stopped' : 'mining';
 
-  const label = mode === 'mining'
-    ? t('Mettre en veille', 'Set idle')
-    : mode === 'idle'
-      ? t('En veille — cliquer pour arrêter', 'Idle — click to stop')
-      : t('Arrêté — cliquer pour reprendre', 'Stopped — click to resume');
+  const label = confirm
+    ? next === 'idle'
+      ? t(`Toucher encore pour mettre ${miner.name} en veille`, `Tap again to set ${miner.name} idle`)
+      : t(`Toucher encore pour arrêter ${miner.name}`, `Tap again to stop ${miner.name}`)
+    : mode === 'mining'
+      ? t(`Mettre ${miner.name} en veille`, `Set ${miner.name} idle`)
+      : mode === 'idle'
+        ? t(`${miner.name} en veille — toucher pour arrêter`, `${miner.name} idle — tap to stop`)
+        : t(`${miner.name} arrêté — toucher pour reprendre`, `${miner.name} stopped — tap to resume`);
 
-  const tone = mode === 'mining'
-    ? 'text-slate-600 hover:text-amber-400'
-    : mode === 'idle'
-      ? 'text-amber-400 hover:text-rose-400'
-      : 'text-rose-400 hover:text-emerald-400';
+  const tone = confirm
+    ? 'text-rose-400 bg-rose-500/10 border border-rose-500/30'
+    : mode === 'mining'
+      ? 'text-slate-600 hover:text-amber-400'
+      : mode === 'idle'
+        ? 'text-amber-400 hover:text-rose-400'
+        : 'text-rose-400 hover:text-emerald-400';
 
   return (
     <button
@@ -180,10 +195,19 @@ function PowerButton({ miner, onChange }: { miner: FleetMiner; onChange: (m: Fle
       disabled={busy}
       onClick={async (e) => {
         e.stopPropagation();
+        if (busy) return;
+        // Ralentir ou arreter un mineur se confirme (double toucher), comme le
+        // redemarrage ; reprendre est sans risque et part tout de suite.
+        if (next !== 'mining' && !confirm) {
+          setConfirm(true);
+          setTimeout(() => setConfirm(false), 3000);
+          return;
+        }
+        setConfirm(false);
         setBusy(true);
         try { await onChange(miner, next); } finally { setBusy(false); }
       }}
-      className={`focus-ring p-1.5 rounded transition-colors disabled:opacity-40 ${tone}`}
+      className={`${ACTION_BUTTON} transition-colors disabled:opacity-40 ${tone}`}
       aria-label={label}
       title={label}
     >
@@ -218,7 +242,7 @@ function RebootButton({ miner, onReboot }: { miner: FleetMiner; onReboot: (m: Fl
       disabled={busy}
       title={confirm ? t('Clique pour confirmer le redémarrage', 'Click to confirm reboot') : t('Redémarrer ce mineur', 'Reboot this miner')}
       aria-label={`${t('Redémarrer', 'Reboot')} ${miner.name}`}
-      className={`focus-ring p-1 rounded transition-all ${
+      className={`${ACTION_BUTTON} transition-all ${
         confirm
           ? 'text-rose-400 bg-rose-500/10 border border-rose-500/30 opacity-100'
           : 'text-slate-600 hover:text-white'
@@ -255,7 +279,7 @@ function DeleteButton({ miner, onRemove }: { miner: FleetMiner; onRemove: (m: Fl
       disabled={busy}
       title={confirm ? t('Clique pour confirmer la suppression', 'Click to confirm removal') : t('Retirer ce mineur de la flotte', 'Remove this miner from the fleet')}
       aria-label={`${t('Retirer', 'Remove')} ${miner.name}`}
-      className={`focus-ring p-1 rounded transition-all ${
+      className={`${ACTION_BUTTON} transition-all ${
         confirm
           ? 'text-rose-400 bg-rose-500/10 border border-rose-500/30 opacity-100'
           : 'text-slate-600 hover:text-rose-400'
@@ -296,7 +320,9 @@ export default function DashboardPage() {
 
   // cacheKey 'fleet' renders the last known data instantly when navigating
   // back to this tab; the poll then refreshes it in the background.
-  const { data: fleetData, refetch } = useSmartPolling(fetchFleet, { intervalMs: 3_000, cacheKey: 'fleet' });
+  // 5 s : au-dela du cache serveur (4 s), chaque requete obtient une mesure
+  // fraiche sans faire interroger le materiel plus souvent que necessaire.
+  const { data: fleetData, refetch } = useSmartPolling(fetchFleet, { intervalMs: 5_000, cacheKey: 'fleet' });
   const loading = !fleetData;
 
   // Profitability (60s)
@@ -925,7 +951,7 @@ export default function DashboardPage() {
                     <span className="truncate">{miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}</span>
                   </div>
 
-                  <div className="mt-3 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                  <div className="mt-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                     <PowerButton miner={miner} onChange={handlePower} />
                     <RebootButton miner={miner} onReboot={handleReboot} />
                     <DeleteButton miner={miner} onRemove={handleRemove} />

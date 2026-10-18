@@ -7,6 +7,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  // En mode local, une session ouverte ici prendrait le pas sur l'organisation
+  // locale (voir getAuthContext).
+  if (process.env.LOCAL_MODE === '1') {
+    return res.status(404).json({ error: 'Comptes désactivés en mode local.' });
+  }
+
   if (isRateLimited(req, { maxAttempts: 5, windowMs: 60_000 })) {
     return res.status(429).json({ error: 'Too many login attempts. Please try again later.' });
   }

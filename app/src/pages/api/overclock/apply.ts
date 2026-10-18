@@ -11,7 +11,8 @@ import { requireAuth } from '@/server/saas-auth';
 import { readDashboardConfig } from '@/server/miner-config';
 import { applyOverclock } from '@/server/overclock-apply';
 import { watchOverclock } from '@/server/overclock-guard';
-import { TIER_ORDER, type OcTier, detectChipFamily, resolveProfile } from '@/lib/overclock';
+import { chipFamilyFor } from '@/server/hardware-limits';
+import { TIER_ORDER, type OcTier, resolveProfile } from '@/lib/overclock';
 
 const MAX_MINERS = 100;
 
@@ -73,7 +74,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // surveillance thermique. Un undervolt manuel n'est pas surveillé :
       // le « corriger » vers Équilibré le ferait chauffer davantage.
       if (outcome.ok) {
-        const factoryMHz = resolveProfile(detectChipFamily({ chipType: chipByMiner[minerId], model: miner.model }), 'balanced').freqMHz;
+        const factoryMHz = resolveProfile(chipFamilyFor(miner, orgId, chipByMiner[minerId]), 'balanced').freqMHz;
         watchOverclock(orgId, minerId, custom ? (custom.freqMHz > factoryMHz ? 'custom' : 'balanced') : tier);
       }
       return { minerId, name: miner.name, ...outcome };

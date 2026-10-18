@@ -225,21 +225,47 @@ export default function PoolsPage() {
     })();
   }, [showAdd]);
 
-  // Catalog persists per browser so it survives tab switches and reloads.
-  // Loading must happen post-hydration (not in a lazy initializer): the SSR
-  // markup is rendered without localStorage, so reading it during the first
-  // client render would cause a hydration mismatch.
+  // Le catalogue vit dans la configuration du serveur : il suit sur le
+  // telephone et entre dans la sauvegarde. Avant, il ne vivait que dans ce
+  // navigateur ; un catalogue local d'avant est migre au premier chargement.
+  // Le chargement se fait apres l'hydratation : le rendu serveur n'a ni
+  // localStorage ni configuration.
   useEffect(() => {
+    let cancelled = false;
+    let local: Pool[] | null = null;
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) setPools(JSON.parse(raw) as Pool[]);
+      if (raw) local = JSON.parse(raw) as Pool[];
     } catch { /* ignore */ }
-    setHydrated(true);
+    (async () => {
+      try {
+        const res = await fetch('/api/miner/config');
+        const config = res.ok ? await res.json() as { poolCatalog?: Pool[] } : null;
+        if (cancelled) return;
+        if (Array.isArray(config?.poolCatalog) && config.poolCatalog.length) setPools(config.poolCatalog);
+        else if (local?.length) setPools(local);
+      } catch {
+        if (!cancelled && local?.length) setPools(local);
+      }
+      if (!cancelled) setHydrated(true);
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
     try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(pools)); } catch { /* ignore */ }
+    // Enregistrement groupe : une frappe dans le formulaire ne declenche pas
+    // une ecriture par caractere. La latence mesuree n'est pas conservee.
+    const timer = setTimeout(() => {
+      const poolCatalog = pools.map(({ ping: _ping, ...pool }) => pool);
+      void fetch('/api/miner/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ poolCatalog }),
+      }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
   }, [pools, hydrated]);
 
   const filtered = useMemo(() => {

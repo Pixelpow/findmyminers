@@ -26,11 +26,28 @@ async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response
   }
 }
 
+/** Apres un echec, on attend avant de reessayer : sinon chaque poll attendait 8 s. */
+const FAILURE_BACKOFF_MS = 60 * 1000;
+let lastFailureAt = 0;
+/** Une seule requete a la fois : les mineurs de la flotte la partagent. */
+let inFlight: Promise<{ priceEur: number; priceUsd: number; difficulty: number }> | null = null;
+
 export async function getCryptoData(): Promise<{ priceEur: number; priceUsd: number; difficulty: number }> {
   if (cryptoCache && Date.now() - cryptoCache.fetchedAt < CACHE_TTL_MS) {
     return { priceEur: cryptoCache.priceEur, priceUsd: cryptoCache.priceUsd, difficulty: cryptoCache.difficulty };
   }
+  if (Date.now() - lastFailureAt < FAILURE_BACKOFF_MS) {
+    return cryptoCache
+      ? { priceEur: cryptoCache.priceEur, priceUsd: cryptoCache.priceUsd, difficulty: cryptoCache.difficulty }
+      : { priceEur: 0, priceUsd: 0, difficulty: 1 };
+  }
+  if (!inFlight) {
+    inFlight = fetchCryptoData().finally(() => { inFlight = null; });
+  }
+  return inFlight;
+}
 
+async function fetchCryptoData(): Promise<{ priceEur: number; priceUsd: number; difficulty: number }> {
   try {
     const [priceRes, diffRes] = await Promise.all([
       fetchWithTimeout('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd,eur'),
@@ -50,7 +67,8 @@ export async function getCryptoData(): Promise<{ priceEur: number; priceUsd: num
 
     cryptoCache = { priceEur, priceUsd, difficulty, fetchedAt: Date.now() };
     return { priceEur, priceUsd, difficulty };
-  } catch (error) {
+  } catch {
+    lastFailureAt = Date.now();
     // Return last cached data if available, otherwise defaults
     if (cryptoCache) {
       return { priceEur: cryptoCache.priceEur, priceUsd: cryptoCache.priceUsd, difficulty: cryptoCache.difficulty };

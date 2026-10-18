@@ -8,29 +8,14 @@
  *
  * Hashrate is reported in GH/s by AxeOS.
  */
-import http from 'http';
-// Import direct du module feuille : passer par './discover-miners' creait un
+// Import direct des modules feuilles : passer par './discover-miners' creait un
 // cycle (drivers/index -> axeos-driver -> axeos -> discover-miners -> drivers),
 // qui laissait un driver non initialise dans le registre selon l'ordre de
 // chargement, et faisait echouer la detection sans aucun message d'erreur.
 import { normaliseName } from './drivers/device-names';
+// Transport partage : echeance globale comprise (voir httpGetJson).
+import { httpGetJson } from './drivers/transport';
 import type { MinerSnapshot } from './telemetry-store';
-
-/* ---------- low-level HTTP helper ---------- */
-
-function httpGetJson(url: string, timeoutMs = 5000): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const req = http.get(url, { timeout: timeoutMs }, (res) => {
-      let data = '';
-      res.on('data', (chunk: Buffer | string) => { data += chunk; });
-      res.on('end', () => {
-        try { resolve(JSON.parse(data)); } catch { reject(new Error('Invalid JSON')); }
-      });
-    });
-    req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
-    req.on('error', reject);
-  });
-}
 
 /* ---------- types ---------- */
 

@@ -36,6 +36,8 @@ export type AlertSettings = {
   reportHourLocal: number;
   autoMaintenanceEnabled: boolean;
   maintenanceTempC: number;
+  /** Langue des messages envoyes (Discord, Telegram, push) : celle de l'interface. */
+  language?: 'fr' | 'en';
 };
 
 export type NightSchedule = {
@@ -108,6 +110,11 @@ export type DashboardConfig = {
   /** Veille et arret des mineurs, a la main ou par creneaux. */
   minerPower?: MinerPowerConfig;
   walletAddresses?: string[];
+  /**
+   * Catalogue des pools enregistres (page Pools). Il vivait dans le seul
+   * navigateur : absent du telephone et de la sauvegarde.
+   */
+  poolCatalog?: Array<{ id: string; name: string; algorithm: string; url: string; username: string; password: string }>;
 };
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -143,13 +150,86 @@ const defaultConfig: DashboardConfig = {
   },
 };
 
+/**
+ * Erreur levee quand un identifiant precis ne designe aucune machine active.
+ * Les routes la traduisent en 404 : jamais en « une autre machine ».
+ */
+export class MinerNotFoundError extends Error {}
+
+/** Copie de la derniere version saine de la configuration. */
+const BACKUP_SUFFIX = '.bak';
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * rename() avec quelques reprises : sous Windows, un antivirus ou l'indexeur
+ * peut tenir le fichier ouvert une fraction de seconde (EPERM, EBUSY).
+ */
+async function replaceFile(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 5 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw error;
+      await sleep(40 * (attempt + 1));
+    }
+  }
+}
+
+/**
+ * Ecriture atomique : fichier temporaire, puis renommage. Un arret brutal
+ * pendant l'ecriture laisse l'ancienne version intacte, jamais un fichier a
+ * moitie ecrit. La version remplacee, si elle etait saine, devient la
+ * sauvegarde .bak.
+ */
+async function writeConfigFile(config: DashboardConfig, orgId: string): Promise<void> {
+  const configFile = configFileForOrg(orgId);
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const tmpFile = `${configFile}.${process.pid}.tmp`;
+  await fs.writeFile(tmpFile, JSON.stringify(config, null, 2), 'utf-8');
+  const previous = await fs.readFile(configFile, 'utf-8').catch(() => null);
+  if (previous) {
+    try {
+      JSON.parse(previous);
+      await fs.writeFile(configFile + BACKUP_SUFFIX, previous, 'utf-8');
+    } catch {
+      // Version precedente deja corrompue : on garde l'ancienne sauvegarde.
+    }
+  }
+  await replaceFile(tmpFile, configFile);
+}
+
+/**
+ * File d'attente par organisation : une seule lecture-modification-ecriture
+ * a la fois. Sans elle, deux ecritures simultanees (veille d'un mineur et
+ * ajout d'un autre, par exemple) se perdaient l'une l'autre.
+ */
+const configQueues = new Map<string, Promise<unknown>>();
+
+function withConfigLock<T>(orgId: string, task: () => Promise<T>): Promise<T> {
+  const previous = configQueues.get(orgId) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(task);
+  configQueues.set(orgId, run.catch(() => undefined));
+  return run;
+}
+
 async function ensureConfigFile(orgId: string) {
   const configFile = configFileForOrg(orgId);
   await fs.mkdir(DATA_DIR, { recursive: true });
   try {
     await fs.access(configFile);
   } catch {
-    await fs.writeFile(configFile, JSON.stringify(defaultConfig, null, 2), 'utf-8');
+    await writeConfigFile(defaultConfig, orgId);
+  }
+}
+
+async function readJsonConfig(file: string): Promise<DashboardConfig | null> {
+  try {
+    return JSON.parse(await fs.readFile(file, 'utf-8')) as DashboardConfig;
+  } catch {
+    return null;
   }
 }
 
@@ -157,39 +237,90 @@ export async function readDashboardConfig(orgId = 'public'): Promise<DashboardCo
   const effectiveOrgId = orgId || 'public';
   const configFile = configFileForOrg(effectiveOrgId);
   await ensureConfigFile(effectiveOrgId);
-  const raw = await fs.readFile(configFile, 'utf-8');
-  try {
-    const parsed = JSON.parse(raw) as DashboardConfig;
-    return {
-      ...defaultConfig,
-      ...parsed,
-      alerts: {
-        ...defaultConfig.alerts,
-        ...(parsed.alerts || {}),
-      },
-      profitability: {
-        ...defaultConfig.profitability,
-        ...(parsed.profitability || {}),
-      },
-      ui: {
-        ...defaultConfig.ui,
-        ...(parsed.ui || {}),
-      },
-      miners: Array.isArray(parsed.miners) ? parsed.miners : defaultConfig.miners,
-    };
-  } catch {
-    return defaultConfig;
+  let parsed = await readJsonConfig(configFile);
+  if (!parsed) {
+    // Fichier tronque ou corrompu : on repart de la derniere version saine.
+    // Renvoyer les valeurs par defaut, comme avant, effacait toute la flotte
+    // a la premiere ecriture suivante.
+    parsed = await readJsonConfig(configFile + BACKUP_SUFFIX);
+    if (!parsed) {
+      throw new Error(`Configuration illisible : ${path.basename(configFile)} est corrompu et aucune sauvegarde saine n'existe (${path.basename(configFile)}${BACKUP_SUFFIX}).`);
+    }
+    console.error(`[config] ${path.basename(configFile)} illisible : lecture de la sauvegarde ${path.basename(configFile)}${BACKUP_SUFFIX}.`);
   }
+  return {
+    ...defaultConfig,
+    ...parsed,
+    alerts: {
+      ...defaultConfig.alerts,
+      ...(parsed.alerts || {}),
+    },
+    profitability: {
+      ...defaultConfig.profitability,
+      ...(parsed.profitability || {}),
+    },
+    ui: {
+      ...defaultConfig.ui,
+      ...(parsed.ui || {}),
+    },
+    miners: Array.isArray(parsed.miners) ? parsed.miners : defaultConfig.miners,
+  };
 }
 
 export async function writeDashboardConfig(config: DashboardConfig, orgId = 'public'): Promise<void> {
   const effectiveOrgId = orgId || 'public';
-  const configFile = configFileForOrg(effectiveOrgId);
-  await ensureConfigFile(effectiveOrgId);
-  await fs.writeFile(configFile, JSON.stringify(config, null, 2), 'utf-8');
+  await withConfigLock(effectiveOrgId, () => writeConfigFile(config, effectiveOrgId));
 }
 
 export async function updateDashboardConfig(partial: Partial<DashboardConfig>, orgId = 'public'): Promise<DashboardConfig> {
+  const effectiveOrgId = orgId || 'public';
+  return withConfigLock(effectiveOrgId, () => mergeAndWriteConfig(partial, effectiveOrgId));
+}
+
+/**
+ * Lecture-modification-ecriture sous verrou, pour les changements qui partent
+ * de l'etat courant (« ce mineur-la, ce champ-la »).
+ */
+export async function mutateDashboardConfig(
+  orgId: string,
+  mutate: (config: DashboardConfig) => DashboardConfig | void,
+): Promise<DashboardConfig> {
+  const effectiveOrgId = orgId || 'public';
+  return withConfigLock(effectiveOrgId, async () => {
+    const config = await readDashboardConfig(effectiveOrgId);
+    const next = mutate(config) || config;
+    await writeConfigFile(next, effectiveOrgId);
+    return next;
+  });
+}
+
+/**
+ * Garde les seules entrees de mineur bien formees. Une config ou une
+ * sauvegarde mal formee faisait sinon tomber toutes les pages qui lisent la
+ * flotte.
+ */
+export function sanitizeMiners(list: unknown): MinerNode[] {
+  if (!Array.isArray(list)) return [];
+  const protocols: MinerProtocol[] = ['cgminer', 'axeos', 'whatsminer', 'antminer', 'thoros'];
+  return list.flatMap((entry): MinerNode[] => {
+    if (!entry || typeof entry !== 'object') return [];
+    const m = entry as Record<string, unknown>;
+    const port = Number(m.port);
+    if (typeof m.id !== 'string' || !m.id || typeof m.ip !== 'string' || !m.ip) return [];
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return [];
+    return [{
+      ...(m as unknown as MinerNode),
+      id: m.id,
+      ip: m.ip.trim(),
+      port,
+      name: typeof m.name === 'string' && m.name.trim() ? m.name.trim() : m.ip,
+      enabled: m.enabled !== false,
+      protocol: protocols.includes(m.protocol as MinerProtocol) ? (m.protocol as MinerProtocol) : undefined,
+    }];
+  });
+}
+
+async function mergeAndWriteConfig(partial: Partial<DashboardConfig>, orgId: string): Promise<DashboardConfig> {
   const current = await readDashboardConfig(orgId);
   const nextMiners = partial.miners ?? current.miners;
   const requestedSelectedMinerId = typeof partial.selectedMinerId === 'string' ? partial.selectedMinerId : current.selectedMinerId;
@@ -242,19 +373,28 @@ export async function updateDashboardConfig(partial: Partial<DashboardConfig>, o
       : current.walletAddresses,
     miners: nextMiners,
   };
-  await writeDashboardConfig(merged, orgId);
+  await writeConfigFile(merged, orgId);
   return merged;
 }
 
+/**
+ * Le mineur designe par `minerId`. Sans identifiant, le mineur selectionne
+ * (ou a defaut le premier actif). Un identifiant precis qui ne correspond a
+ * rien leve MinerNotFoundError : il ne doit JAMAIS viser une autre machine,
+ * ni pour l'affichage, ni surtout pour une commande.
+ */
 export async function getMinerById(minerId?: string, orgId = 'public'): Promise<MinerNode> {
   const config = await readDashboardConfig(orgId);
-  const effectiveId = minerId || config.selectedMinerId;
-  const found = config.miners.find((miner) => miner.id === effectiveId && miner.enabled);
-  if (found) return found;
+  if (minerId) {
+    const found = config.miners.find((miner) => miner.id === minerId && miner.enabled);
+    if (!found) throw new MinerNotFoundError(`Mineur « ${minerId} » introuvable ou désactivé.`);
+    return found;
+  }
 
-  const fallback = config.miners.find((miner) => miner.enabled);
-  if (!fallback) throw new Error('No enabled miner configured');
-  return fallback;
+  const selected = config.miners.find((miner) => miner.id === config.selectedMinerId && miner.enabled)
+    ?? config.miners.find((miner) => miner.enabled);
+  if (!selected) throw new MinerNotFoundError('Aucun mineur actif configuré.');
+  return selected;
 }
 
 export async function resolveMinerId(minerId?: string, orgId = 'public'): Promise<string> {

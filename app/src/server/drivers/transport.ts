@@ -98,18 +98,41 @@ export function tcpPortOpen(ip: string, port: number, timeoutMs = 400): Promise<
   });
 }
 
-/** GET a JSON document. Resolves to `null` on any error. */
+/** Plafond d'une reponse de mineur : quelques Ko en pratique. */
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+/**
+ * GET a JSON document. Resolves to `null` on any error.
+ *
+ * L'option `timeout` de http ne mesure que l'inactivite du socket : un corps
+ * qui arrive au compte-gouttes, ou une connexion coupee en plein corps, y
+ * echappe et la requete pendait indefiniment. Une echeance globale borne
+ * desormais la requete entiere.
+ */
 export function httpGetJson(url: string, timeoutMs = DEFAULT_HTTP_TIMEOUT_MS): Promise<any | null> {
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: any | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      resolve(value);
+    };
     const req = http.get(url, { timeout: timeoutMs }, (res) => {
       let data = '';
-      res.on('data', (chunk: Buffer | string) => { data += chunk; });
-      res.on('end', () => {
-        try { resolve(JSON.parse(data)); } catch { resolve(null); }
+      res.on('data', (chunk: Buffer | string) => {
+        data += chunk;
+        if (data.length > MAX_RESPONSE_BYTES) { req.destroy(); finish(null); }
       });
+      res.on('end', () => {
+        try { finish(JSON.parse(data)); } catch { finish(null); }
+      });
+      res.on('aborted', () => finish(null));
+      res.on('error', () => finish(null));
     });
-    req.on('timeout', () => { req.destroy(); resolve(null); });
-    req.on('error', () => resolve(null));
+    const deadline = setTimeout(() => { req.destroy(); finish(null); }, timeoutMs);
+    req.on('timeout', () => { req.destroy(); finish(null); });
+    req.on('error', () => finish(null));
   });
 }
 
@@ -124,6 +147,14 @@ export function httpJsonRequest(
   timeoutMs = DEFAULT_HTTP_TIMEOUT_MS,
 ): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (error: Error | null, value?: { status: number; body: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      if (error) reject(error);
+      else resolve(value as { status: number; body: string });
+    };
     const payload = body === undefined ? '' : JSON.stringify(body);
     const u = new URL(url);
     const req = http.request(
@@ -140,19 +171,32 @@ export function httpJsonRequest(
       },
       (res) => {
         let data = '';
-        res.on('data', (chunk) => { data += chunk; });
+        res.on('data', (chunk) => {
+          data += chunk;
+          if (data.length > MAX_RESPONSE_BYTES) {
+            req.destroy();
+            done(new Error(`Réponse trop volumineuse pour ${method} ${url}`));
+          }
+        });
         res.on('end', () => {
           const status = res.statusCode || 0;
           if (status >= 200 && status < 300) {
-            resolve({ status, body: data });
+            done(null, { status, body: data });
           } else {
-            reject(new Error(`HTTP ${status} for ${method} ${url}: ${data.slice(0, 200)}`));
+            done(new Error(`HTTP ${status} for ${method} ${url}: ${data.slice(0, 200)}`));
           }
         });
+        res.on('aborted', () => done(new Error(`Connexion coupée pendant ${method} ${url}`)));
+        res.on('error', (err) => done(err));
       },
     );
-    req.on('timeout', () => { req.destroy(); reject(new Error(`Timeout on ${method} ${url}`)); });
-    req.on('error', (err) => reject(err));
+    // Echeance globale : voir httpGetJson.
+    const deadline = setTimeout(() => {
+      req.destroy();
+      done(new Error(`Timeout on ${method} ${url}`));
+    }, timeoutMs);
+    req.on('timeout', () => { req.destroy(); done(new Error(`Timeout on ${method} ${url}`)); });
+    req.on('error', (err) => done(err));
     if (payload) req.write(payload);
     req.end();
   });

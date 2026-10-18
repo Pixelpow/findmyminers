@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { readDashboardConfig, updateDashboardConfig } from '@/server/miner-config';
+import { readDashboardConfig, sanitizeMiners, updateDashboardConfig } from '@/server/miner-config';
 import { requireAuth } from '@/server/saas-auth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -50,6 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           seenIds.add(m.id);
           seenIps.add(m.ip);
         }
+        partial.miners = sanitizeMiners(partial.miners);
       }
 
       const updated = await updateDashboardConfig(partial, auth.organization.id);

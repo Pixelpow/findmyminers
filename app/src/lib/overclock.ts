@@ -149,6 +149,13 @@ export const CHIP_FREQ_RANGE: Record<ChipFamily, { min: number; max: number }> =
 export const VOLTAGE_MIN_MV = 1000;
 
 /**
+ * Ventilation minimale acceptee pour une consigne manuelle (%).
+ * Une consigne manuelle coupe la regulation automatique du firmware : en
+ * dessous de ce seuil, une puce poussee chauffe en quelques minutes.
+ */
+export const FAN_MIN_PERCENT = 20;
+
+/**
  * Tension de coeur minimale, par puce.
  *
  * Le plancher unique de 1000 mV vaut pour les Bitaxe, mais il est plus HAUT

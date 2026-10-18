@@ -340,7 +340,7 @@ body {
 }
 .focus-ring:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px #FF9900;
+  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--focus-ring-color, #FF9900);
 }
 
 /* ── NOVA status glows ── */
@@ -1575,6 +1575,17 @@ body {
   animation: pullRefreshSpin 0.8s linear infinite;
 }
 /* ── Onglets de page : soulignement orange qui glisse (framer-motion) ── */
+/*
+ * Grilles a une colonne : la colonne implicite d'une grille se dimensionne sur
+ * le contenu le plus large qu'elle ne peut pas couper (barre d'onglets, adresse
+ * BTC tronquee, URL de pool). Sur mobile, tout le contenu debordait alors a
+ * droite, rogne par la page. minmax(0, 1fr) laisse la colonne retrecir a la
+ * largeur de l'ecran ; les grilles a colonnes explicites ne sont pas touchees.
+ */
+.grid:not([class*="grid-cols-"]):not([class*="grid-flow-col"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .page-tabs {
   display: flex;
   gap: 4px;
@@ -2105,7 +2116,30 @@ body {
   --color-blue-300: #1D4ED8;
   --color-blue-400: #2563EB;
   --color-blue-500: #2563EB;
+  /* Teintes claires que les themes sombres emploient comme couleur de texte
+     (avertissement de risque materiel d'Overclock, confirmation « Tout
+     reinitialiser ») : en theme clair elles disparaissaient sur le fond
+     (contraste 1,1:1). Elles deviennent les plus foncees. Aucune n'est
+     employee comme fond. */
+  --color-rose-100: #6E1A15;
+  --color-rose-200: #8E211B;
+  --color-amber-100: #5E3300;
+  --color-amber-200: #6E3B00;
+  --color-emerald-100: #0A4D2A;
+  --color-emerald-200: #0E5E34;
+  --color-blue-200: #1E3A8A;
+  /* Anneau de focus clavier : l'orange se perdait sur l'acier clair. */
+  --focus-ring-color: #1E1E1E;
 }
+:root[data-theme="titane"] :focus-visible { outline-color: #1E1E1E; }
+/* L'orange Bitcoin pur est trop clair pour du texte sur fond clair (1,5 a
+   2,1:1) : les textes orange prennent sa version foncee. */
+:root[data-theme="titane"] .text-btc-500,
+:root[data-theme="titane"] .text-btc { color: var(--accent-strong); }
+/* Texte pose sur un bouton orange plein : toujours fonce. L'obsidienne
+   devient claire dans ce theme (1,7:1 sur l'orange). */
+:root[data-theme="titane"] .bg-btc-500.text-obsidian-950,
+:root[data-theme="titane"] .bg-btc-500.text-obsidian-900 { color: var(--on-accent); }
 :root[data-theme="titane"] .fmm-root {
   --font-inter: var(--font-barlow);
   --font-jb-mono: var(--font-roboto-mono);

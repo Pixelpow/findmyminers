@@ -6,20 +6,23 @@
  * s'effondre, la consommation avec lui, et le retour est immediat puisqu'il
  * n'y a ni redemarrage ni reecriture de la configuration de pool.
  *
- * Deux etats distincts, et la distinction compte :
- *   - `idle` est temporaire et appartient au calendrier. Il se leve tout seul
- *     a la fin de son creneau.
- *   - `stopped` est une decision de l'utilisateur. Aucun creneau ne le leve ;
- *     seul l'utilisateur le reprend.
+ * Qui decide de l'etat, par ordre de priorite :
+ *   1. `stopped` decide par l'utilisateur : aucun creneau ne le leve.
+ *   2. `idle` decide par l'utilisateur : tient jusqu'a ce qu'il reprenne.
+ *   3. Une reprise manuelle pendant une veille programmee : tient jusqu'a la
+ *      fin de ce creneau (ou de ce jour Tempo), puis le calendrier reprend.
+ *   4. Le calendrier et Tempo : veille pendant leurs creneaux.
+ *   5. Sinon : minage.
  *
- * L'application se declenche depuis le poll fleet, comme le planificateur
- * d'overclock : pas de cron separe, donc active navigateur ferme tant que le
- * serveur tourne.
+ * L'application se declenche depuis le poll de la flotte, que la boucle
+ * serveur lance meme navigateur ferme.
  */
 import type { MinerNode } from '@/server/miner-config';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { appendMinerEvent } from '@/server/event-history';
-import { CHIP_FREQ_RANGE, CHIP_MIN_VOLTAGE, detectChipFamily } from '@/lib/overclock';
+import { applyOverclock } from '@/server/overclock-apply';
+import { chipFamilyFor, clampToChip } from '@/server/hardware-limits';
+import { CHIP_FREQ_RANGE, CHIP_MIN_VOLTAGE, resolveProfile, type OcTier } from '@/lib/overclock';
 import type { TempoIdleConfig } from '@/server/tempo';
 
 export type MinerPowerMode = 'mining' | 'idle' | 'stopped';
@@ -36,8 +39,13 @@ export type MinerPowerState = {
   since: number;
   /** Qui l'a decide : l'utilisateur, ou un creneau du calendrier. */
   by: 'user' | 'schedule';
-  /** Reglages d'avant la veille, a restaurer telles quelles a la reprise. */
+  /** Reglages d'avant la veille, a restaurer a la reprise. */
   restore?: PowerRestorePoint;
+  /**
+   * Reprise manuelle pendant une veille programmee : elle tient jusqu'a cette
+   * heure (ms), fin du creneau ou du jour Tempo en cours.
+   */
+  until?: number;
 };
 
 /** Un creneau de veille : des jours, des heures, et les mineurs concernes. */
@@ -64,15 +72,11 @@ export type MinerPowerConfig = {
   tempo?: TempoIdleConfig;
 };
 
-/** Une heure tombe-t-elle dans le creneau, minuit traverse compris ? */
-function hourInWindow(window: IdleWindow, hour: number): boolean {
-  if (window.startHour === window.endHour) return true;
-  return window.startHour < window.endHour
-    ? hour >= window.startHour && hour < window.endHour
-    : hour >= window.startHour || hour < window.endHour;
-}
-
-/** Le creneau de veille actif pour ce mineur, s'il y en a un. */
+/**
+ * Le creneau de veille actif pour ce mineur, s'il y en a un. Un creneau qui
+ * passe minuit appartient au jour ou il a commence : le samedi 22 h → 6 h
+ * couvre donc dimanche 0 h → 6 h, meme si dimanche n'est pas coche.
+ */
 export function activeIdleWindow(
   schedule: IdleSchedule | undefined,
   minerId: string,
@@ -81,21 +85,55 @@ export function activeIdleWindow(
   if (!schedule?.enabled) return null;
   const hour = now.getHours();
   const day = now.getDay();
+  const yesterday = (day + 6) % 7;
 
   for (const window of schedule.windows || []) {
-    if (window.days?.length && !window.days.includes(day)) continue;
     if (window.minerIds?.length && !window.minerIds.includes(minerId)) continue;
-    if (hourInWindow(window, hour)) return window;
+    const onDay = (d: number) => !window.days?.length || window.days.includes(d);
+    let inWindow: boolean;
+    if (window.startHour === window.endHour) {
+      inWindow = onDay(day);
+    } else if (window.startHour < window.endHour) {
+      inWindow = onDay(day) && hour >= window.startHour && hour < window.endHour;
+    } else {
+      inWindow = (onDay(day) && hour >= window.startHour) || (onDay(yesterday) && hour < window.endHour);
+    }
+    if (inWindow) return window;
   }
   return null;
 }
 
+/** Prochaine occurrence de l'heure locale `hour`, strictement apres `now`. */
+function nextLocalHour(now: Date, hour: number): number {
+  const next = new Date(now);
+  next.setHours(hour, 0, 0, 0);
+  if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
+  return next.getTime();
+}
+
 /**
- * Etat que ce mineur devrait avoir maintenant.
- *
- * Un arret decide a la main l'emporte sur tout : c'est une consigne, pas une
- * suggestion, et un creneau qui la leverait serait une mauvaise surprise.
+ * Fin de la veille programmee en cours (creneau ou jour Tempo), ou null s'il
+ * n'y en a pas. Borne une reprise manuelle : elle tient jusque-la.
  */
+export function scheduledIdleEndsAt(
+  power: MinerPowerConfig | undefined,
+  minerId: string,
+  now = new Date(),
+  tempoIdle = false,
+): number | null {
+  const ends: number[] = [];
+  const window = activeIdleWindow(power?.schedule, minerId, now);
+  if (window) {
+    ends.push(window.startHour === window.endHour
+      ? now.getTime() + 24 * 60 * 60 * 1000
+      : nextLocalHour(now, window.endHour));
+  }
+  // Une journee Tempo court de 6 h a 6 h.
+  if (tempoIdle) ends.push(nextLocalHour(now, 6));
+  return ends.length ? Math.max(...ends) : null;
+}
+
+/** Etat que ce mineur devrait avoir maintenant (voir l'ordre en tete de fichier). */
 export function desiredMode(
   minerId: string,
   power: MinerPowerConfig | undefined,
@@ -104,41 +142,49 @@ export function desiredMode(
 ): MinerPowerMode {
   const state = power?.states?.[minerId];
   if (state?.mode === 'stopped') return 'stopped';
-  if (tempoIdle) return 'idle';
-  return activeIdleWindow(power?.schedule, minerId, now) ? 'idle' : 'mining';
+  if (state?.mode === 'idle' && state.by === 'user') return 'idle';
+
+  const scheduledIdle = tempoIdle || Boolean(activeIdleWindow(power?.schedule, minerId, now));
+  if (!scheduledIdle) return 'mining';
+  if (state?.mode === 'mining' && state.by === 'user' && state.until && now.getTime() < state.until) return 'mining';
+  return 'idle';
 }
 
 /** Dernier etat reellement pousse, par mineur (anti-repetition entre polls). */
 const lastApplied = new Map<string, MinerPowerMode>();
 
-/** Le minimum supporte par la puce de ce mineur. */
-function floorFor(miner: MinerNode, chipType?: string): { freqMHz: number; coreVoltageMV: number } {
-  const chip = detectChipFamily({ chipType, model: miner.model });
-  return { freqMHz: CHIP_FREQ_RANGE[chip].min, coreVoltageMV: CHIP_MIN_VOLTAGE[chip] };
-}
-
-async function push(miner: MinerNode, orgId: string, freqMHz: number, coreVoltageMV: number): Promise<void> {
-  // Tension d'abord, puis frequence : on ne monte jamais la frequence avant
-  // d'avoir la marge de tension qui va avec.
-  await executeMinerAction({ miner, orgId, action: 'voltage', value: String(coreVoltageMV) });
-  await executeMinerAction({ miner, orgId, action: 'frequency', value: String(freqMHz) });
+/**
+ * Pousse frequence et tension dans le bon ordre : en montant, la tension
+ * d'abord (on ne monte jamais l'horloge sans la marge de tension qui va avec) ;
+ * en descendant, la frequence d'abord.
+ */
+async function push(miner: MinerNode, orgId: string, freqMHz: number, coreVoltageMV: number, direction: 'up' | 'down'): Promise<void> {
+  const voltage = () => executeMinerAction({ miner, orgId, action: 'voltage', value: String(coreVoltageMV) });
+  const frequency = () => executeMinerAction({ miner, orgId, action: 'frequency', value: String(freqMHz) });
+  if (direction === 'up') {
+    await voltage();
+    await frequency();
+  } else {
+    await frequency();
+    await voltage();
+  }
 }
 
 export type PowerApplyResult = { ok: boolean; reason?: string };
 
-/**
- * Amene un mineur dans l'etat demande, et rend le point de restauration a
- * memoriser (ou `null` quand il n'y a rien a retenir).
- */
+/** Amene un mineur dans l'etat demande. */
 export async function applyPowerMode(args: {
   miner: MinerNode;
   orgId: string;
   mode: MinerPowerMode;
   chipType?: string;
-  /** Reglages courants, releves avant la mise en veille. */
-  current?: PowerRestorePoint;
   /** Reglages memorises lors de la mise en veille, pour la reprise. */
   restore?: PowerRestorePoint;
+  /**
+   * Palier du planning d'overclock en vigueur. A la reprise, il l'emporte sur
+   * les reglages d'avant la veille, qui ont pu perimer pendant la nuit.
+   */
+  ocTier?: OcTier;
 }): Promise<PowerApplyResult> {
   const { miner, orgId, mode, chipType } = args;
 
@@ -146,16 +192,27 @@ export async function applyPowerMode(args: {
     return { ok: false, reason: 'unsupported' };
   }
 
+  const chip = chipFamilyFor(miner, orgId, chipType);
   try {
-    if (mode === 'mining') {
-      const floor = floorFor(miner, chipType);
-      const freqMHz = args.restore?.frequencyMHz ?? floor.freqMHz;
-      const coreVoltageMV = args.restore?.coreVoltageMV ?? floor.coreVoltageMV;
-      await push(miner, orgId, freqMHz, coreVoltageMV);
-    } else {
-      const floor = floorFor(miner, chipType);
-      await push(miner, orgId, floor.freqMHz, floor.coreVoltageMV);
+    if (mode !== 'mining') {
+      await push(miner, orgId, CHIP_FREQ_RANGE[chip].min, CHIP_MIN_VOLTAGE[chip], 'down');
+      return { ok: true };
     }
+
+    if (args.ocTier) {
+      const outcome = await applyOverclock({ miner, orgId, tier: args.ocTier, chipType });
+      return outcome.ok ? { ok: true } : { ok: false, reason: outcome.error };
+    }
+
+    // Les reglages d'avant la veille, ramenes dans la plage sure de la puce.
+    // Sans eux, le palier Equilibre (proche de l'usine) : jamais le plancher,
+    // qui laissait le mineur en veille tout en l'affichant reparti.
+    const restored = args.restore ? clampToChip(chip, args.restore) : {};
+    const balanced = resolveProfile(chip, 'balanced');
+    const target = restored.frequencyMHz && restored.coreVoltageMV
+      ? { freqMHz: restored.frequencyMHz, coreVoltageMV: restored.coreVoltageMV }
+      : { freqMHz: balanced.freqMHz, coreVoltageMV: balanced.coreVoltageMV };
+    await push(miner, orgId, target.freqMHz, target.coreVoltageMV, 'up');
     return { ok: true };
   } catch (error) {
     return { ok: false, reason: (error as Error).message };
@@ -164,7 +221,8 @@ export async function applyPowerMode(args: {
 
 /**
  * Met la flotte en conformite avec les etats voulus. Appele sans `await`
- * depuis le poll fleet ; un echec sur une machine n'arrete pas les autres.
+ * depuis le poll de la flotte ; un echec sur une machine n'arrete pas les
+ * autres.
  */
 export async function enforceMinerPower(args: {
   orgId: string;
@@ -175,18 +233,21 @@ export async function enforceMinerPower(args: {
   currentByMiner?: Record<string, PowerRestorePoint>;
   /** La couleur Tempo du jour impose-t-elle la veille ? */
   tempoIdle?: boolean;
+  /** Palier du planning d'overclock en vigueur, a retrouver a la reprise. */
+  ocTier?: OcTier;
   /** Persiste l'etat mis a jour (mode, horodatage, point de restauration). */
   persist?: (minerId: string, state: MinerPowerState) => Promise<void>;
 }): Promise<void> {
+  const now = new Date();
   for (const miner of args.miners) {
-    const wanted = desiredMode(miner.id, args.power, new Date(), args.tempoIdle);
+    const wanted = desiredMode(miner.id, args.power, now, args.tempoIdle);
     const key = `${args.orgId}:${miner.id}`;
-    const known = lastApplied.get(key) ?? args.power?.states?.[miner.id]?.mode ?? 'mining';
+    const stored = args.power?.states?.[miner.id];
+    const known = lastApplied.get(key) ?? stored?.mode ?? 'mining';
     if (known === wanted) continue;
 
-    const stored = args.power?.states?.[miner.id];
     // En descendant on retient les reglages du moment ; en remontant on rend
-    // ceux qu'on avait retenus.
+    // ceux qu'on avait retenus (ou le palier du planning).
     const restore = wanted === 'mining' ? stored?.restore : args.currentByMiner?.[miner.id];
 
     const outcome = await applyPowerMode({
@@ -195,6 +256,7 @@ export async function enforceMinerPower(args: {
       mode: wanted,
       chipType: args.chipByMiner?.[miner.id],
       restore: wanted === 'mining' ? stored?.restore : undefined,
+      ocTier: wanted === 'mining' ? args.ocTier : undefined,
     });
     if (!outcome.ok) continue;
 

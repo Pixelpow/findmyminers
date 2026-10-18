@@ -25,14 +25,30 @@ const CODES: Record<number, TempoColour> = { 1: 'bleu', 2: 'blanc', 3: 'rouge' }
 type Entry = { at: number; colour: TempoColour };
 const cache = new Map<string, Entry>();
 
+/** Apres un echec, on attend avant de reessayer : sinon chaque poll attendait 6 s. */
+const FAILURE_BACKOFF_MS = 5 * 60_000;
+const failedAt = new Map<string, number>();
+
+/** Date calendaire (AAAA-MM-JJ, heure locale) que designe `day` aujourd'hui. */
+function calendarDateOf(day: TempoDay, now = new Date()): string {
+  const date = new Date(now);
+  if (day === 'yesterday') date.setDate(date.getDate() - 1);
+  if (day === 'tomorrow') date.setDate(date.getDate() + 1);
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
 /**
  * Couleur d'un jour Tempo. `day` vaut « today » ou « tomorrow ».
  *
  * Rend « inconnu » plutot que de lever : l'appelant doit pouvoir continuer.
+ * Le cache est indexe par date reelle : une panne de l'API ne fait jamais
+ * reutiliser la couleur d'un autre jour.
  */
 export async function tempoColour(day: TempoDay = 'today', timeoutMs = 6000): Promise<TempoColour> {
-  const known = cache.get(day);
+  const key = `${day}:${calendarDateOf(day)}`;
+  const known = cache.get(key);
   if (known && Date.now() - known.at < CACHE_TTL_MS) return known.colour;
+  if (Date.now() - (failedAt.get(key) ?? 0) < FAILURE_BACKOFF_MS) return known?.colour ?? 'inconnu';
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -41,12 +57,17 @@ export async function tempoColour(day: TempoDay = 'today', timeoutMs = 6000): Pr
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });
-    if (!response.ok) return known?.colour ?? 'inconnu';
+    if (!response.ok) {
+      failedAt.set(key, Date.now());
+      return known?.colour ?? 'inconnu';
+    }
     const payload = await response.json() as { codeJour?: number };
     const colour = CODES[Number(payload?.codeJour)] ?? 'inconnu';
-    cache.set(day, { at: Date.now(), colour });
+    cache.set(key, { at: Date.now(), colour });
+    failedAt.delete(key);
     return colour;
   } catch {
+    failedAt.set(key, Date.now());
     // Pool ou reseau injoignable : on garde la derniere couleur connue, et a
     // defaut « inconnu », qui ne declenche aucune mise en veille.
     return known?.colour ?? 'inconnu';
