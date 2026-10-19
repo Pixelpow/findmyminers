@@ -48,6 +48,17 @@ import {
 import { TEMP_CRIT_C, TEMP_WARN_C, tempLevel } from '@/lib/temperature';
 import { AvailabilityBar, computeAvailability } from '@/components/availability';
 import { CoinLogo, COIN_NAMES, coinOfPool, type Coin } from '@/components/CoinLogo';
+import { detectMinerModel } from '@/lib/miner-models';
+
+/**
+ * Modele affiche sous le nom de chaque mineur : la fiche reconnue (« Bitaxe
+ * Gamma 601 ») ou, a defaut, ce que le firmware declare. Toujours affiche :
+ * le masquer quand il egalait le nom donnait des lignes inegales, et cachait
+ * qu'un nom ne correspondait plus a la machine (IP echangees).
+ */
+function modelLabelOf(miner: { model?: string; chipType?: string }): string {
+  return detectMinerModel({ model: miner.model, chipType: miner.chipType })?.label ?? miner.model ?? '';
+}
 import { UndoTuningButton } from '@/components/undo-tuning';
 import { analyseChips, ERROR_RATE_ALERT_PCT, ERROR_RATE_WARN_PCT, type ChipReport } from '@/lib/chip-health';
 
@@ -64,6 +75,7 @@ type FleetMiner = {
   name: string;
   group?: string;
   model?: string;
+  chipType?: string;
   ip?: string;
   online: boolean;
   poolUrl?: string;
@@ -1586,6 +1598,7 @@ export default function DashboardPage() {
                     <span>{power > 0 ? `${power.toFixed(0)} W` : '—'}</span>
                     {efficiency !== null && <span>{efficiency.toFixed(1)} J/TH</span>}
                     {diff > 0 && <span className="text-gold-400 font-semibold">{formatDiff(diff)}</span>}
+                    {modelLabelOf(miner) && <span className="font-sans truncate">{modelLabelOf(miner)}</span>}
                     <span className="inline-flex items-center gap-1 min-w-0">
                       {miner.poolUrl && <CoinLogo coin={coinOfPool(miner.poolUrl)} size={13} />}
                       <span className="truncate">{miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}</span>
@@ -1728,7 +1741,7 @@ export default function DashboardPage() {
                     const hrTone = !miner.online ? 'text-slate-500' : warn ? 'text-amber-400' : 'text-slate-200';
                     // Barre : part du plus gros mineur, pour comparer d'un coup d'oeil.
                     const share = miner.online && maxMinerHashrate > 0 ? Math.max(2, Math.round((hr / maxMinerHashrate) * 100)) : 0;
-                    const showModel = Boolean(miner.model && miner.model !== miner.name);
+                    const modelLabel = modelLabelOf(miner);
                     const status = minerStatus(miner, t);
 
                     return (
@@ -1763,8 +1776,8 @@ export default function DashboardPage() {
                           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
                             {miner.group && !activeGroup && <span className="text-slate-400">{miner.group}</span>}
                             {miner.group && !activeGroup && <span aria-hidden="true">·</span>}
-                            {showModel && <span>{miner.model}</span>}
-                            {showModel && <span aria-hidden="true">·</span>}
+                            {modelLabel && <span>{modelLabel}</span>}
+                            {modelLabel && <span aria-hidden="true">·</span>}
                             {poolAlive ? (
                               <span className="inline-flex items-center gap-1">
                                 {/* Le vrai logo de la monnaie minée : Bitcoin ou Bitcoin Cash. */}
