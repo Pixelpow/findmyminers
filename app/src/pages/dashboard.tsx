@@ -20,6 +20,7 @@ import {
   Thermometer,
   ServerCrash,
   CalendarX,
+  Cpu,
 } from 'lucide-react';
 import { buildFleetRecommendations } from '@/lib/advisor';
 import { TIER_META, type OcTier } from '@/lib/overclock';
@@ -44,8 +45,17 @@ import {
   type HistoryRange,
 } from '@/lib/use-fleet-history';
 import { TEMP_CRIT_C, TEMP_WARN_C, tempLevel } from '@/lib/temperature';
-import { AvailabilityBar, AvailabilityTimeline, computeAvailability } from '@/components/availability';
+import { AvailabilityBar, computeAvailability } from '@/components/availability';
 import { UndoTuningButton } from '@/components/undo-tuning';
+import { analyseChips, ERROR_RATE_ALERT_PCT, ERROR_RATE_WARN_PCT, type ChipReport } from '@/lib/chip-health';
+
+/** Onglets de l'historique : une courbe a la fois, a la periode choisie. */
+const HISTORY_TABS = [
+  { id: 'hashrate', fr: 'Hashrate', en: 'Hashrate' },
+  { id: 'temp', fr: 'Températures', en: 'Temperatures' },
+  { id: 'energy', fr: 'Énergie', en: 'Energy' },
+] as const;
+type HistoryTab = typeof HISTORY_TABS[number]['id'];
 
 type FleetMiner = {
   id: string;
@@ -76,6 +86,8 @@ type FleetMiner = {
   fanRpm?: number;
   uptimeSeconds?: number;
   powerMode?: 'mining' | 'idle' | 'stopped';
+  /** Detail par puce de la derniere mesure (lib/chip-health). */
+  chips?: ChipReport | null;
   frequencyMHz?: number;
   coreVoltageMV?: number;
   sparkline24h?: number[];
@@ -402,8 +414,9 @@ function Freshness({ measuredAt }: { measuredAt: number }) {
 }
 
 /**
- * Facture d'electricite reelle : l'energie mesuree, chaque heure comptee a son
- * prix (heures creuses, couleur Tempo), et non la puissance du moment × 24 h.
+ * Energie facturee : les kWh du jour et du mois, et ce qui fait leur prix
+ * (offre, heures creuses, couleur Tempo). Le montant en euros, lui, est sous
+ * l'indicateur Consommation : il n'est dit qu'une fois.
  */
 function EnergyBill({ energy }: { energy: EnergyReport }) {
   const t = useT();
@@ -423,14 +436,12 @@ function EnergyBill({ energy }: { energy: EnergyReport }) {
   return (
     <div className="mt-3 pt-3 border-t border-white/[0.07]">
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-        <div className="kicker-sm">{t('Facture réelle', 'Actual bill')}</div>
+        <div className="kicker-sm">{t('Énergie facturée', 'Billed energy')}</div>
         <div className="text-[12px] text-slate-400">
-          <span className="num-sub text-slate-100">{fmtEur(today.eur)}</span> {t('aujourd’hui', 'today')}
-          <span className="text-slate-500"> · {today.kwh.toFixed(today.kwh >= 10 ? 1 : 2)} kWh</span>
+          <span className="num-sub text-slate-100">{today.kwh.toFixed(today.kwh >= 10 ? 1 : 2)} kWh</span> {t('aujourd’hui', 'today')}
         </div>
         <div className="text-[12px] text-slate-400">
-          <span className="num-sub text-slate-100">{fmtEur(month.eur)}</span> {t('depuis le 1er du mois', 'since the 1st of the month')}
-          <span className="text-slate-500"> · {month.kwh.toFixed(month.kwh >= 100 ? 0 : 1)} kWh</span>
+          <span className="num-sub text-slate-100">{month.kwh.toFixed(month.kwh >= 100 ? 0 : 1)} kWh</span> {t('depuis le 1er du mois', 'since the 1st of the month')}
         </div>
       </div>
       <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">{notes.join(' · ')}</p>
@@ -438,10 +449,65 @@ function EnergyBill({ energy }: { energy: EnergyReport }) {
   );
 }
 
+/**
+ * Ce que disent les puces d'un mineur, en une etiquette : trop d'erreurs, une
+ * puce ou un domaine qui faiblit, une puce chaude. Rien quand tout va bien, ou
+ * quand le firmware ne publie pas ce detail.
+ */
+type ChipTrouble = {
+  kind: 'hot' | 'weak' | 'errors';
+  level: 'warn' | 'high';
+  label: [string, string];
+  detail: [string, string];
+};
+
+function chipTrouble(miner: FleetMiner): ChipTrouble | null {
+  if (!miner.online || (miner.powerMode ?? 'mining') !== 'mining') return null;
+  const analysis = analyseChips(miner.chips, TEMP_CRIT_C);
+  if (!analysis) return null;
+  const pct = analysis.errorRatePct;
+  if (analysis.chips.some((chip) => chip.hot)) {
+    return { kind: 'hot', level: 'high', label: ['puce chaude', 'hot chip'], detail: ['Une puce chauffe plus que ses voisines, ou dépasse le seuil critique.', 'A chip runs hotter than its neighbours, or above the critical threshold.'] };
+  }
+  if (analysis.chips.some((chip) => chip.weak || chip.weakDomains.length)) {
+    return { kind: 'weak', level: 'warn', label: ['puce faible', 'weak chip'], detail: ['Une puce ou un de ses domaines produit nettement moins que les autres.', 'A chip or one of its domains produces clearly less than the others.'] };
+  }
+  if (pct !== undefined && pct >= ERROR_RATE_WARN_PCT) {
+    const rounded = pct.toFixed(pct >= 10 ? 0 : 1);
+    return {
+      kind: 'errors',
+      level: pct >= ERROR_RATE_ALERT_PCT ? 'high' : 'warn',
+      label: [`${rounded} % err.`, `${rounded}% err.`],
+      detail: [
+        `${pct.toFixed(1)} % d'erreurs sur ses puces (repère : sous ${ERROR_RATE_WARN_PCT} % normal, alerte au-delà de ${ERROR_RATE_ALERT_PCT} %).`,
+        `${pct.toFixed(1)}% chip errors (guide: under ${ERROR_RATE_WARN_PCT}% normal, alert above ${ERROR_RATE_ALERT_PCT}%).`,
+      ],
+    };
+  }
+  return null;
+}
+
+/** L'etiquette des puces dans la ligne d'un mineur. */
+function ChipBadge({ miner }: { miner: FleetMiner }) {
+  const t = useT();
+  const trouble = chipTrouble(miner);
+  if (!trouble) return null;
+  const tone = trouble.level === 'high'
+    ? 'bg-rose-500/10 text-rose-400 border-rose-500/25'
+    : 'bg-amber-500/10 text-amber-400 border-amber-500/25';
+  return (
+    <span title={t(...trouble.detail)} className={`inline-flex items-center gap-1 text-[11px] font-mono px-1 rounded border shrink-0 ${tone}`}>
+      <Cpu className="w-3 h-3" aria-hidden="true" />{t(...trouble.label)}
+    </span>
+  );
+}
+
 type Attention = {
   down: Array<{ id: string; name: string; since: number | null }>;
   hot: Array<{ id: string; name: string; temp: number }>;
   poolDown: Array<{ id: string; name: string }>;
+  /** Puces en difficulte : trop d'erreurs (au-dela du seuil d'alerte), puce faible ou chaude. */
+  chips: Array<{ id: string; name: string; trouble: ChipTrouble }>;
   /** Mineurs muets tombes ensemble : une cause commune. */
   together: boolean;
   since: number | null;
@@ -469,8 +535,8 @@ function AttentionBanner({
 }) {
   const t = useT();
   const { lang } = useLang();
-  const { down, hot, poolDown } = attention;
-  const minersInvolved = down.length + hot.length + poolDown.length > 0;
+  const { down, hot, poolDown, chips } = attention;
+  const minersInvolved = down.length + hot.length + poolDown.length + chips.length > 0;
   // Le jour s'ajoute quand la panne a commence un autre jour.
   const at = (ts: number) => clockLabel(ts, lang, new Date(ts).toDateString() !== new Date(reference || ts).toDateString());
   const list = (items: Array<{ id: string; name: string }>) => {
@@ -536,6 +602,17 @@ function AttentionBanner({
               </span>
             </p>
           )}
+          {chips.length > 0 && (
+            <p className={lineClass}>
+              <Cpu className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
+              <span>
+                {t(
+                  `${chips.map((m) => `${nameOf(m.id, m.name)} (${m.trouble.label[0]})`).join(', ')} : puces en difficulté. Le détail de chaque puce est sur la fiche du mineur ; baisser le réglage d’un cran dans Overclock, ou vérifier l’alimentation et le refroidissement, règle en général le problème.`,
+                  `${chips.map((m) => `${nameOf(m.id, m.name)} (${m.trouble.label[1]})`).join(', ')}: chips in trouble. Each chip's details are on the miner page; one tuning step down in Overclock, or checking the power supply and cooling, usually fixes it.`,
+                )}
+              </span>
+            </p>
+          )}
           {redDayIdle && (
             <p className={lineClass}>
               <CalendarX className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
@@ -592,6 +669,7 @@ export default function DashboardPage() {
   const [addBusy, setAddBusy] = useState(false);
   // Periode des graphiques, et mineur mis en avant sur les temperatures.
   const [range, setRange] = useState<HistoryRange>('12h');
+  const [historyTab, setHistoryTab] = useState<HistoryTab>('hashrate');
   const [focusId, setFocusId] = useState<string | null>(null);
 
   const fetchFleet = useCallback(async () => {
@@ -847,15 +925,21 @@ export default function DashboardPage() {
       .filter((m) => m.online && mining(m) && m.latest?.poolAlive === false
         && (m.protocol !== 'axeos' || (m.uptimeSeconds ?? 0) > 600))
       .map((m) => ({ id: m.id, name: m.name }));
+    // Puces : au-dela du seuil d'alerte en erreurs, ou une puce faible ou
+    // chaude. Entre les deux seuils, l'etiquette du tableau suffit.
+    const chips = fleet.flatMap((m) => {
+      const trouble = chipTrouble(m);
+      return trouble && (trouble.kind !== 'errors' || trouble.level === 'high') ? [{ id: m.id, name: m.name, trouble }] : [];
+    });
     const sinces = down.map((d) => d.since).filter((ts): ts is number => ts != null);
     // Tombes a dix minutes d'intervalle au plus : une cause commune.
     const together = down.length >= 2 && sinces.length === down.length
       && Math.max(...sinces) - Math.min(...sinces) <= 10 * 60_000;
-    return { down, hot, poolDown, together, since: sinces.length ? Math.min(...sinces) : null };
+    return { down, hot, poolDown, chips, together, since: sinces.length ? Math.min(...sinces) : null };
   }, [fleet]);
   // Un reglage qui coutera cher : le tarif compte sur un arret que rien ne fera.
   const redDayIdle = Boolean(energy?.tariff.redDayIdleMissing);
-  const attentionCount = attention.down.length + attention.hot.length + attention.poolDown.length + (redDayIdle ? 1 : 0);
+  const attentionCount = attention.down.length + attention.hot.length + attention.poolDown.length + attention.chips.length + (redDayIdle ? 1 : 0);
 
   // Efficacité de la flotte entière, en joules par térahash.
   const fleetEfficiency = hashrateTHs > 0 && powerW > 0 ? powerW / hashrateTHs : null;
@@ -991,7 +1075,7 @@ export default function DashboardPage() {
   const visibleFleet = useMemo(() => {
     const temp = (m: FleetMiner) => m.latest?.tempMax ?? m.latest?.tempAvg ?? 0;
     let list = filter === 'online' ? fleet.filter((m) => m.online)
-      : filter === 'issues' ? fleet.filter((m) => !m.online || tempLevel(temp(m)) !== 'ok')
+      : filter === 'issues' ? fleet.filter((m) => !m.online || tempLevel(temp(m)) !== 'ok' || chipTrouble(m) !== null)
       : fleet;
     if (activeGroup === NO_GROUP) list = list.filter((m) => !m.group);
     else if (activeGroup) list = list.filter((m) => m.group === activeGroup);
@@ -1125,29 +1209,6 @@ export default function DashboardPage() {
 
       {/* Premier lancement : trois etapes plutot qu'un tableau de zeros. */}
       {!loading && total === 0 && <GettingStarted />}
-
-      {/* Barre d'etat : automatismes actifs et age de la derniere mesure. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        {fleetData?.ocActiveTier ? (
-          <Link
-            href="/overclock"
-            className={`text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded ${TIER_META[fleetData.ocActiveTier.tier].chip} ${TIER_META[fleetData.ocActiveTier.tier].text}`}
-            title={`${t('Planification overclock active — palier', 'Overclock schedule active — tier')} ${TIER_META[fleetData.ocActiveTier.tier].label} (${fleetData.ocActiveTier.source === 'window' ? fleetData.ocActiveTier.label : t('hors créneau', 'default')})`}
-          >
-            {TIER_META[fleetData.ocActiveTier.tier].emoji} {TIER_META[fleetData.ocActiveTier.tier].label.toUpperCase()}
-          </Link>
-        ) : fleetData?.nightModeActive && (
-          <span className="text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border-blue-500/20" title={t('Le planning nuit (ventilation / mode réduit) est actuellement appliqué', 'Night schedule (reduced fan/mode) is currently applied')}>
-            🌙 {t('MODE NUIT', 'NIGHT MODE')}
-          </span>
-        )}
-        {fleetData?.vacationMode && (
-          <span className="text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 border-amber-500/20" title={t("Mode vacances : l'auto-reboot et les automatismes sont suspendus", 'Vacation mode: auto-reboot and automations are paused')}>
-            ✈ {t('VACANCES', 'VACATION')}
-          </span>
-        )}
-        <div className="ml-auto"><Freshness measuredAt={measuredAt} /></div>
-      </div>
 
       {/* A traiter : ce qui demande une action, avant tout chiffre. */}
       {attentionCount > 0 && (
@@ -1295,6 +1356,29 @@ export default function DashboardPage() {
               <div>
                 <div className="kicker">{t('Flotte', 'Fleet')}</div>
                 <h2 className="panel-title">{t('Mes mineurs', 'My miners')}</h2>
+                {/* Age de la mesure et automatismes actifs : ce qui dit si ces
+                    chiffres sont frais, et ce qui les regle en ce moment. */}
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <Freshness measuredAt={measuredAt} />
+                  {fleetData?.ocActiveTier ? (
+                    <Link
+                      href="/overclock"
+                      className={`text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded ${TIER_META[fleetData.ocActiveTier.tier].chip} ${TIER_META[fleetData.ocActiveTier.tier].text}`}
+                      title={`${t('Planification overclock active — palier', 'Overclock schedule active — tier')} ${TIER_META[fleetData.ocActiveTier.tier].label} (${fleetData.ocActiveTier.source === 'window' ? fleetData.ocActiveTier.label : t('hors créneau', 'default')})`}
+                    >
+                      {TIER_META[fleetData.ocActiveTier.tier].emoji} {TIER_META[fleetData.ocActiveTier.tier].label.toUpperCase()}
+                    </Link>
+                  ) : fleetData?.nightModeActive && (
+                    <span className="text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border-blue-500/20" title={t('Le planning nuit (ventilation / mode réduit) est actuellement appliqué', 'Night schedule (reduced fan/mode) is currently applied')}>
+                      🌙 {t('MODE NUIT', 'NIGHT MODE')}
+                    </span>
+                  )}
+                  {fleetData?.vacationMode && (
+                    <span className="text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 border-amber-500/20" title={t("Mode vacances : l'auto-reboot et les automatismes sont suspendus", 'Vacation mode: auto-reboot and automations are paused')}>
+                      ✈ {t('VACANCES', 'VACATION')}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
@@ -1456,6 +1540,7 @@ export default function DashboardPage() {
                     {!miner.online && (
                       <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20 shrink-0">{t('PANNE', 'DOWN')}</span>
                     )}
+                    <ChipBadge miner={miner} />
                     <span className="ml-auto font-mono text-sm text-slate-100 shrink-0">{miner.online ? `${thsLabel(hr)} TH/s` : '—'}</span>
                   </div>
 
@@ -1632,6 +1717,7 @@ export default function DashboardPage() {
                             {!miner.online && (
                               <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20">{t('PANNE', 'DOWN')}</span>
                             )}
+                            <ChipBadge miner={miner} />
                           </div>
                           {/* Groupe, modele (s'il differe du nom) et pool, sur une ligne. */}
                           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
@@ -1695,249 +1781,243 @@ export default function DashboardPage() {
           </div>
         </div>
 
-      {/* Historique : le selecteur de periode ne regle que ces courbes, il
-          vit donc avec elles. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 -mb-2">
-        <h2 className="panel-title">{t('Historique de la flotte', 'Fleet history')}</h2>
-        <div className="flex items-center gap-2">
-          <span className="kicker-sm">{t('Période', 'Period')}</span>
-          <div className="flex items-center rounded border border-white/10 overflow-hidden" role="group" aria-label={t('Période des graphiques', 'Chart period')}>
-            {RANGE_OPTIONS.map((option) => (
+      {/* Historique : un seul bloc, un onglet par courbe, la periode dans son
+          en-tete. La disponibilite de chaque mineur est deja dans le tableau. */}
+      <section className="nova-glass p-5" aria-label={t('Historique de la flotte', 'Fleet history')}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 mb-4">
+          <div>
+            <div className="kicker">{t('Historique', 'History')} · {rangeText}</div>
+            <h2 className="panel-title">{t('La flotte dans le temps', 'The fleet over time')}</h2>
+          </div>
+          <div className="flex items-center rounded border border-white/10 overflow-hidden" role="tablist" aria-label={t('Courbe affichée', 'Chart shown')}>
+            {HISTORY_TABS.map((tab) => (
               <button
-                key={option.id}
+                key={tab.id}
+                id={`historique-${tab.id}`}
                 type="button"
-                onClick={() => setRange(option.id)}
-                aria-pressed={range === option.id}
-                className={`focus-ring px-3 py-1.5 text-[12px] font-mono transition-colors ${
-                  range === option.id
+                role="tab"
+                aria-selected={historyTab === tab.id}
+                aria-controls="historique-courbe"
+                onClick={() => setHistoryTab(tab.id)}
+                className={`focus-ring px-3 py-1.5 text-[12px] transition-colors ${
+                  historyTab === tab.id
                     ? 'bg-btc-500/15 text-btc-400 font-semibold'
                     : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.03]'
                 }`}
               >
-                {t(option.fr, option.en)}
+                {t(tab.fr, tab.en)}
               </button>
             ))}
           </div>
-        </div>
-      </div>
-
-      {/* Hashrate de la flotte sur la période */}
-      <section className="nova-glass p-5" aria-label={t('Hashrate de la flotte', 'Fleet hashrate')}>
-        <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mb-3">
-          <div>
-            <div className="kicker">{t('Flotte', 'Fleet')} · {rangeText}</div>
-            <h2 className="panel-title">{t('Hashrate de la flotte', 'Fleet hashrate')}</h2>
+          <div className="ml-auto flex items-center gap-2">
+            <span className="kicker-sm">{t('Période', 'Period')}</span>
+            <div className="flex items-center rounded border border-white/10 overflow-hidden" role="group" aria-label={t('Période des graphiques', 'Chart period')}>
+              {RANGE_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setRange(option.id)}
+                  aria-pressed={range === option.id}
+                  className={`focus-ring px-3 py-1.5 text-[12px] font-mono transition-colors ${
+                    range === option.id
+                      ? 'bg-btc-500/15 text-btc-400 font-semibold'
+                      : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.03]'
+                  }`}
+                >
+                  {t(option.fr, option.en)}
+                </button>
+              ))}
+            </div>
           </div>
-          {/* Les valeurs par tranche sont des infobulles : rien ne s'ouvre au
-              doigt, la consigne ne s'affiche qu'avec une souris. */}
-          <span className="text-[12px] text-slate-500 pb-0.5">
-            {t('TH/s · somme des mineurs', 'TH/s · sum of all miners')}
-            <span className="[@media(hover:none)]:hidden">{t(' · survolez pour la valeur de chaque tranche', ' · hover for each slice')}</span>
-          </span>
-          <span className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-slate-400 pb-0.5">
-            <span className="w-3 h-3 rounded-sm bg-white/[0.06] border border-white/10" aria-hidden="true" />
-            {t('Pas de mesure', 'No data')}
-          </span>
         </div>
-        <HistoryFrame history={history} stale={historyStale} height={240} emptyText={t('Pas encore d’historique.', 'No history yet.')}>
-          {(h) => {
-            if (!present(h.fleet.hashrate).length) return null;
-            const scale = niceScale(Math.max(...present(h.fleet.hashrate)));
-            const last = [...h.fleet.hashrate].reverse().find((v) => v != null);
-            return (
-              <TimeChart
-                buckets={h.buckets}
-                bucketMs={h.bucketMs}
-                series={[{ id: 'fleet', values: h.fleet.hashrate, emphasis: true }]}
-                area
-                yMax={scale.top}
-                yTicks={scale.ticks}
-                markers={markers}
-                height={240}
-                endLabel={last != null ? `${last.toFixed(1)} TH/s` : undefined}
-                columnTitle={(i) => {
-                  const hr = h.fleet.hashrate[i];
-                  const w = h.fleet.power[i];
-                  return `${bucketLabel(h, i, lang)}\n${hr == null ? t('Pas de mesure', 'No data') : `${hr.toFixed(2)} TH/s${w != null ? ` · ${Math.round(w)} W` : ''}`}`;
+
+        <div id="historique-courbe" role="tabpanel" aria-labelledby={`historique-${historyTab}`}>
+          {historyTab === 'hashrate' && (
+            <>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
+                  <span className="text-[12px] text-slate-500 pb-0.5">
+                    {t('TH/s · somme des mineurs', 'TH/s · sum of all miners')}
+                    <span className="[@media(hover:none)]:hidden">{t(' · survolez pour la valeur de chaque tranche', ' · hover for each slice')}</span>
+                  </span>
+                  <span className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-slate-400 pb-0.5">
+                    <span className="w-3 h-3 rounded-sm bg-white/[0.06] border border-white/10" aria-hidden="true" />
+                    {t('Pas de mesure', 'No data')}
+                  </span>
+              </div>
+              <HistoryFrame history={history} stale={historyStale} height={240} emptyText={t('Pas encore d’historique.', 'No history yet.')}>
+                {(h) => {
+                  if (!present(h.fleet.hashrate).length) return null;
+                  const scale = niceScale(Math.max(...present(h.fleet.hashrate)));
+                  const last = [...h.fleet.hashrate].reverse().find((v) => v != null);
+                  return (
+                    <TimeChart
+                      buckets={h.buckets}
+                      bucketMs={h.bucketMs}
+                      series={[{ id: 'fleet', values: h.fleet.hashrate, emphasis: true }]}
+                      area
+                      yMax={scale.top}
+                      yTicks={scale.ticks}
+                      markers={markers}
+                      height={240}
+                      endLabel={last != null ? `${last.toFixed(1)} TH/s` : undefined}
+                      columnTitle={(i) => {
+                        const hr = h.fleet.hashrate[i];
+                        const w = h.fleet.power[i];
+                        return `${bucketLabel(h, i, lang)}\n${hr == null ? t('Pas de mesure', 'No data') : `${hr.toFixed(2)} TH/s${w != null ? ` · ${Math.round(w)} W` : ''}`}`;
+                      }}
+                      gapLabel={t('Pas de mesure', 'No data')}
+                      ariaLabel={t(`Hashrate de la flotte sur ${rangeText}`, `Fleet hashrate over ${rangeText}`)}
+                      lang={lang}
+                    />
+                  );
                 }}
-                gapLabel={t('Pas de mesure', 'No data')}
-                ariaLabel={t(`Hashrate de la flotte sur ${rangeText}`, `Fleet hashrate over ${rangeText}`)}
-                lang={lang}
-              />
-            );
-          }}
-        </HistoryFrame>
+              </HistoryFrame>
+            </>
+          )}
+          {historyTab === 'temp' && (
+            <>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
+                <span className="text-[12px] text-slate-500">{t('°C · une courbe par mineur, une seule en couleur', '°C · one curve per miner, one in colour')}</span>
+                <Link href="/temperatures" className="focus-ring ml-auto pb-0.5 text-[11px] uppercase font-semibold text-btc-500 hover:text-white transition-colors">
+                  {t('Matrice thermique', 'Heat matrix')} →
+                </Link>
+              </div>
+            <HistoryFrame history={history} stale={historyStale} height={230} emptyText={t('Pas encore de mesure de température.', 'No temperature reading yet.')}>
+              {(h) => {
+                const withTemps = h.miners.filter((m) => present(m.temp).length > 0);
+                if (!withTemps.length) return null;
+                const peakOf = (temps: (number | null)[]) => Math.max(...present(temps));
+                const hottest = withTemps.reduce((a, b) => (peakOf(b.temp) > peakOf(a.temp) ? b : a));
+                const focus = withTemps.find((m) => m.id === focusId) ?? hottest;
+                const all = withTemps.flatMap((m) => present(m.temp));
+                const yMin = Math.min(30, Math.floor((Math.min(...all) - 5) / 10) * 10);
+                const yMax = Math.max(TEMP_CRIT_C + 10, Math.ceil((Math.max(...all) + 5) / 10) * 10);
+                const ticks = Array.from({ length: (yMax - yMin) / 10 + 1 }, (_, i) => yMin + i * 10);
+                const lastTemp = [...focus.temp].reverse().find((v) => v != null);
+                return (
+                  <>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 mb-2 text-[12px] text-slate-400">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-4 h-0.5 rounded-full" style={{ background: 'var(--info)' }} aria-hidden="true" />
+                        {nameOf(focus.id, focus.name)} · {t('pic', 'peak')} {peakOf(focus.temp).toFixed(0)} °C
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-4 h-0.5 rounded-full bg-slate-600" aria-hidden="true" />
+                        {t('autres mineurs', 'other miners')}
+                      </span>
+                    </div>
+                    <TimeChart
+                      buckets={h.buckets}
+                      bucketMs={h.bucketMs}
+                      series={withTemps.map((m) => ({ id: m.id, values: m.temp, emphasis: m.id === focus.id }))}
+                      yMin={yMin}
+                      yMax={yMax}
+                      yTicks={ticks}
+                      thresholds={[
+                        { value: TEMP_WARN_C, label: t(`${TEMP_WARN_C} °C · attention`, `${TEMP_WARN_C} °C · watch`), tone: 'warning' },
+                        { value: TEMP_CRIT_C, label: t(`${TEMP_CRIT_C} °C · critique`, `${TEMP_CRIT_C} °C · critical`), tone: 'danger' },
+                      ]}
+                      markers={markers}
+                      height={230}
+                      endLabel={lastTemp != null ? `${lastTemp.toFixed(0)} °C` : undefined}
+                      columnTitle={(i) => {
+                        const rows = withTemps
+                          .filter((m) => m.temp[i] != null)
+                          .sort((a, b) => (b.temp[i] as number) - (a.temp[i] as number))
+                          .map((m) => `${nameOf(m.id, m.name)} : ${(m.temp[i] as number).toFixed(0)} °C`);
+                        return `${bucketLabel(h, i, lang)}\n${rows.length ? rows.join('\n') : t('Pas de mesure', 'No data')}`;
+                      }}
+                      gapLabel={t('Pas de mesure', 'No data')}
+                      ariaLabel={t(`Température des puces sur ${rangeText}, ${nameOf(focus.id, focus.name)} mis en avant`, `Chip temperature over ${rangeText}, ${nameOf(focus.id, focus.name)} highlighted`)}
+                      lang={lang}
+                    />
+                    <div className="flex flex-wrap gap-1.5 mt-3" role="group" aria-label={t('Mineur mis en avant', 'Highlighted miner')}>
+                      {withTemps.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setFocusId(m.id)}
+                          aria-pressed={m.id === focus.id}
+                          className={`focus-ring px-2.5 py-1 rounded-full border text-[12px] transition-colors ${
+                            m.id === focus.id
+                              ? 'border-blue-400/60 bg-blue-500/10 text-slate-100'
+                              : 'border-white/10 text-slate-400 hover:text-slate-200 hover:border-white/20'
+                          }`}
+                        >
+                          {nameOf(m.id, m.name)}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                );
+              }}
+            </HistoryFrame>
+            </>
+          )}
+          {historyTab === 'energy' && (
+            <>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
+                <span className="text-[12px] text-slate-500">{t('W · consommation de toute la flotte', 'W · power draw of the whole fleet')}</span>
+              </div>
+            <HistoryFrame history={history} stale={historyStale} height={230} emptyText={t('Pas encore de mesure de consommation.', 'No power reading yet.')}>
+              {(h) => {
+                const values = present(h.fleet.power);
+                if (!values.length) return null;
+                const scale = niceScale(Math.max(...values));
+                const last = [...h.fleet.power].reverse().find((v) => v != null);
+                const hours = h.bucketMs / 3_600_000;
+                const kwh = values.reduce((sum, w) => sum + w * hours, 0) / 1000;
+                const peak = Math.max(...values);
+                const peakIndex = h.fleet.power.indexOf(peak);
+                const measuredHours = values.length * hours;
+                return (
+                  <>
+                    <TimeChart
+                      buckets={h.buckets}
+                      bucketMs={h.bucketMs}
+                      series={[{ id: 'power', values: h.fleet.power, emphasis: true }]}
+                      area
+                      yMax={scale.top}
+                      yTicks={scale.ticks}
+                      markers={markers}
+                      height={230}
+                      endLabel={last != null ? `${Math.round(last)} W` : undefined}
+                      columnTitle={(i) => {
+                        const w = h.fleet.power[i];
+                        const hr = h.fleet.hashrate[i];
+                        return `${bucketLabel(h, i, lang)}\n${w == null ? t('Pas de mesure', 'No data') : `${Math.round(w)} W${hr ? ` · ${(w / hr).toFixed(1)} J/TH` : ''}`}`;
+                      }}
+                      gapLabel={t('Pas de mesure', 'No data')}
+                      ariaLabel={t(`Consommation de la flotte sur ${rangeText}`, `Fleet power draw over ${rangeText}`)}
+                      lang={lang}
+                    />
+                    <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
+                      <div>
+                        <div className="kicker-sm">{t('Énergie mesurée', 'Measured energy')}</div>
+                        <div className="num-sub mt-1">{kwh.toFixed(kwh >= 10 ? 1 : 2)} kWh</div>
+                        <div className="text-[11px] text-slate-500">{t(`sur ${measuredHours.toFixed(1)} h de mesures`, `over ${measuredHours.toFixed(1)} h of data`)}</div>
+                      </div>
+                      <div>
+                        <div className="kicker-sm">{t('Moyenne', 'Average')}</div>
+                        <div className="num-sub mt-1">{Math.round(meanOf(h.fleet.power) || 0)} W</div>
+                      </div>
+                      <div>
+                        <div className="kicker-sm">{t('Pointe', 'Peak')}</div>
+                        <div className="num-sub mt-1">{Math.round(peak)} W</div>
+                        {peakIndex >= 0 && <div className="text-[11px] text-slate-500">{bucketLabel(h, peakIndex, lang)}</div>}
+                      </div>
+                    </div>
+                    {energy && energy.month.kwh > 0 && (
+                      <EnergyBill energy={energy} />
+                    )}
+                  </>
+                );
+              }}
+            </HistoryFrame>
+            </>
+          )}
+        </div>
       </section>
-
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        {/* Températures : une courbe par mineur, une seule en couleur. */}
-        <section className="nova-glass p-5" aria-label={t('Température des puces', 'Chip temperature')}>
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mb-3">
-            <div>
-              <div className="kicker">{t('Chaleur', 'Heat')} · {rangeText}</div>
-              <h2 className="panel-title">{t('Température des puces', 'Chip temperature')}</h2>
-            </div>
-            <Link href="/temperatures" className="focus-ring ml-auto pb-0.5 text-[11px] uppercase font-semibold text-btc-500 hover:text-white transition-colors">
-              {t('Matrice thermique', 'Heat matrix')} →
-            </Link>
-          </div>
-          <HistoryFrame history={history} stale={historyStale} height={230} emptyText={t('Pas encore de mesure de température.', 'No temperature reading yet.')}>
-            {(h) => {
-              const withTemps = h.miners.filter((m) => present(m.temp).length > 0);
-              if (!withTemps.length) return null;
-              const peakOf = (temps: (number | null)[]) => Math.max(...present(temps));
-              const hottest = withTemps.reduce((a, b) => (peakOf(b.temp) > peakOf(a.temp) ? b : a));
-              const focus = withTemps.find((m) => m.id === focusId) ?? hottest;
-              const all = withTemps.flatMap((m) => present(m.temp));
-              const yMin = Math.min(30, Math.floor((Math.min(...all) - 5) / 10) * 10);
-              const yMax = Math.max(TEMP_CRIT_C + 10, Math.ceil((Math.max(...all) + 5) / 10) * 10);
-              const ticks = Array.from({ length: (yMax - yMin) / 10 + 1 }, (_, i) => yMin + i * 10);
-              const lastTemp = [...focus.temp].reverse().find((v) => v != null);
-              return (
-                <>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 mb-2 text-[12px] text-slate-400">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-0.5 rounded-full" style={{ background: 'var(--info)' }} aria-hidden="true" />
-                      {nameOf(focus.id, focus.name)} · {t('pic', 'peak')} {peakOf(focus.temp).toFixed(0)} °C
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-0.5 rounded-full bg-slate-600" aria-hidden="true" />
-                      {t('autres mineurs', 'other miners')}
-                    </span>
-                  </div>
-                  <TimeChart
-                    buckets={h.buckets}
-                    bucketMs={h.bucketMs}
-                    series={withTemps.map((m) => ({ id: m.id, values: m.temp, emphasis: m.id === focus.id }))}
-                    yMin={yMin}
-                    yMax={yMax}
-                    yTicks={ticks}
-                    thresholds={[
-                      { value: TEMP_WARN_C, label: t(`${TEMP_WARN_C} °C · attention`, `${TEMP_WARN_C} °C · watch`), tone: 'warning' },
-                      { value: TEMP_CRIT_C, label: t(`${TEMP_CRIT_C} °C · critique`, `${TEMP_CRIT_C} °C · critical`), tone: 'danger' },
-                    ]}
-                    markers={markers}
-                    height={230}
-                    endLabel={lastTemp != null ? `${lastTemp.toFixed(0)} °C` : undefined}
-                    columnTitle={(i) => {
-                      const rows = withTemps
-                        .filter((m) => m.temp[i] != null)
-                        .sort((a, b) => (b.temp[i] as number) - (a.temp[i] as number))
-                        .map((m) => `${nameOf(m.id, m.name)} : ${(m.temp[i] as number).toFixed(0)} °C`);
-                      return `${bucketLabel(h, i, lang)}\n${rows.length ? rows.join('\n') : t('Pas de mesure', 'No data')}`;
-                    }}
-                    gapLabel={t('Pas de mesure', 'No data')}
-                    ariaLabel={t(`Température des puces sur ${rangeText}, ${nameOf(focus.id, focus.name)} mis en avant`, `Chip temperature over ${rangeText}, ${nameOf(focus.id, focus.name)} highlighted`)}
-                    lang={lang}
-                  />
-                  <div className="flex flex-wrap gap-1.5 mt-3" role="group" aria-label={t('Mineur mis en avant', 'Highlighted miner')}>
-                    {withTemps.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setFocusId(m.id)}
-                        aria-pressed={m.id === focus.id}
-                        className={`focus-ring px-2.5 py-1 rounded-full border text-[12px] transition-colors ${
-                          m.id === focus.id
-                            ? 'border-blue-400/60 bg-blue-500/10 text-slate-100'
-                            : 'border-white/10 text-slate-400 hover:text-slate-200 hover:border-white/20'
-                        }`}
-                      >
-                        {nameOf(m.id, m.name)}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              );
-            }}
-          </HistoryFrame>
-        </section>
-
-        {/* Consommation de la flotte et énergie de la période. */}
-        <section className="nova-glass p-5" aria-label={t('Consommation de la flotte', 'Fleet power draw')}>
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mb-3">
-            <div>
-              <div className="kicker">{t('Énergie', 'Energy')} · {rangeText}</div>
-              <h2 className="panel-title">{t('Consommation de la flotte', 'Fleet power draw')}</h2>
-            </div>
-            <span className="text-[12px] text-slate-500 pb-0.5">W</span>
-          </div>
-          <HistoryFrame history={history} stale={historyStale} height={230} emptyText={t('Pas encore de mesure de consommation.', 'No power reading yet.')}>
-            {(h) => {
-              const values = present(h.fleet.power);
-              if (!values.length) return null;
-              const scale = niceScale(Math.max(...values));
-              const last = [...h.fleet.power].reverse().find((v) => v != null);
-              const hours = h.bucketMs / 3_600_000;
-              const kwh = values.reduce((sum, w) => sum + w * hours, 0) / 1000;
-              const peak = Math.max(...values);
-              const peakIndex = h.fleet.power.indexOf(peak);
-              const measuredHours = values.length * hours;
-              return (
-                <>
-                  <TimeChart
-                    buckets={h.buckets}
-                    bucketMs={h.bucketMs}
-                    series={[{ id: 'power', values: h.fleet.power, emphasis: true }]}
-                    area
-                    yMax={scale.top}
-                    yTicks={scale.ticks}
-                    markers={markers}
-                    height={230}
-                    endLabel={last != null ? `${Math.round(last)} W` : undefined}
-                    columnTitle={(i) => {
-                      const w = h.fleet.power[i];
-                      const hr = h.fleet.hashrate[i];
-                      return `${bucketLabel(h, i, lang)}\n${w == null ? t('Pas de mesure', 'No data') : `${Math.round(w)} W${hr ? ` · ${(w / hr).toFixed(1)} J/TH` : ''}`}`;
-                    }}
-                    gapLabel={t('Pas de mesure', 'No data')}
-                    ariaLabel={t(`Consommation de la flotte sur ${rangeText}`, `Fleet power draw over ${rangeText}`)}
-                    lang={lang}
-                  />
-                  <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
-                    <div>
-                      <div className="kicker-sm">{t('Énergie mesurée', 'Measured energy')}</div>
-                      <div className="num-sub mt-1">{kwh.toFixed(kwh >= 10 ? 1 : 2)} kWh</div>
-                      <div className="text-[11px] text-slate-500">{t(`sur ${measuredHours.toFixed(1)} h de mesures`, `over ${measuredHours.toFixed(1)} h of data`)}</div>
-                    </div>
-                    <div>
-                      <div className="kicker-sm">{t('Moyenne', 'Average')}</div>
-                      <div className="num-sub mt-1">{Math.round(meanOf(h.fleet.power) || 0)} W</div>
-                    </div>
-                    <div>
-                      <div className="kicker-sm">{t('Pointe', 'Peak')}</div>
-                      <div className="num-sub mt-1">{Math.round(peak)} W</div>
-                      {peakIndex >= 0 && <div className="text-[11px] text-slate-500">{bucketLabel(h, peakIndex, lang)}</div>}
-                    </div>
-                  </div>
-                  {energy && energy.month.kwh > 0 && (
-                    <EnergyBill energy={energy} />
-                  )}
-                </>
-              );
-            }}
-          </HistoryFrame>
-        </section>
-      </div>
-
-      {/* Disponibilite : qui tournait, et quand. */}
-      {fleet.length > 0 && (
-        <section className="nova-glass p-5" aria-label={t('Disponibilité des mineurs', 'Miner availability')}>
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mb-3">
-            <div>
-              <div className="kicker">{t('Disponibilité', 'Availability')} · {rangeText}</div>
-              <h2 className="panel-title">{t('Qui tournait, et quand', 'Who was running, and when')}</h2>
-            </div>
-            <span className="text-[12px] text-slate-500 pb-0.5">
-              {t('une ligne par mineur', 'one row per miner')}
-              <span className="[@media(hover:none)]:hidden">{t(' · survolez une tranche pour son heure', ' · hover a slice for its time')}</span>
-            </span>
-          </div>
-          <HistoryFrame history={history} stale={historyStale} height={120} emptyText={t('Pas encore d’historique.', 'No history yet.')}>
-            {(h) => (h.miners.length ? <AvailabilityTimeline history={h} nameOf={nameOf} /> : null)}
-          </HistoryFrame>
-        </section>
-      )}
 
       {/* Ce qui s'est passe, puis la chance : derniers evenements et loterie solo. */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 stagger">
