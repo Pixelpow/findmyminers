@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react';
 import {
   LayoutGrid,
   Droplet,
-  Radar,
   Settings,
   Menu,
   LogOut,
@@ -17,6 +16,7 @@ import {
   Github,
   ShoppingCart,
   Thermometer,
+  Plus,
 } from 'lucide-react';
 import { buildFleetRecommendations, type AdvisorFleetMiner } from '@/lib/advisor';
 import { setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
@@ -40,26 +40,33 @@ type NavItem = {
 };
 
 /**
- * Menu plat, dans l'ordre où l'on s'en sert : voir la flotte, y ajouter des
- * machines, les régler, les automatiser, puis comprendre ce qui s'est passé.
- * Alertes et Analyse partagent une entrée et se séparent en onglets.
+ * Menu plat, dans l'ordre où l'on s'en sert : voir la flotte, la régler,
+ * l'automatiser, puis comprendre ce qui s'est passé. Suivi réunit alertes,
+ * conseils et records en onglets. Ajouter un mineur sert rarement : c'est un
+ * bouton à part, à droite, près des Paramètres (ADD_MINERS).
  */
 const NAV_ITEMS: NavItem[] = [
   { label: 'Tableau de bord', labelEn: 'Dashboard', href: '/dashboard', icon: LayoutGrid,
     hint: 'L’état de toute la flotte en un coup d’œil', hintEn: 'Your whole fleet at a glance' },
   { label: 'Températures', labelEn: 'Temperatures', href: '/temperatures', icon: Thermometer,
     hint: 'La chaleur de chaque mineur, tranche par tranche', hintEn: 'Each miner’s heat, slice by slice' },
-  { label: 'Ajouter des mineurs', labelEn: 'Add miners', short: 'Ajouter', shortEn: 'Add', href: '/discover', icon: Radar,
-    hint: 'Scanner le réseau ou ajouter une IP', hintEn: 'Scan the network or add an IP' },
   { label: 'Overclock', labelEn: 'Overclock', href: '/overclock', icon: Gauge,
     hint: 'Plus de hashrate ou moins de conso', hintEn: 'More hashrate or less power' },
   { label: 'Pools', labelEn: 'Pools', href: '/pools', icon: Droplet,
     hint: 'Où tes mineurs envoient leur travail', hintEn: 'Where your miners send their work' },
   { label: 'Automatisation', labelEn: 'Automation', href: '/automation', icon: CalendarClock,
     hint: 'Veille, redémarrage auto, plannings', hintEn: 'Idle, auto-reboot, schedules' },
-  { label: 'Alertes & Analyse', labelEn: 'Alerts & Analysis', short: 'Alertes', shortEn: 'Alerts', href: '/alerts', icon: Bell, alsoActive: ['/advisor', '/records'], badge: 'alerts',
-    hint: 'Ce qui s’est passé et ce qu’il faut faire', hintEn: 'What happened and what to do' },
+  { label: 'Suivi', labelEn: 'Activity', href: '/alerts', icon: Bell, alsoActive: ['/advisor', '/records'], badge: 'alerts',
+    hint: 'Alertes, conseils et records : ce qui s’est passé et quoi faire', hintEn: 'Alerts, advice and records: what happened and what to do' },
 ];
+
+/** Bouton « + Ajouter », hors de la liste, juste avant les Paramètres. */
+const ADD_MINERS = {
+  href: '/discover',
+  label: 'Ajouter des mineurs', labelEn: 'Add miners',
+  short: 'Ajouter', shortEn: 'Add',
+  hint: 'Scanner le réseau ou ajouter une IP', hintEn: 'Scan the network or add an IP',
+};
 
 /** Titres du header par préfixe de route : [FR, EN]. */
 const PAGE_TITLES: Record<string, [string, string]> = {
@@ -67,10 +74,10 @@ const PAGE_TITLES: Record<string, [string, string]> = {
   temperatures: ['Températures', 'Temperatures'],
   miners: ['Mineur', 'Miner'],
   overclock: ['Overclock', 'Overclock'],
-  advisor: ['Alertes & Analyse', 'Alerts & Analysis'],
+  advisor: ['Suivi', 'Activity'],
   pools: ['Pools', 'Pools'],
-  records: ['Alertes & Analyse', 'Alerts & Analysis'],
-  alerts: ['Alertes & Analyse', 'Alerts & Analysis'],
+  records: ['Suivi', 'Activity'],
+  alerts: ['Suivi', 'Activity'],
   settings: ['Paramètres', 'Settings'],
   discover: ['Ajouter des mineurs', 'Add miners'],
   automation: ['Automatisation', 'Automation'],
@@ -242,6 +249,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const isItemActive = (item: NavItem) =>
     [item.href, ...(item.alsoActive || [])].some((path) => router.pathname === path || router.pathname.startsWith(path + '/'));
 
+  const addActive = router.pathname === ADD_MINERS.href;
   const alertsBadge = badges.activeAlerts || 0;
 
   const firstSegment = router.asPath.split('?')[0].split('/').filter(Boolean)[0] || 'dashboard';
@@ -344,6 +352,17 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               ))}
             </select>
           )}
+          <Link
+            href={ADD_MINERS.href}
+            title={`${t(ADD_MINERS.hint, ADD_MINERS.hintEn)} · ${NAV_ITEMS.length + 1}`}
+            aria-current={addActive ? 'page' : undefined}
+            className={`focus-ring flex items-center gap-3 px-3 py-2 rounded-lg transition-colors ${
+              addActive ? 'text-slate-100 bg-white/[0.05]' : 'text-slate-500 hover:text-slate-300'
+            }`}
+          >
+            <Plus className={`w-[18px] h-[18px] ${addActive ? 'text-btc-500' : ''}`} />
+            <span className="text-sm">{t(ADD_MINERS.label, ADD_MINERS.labelEn)}</span>
+          </Link>
           <Link
             href="/settings"
             aria-current={router.pathname === '/settings' ? 'page' : undefined}
@@ -448,6 +467,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   </Link>
                 );
               })}
+              <Link
+                href={ADD_MINERS.href}
+                title={`${t(ADD_MINERS.hint, ADD_MINERS.hintEn)} · ${NAV_ITEMS.length + 1}`}
+                aria-current={addActive ? 'page' : undefined}
+                className="topnav-link topnav-add focus-ring inline-flex items-center gap-1 ml-3"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                {t(ADD_MINERS.short, ADD_MINERS.shortEn)}
+              </Link>
               <Link href="/settings" aria-current={router.pathname === '/settings' ? 'page' : undefined} className="topnav-link focus-ring">
                 {t('Paramètres', 'Settings')}
               </Link>

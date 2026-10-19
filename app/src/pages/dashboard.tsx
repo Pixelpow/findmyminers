@@ -233,6 +233,17 @@ function thsLabel(ths: number): string {
  */
 const ACTION_BUTTON = 'focus-ring inline-flex items-center justify-center rounded min-w-10 min-h-10 md:min-w-7 md:min-h-7';
 
+/**
+ * Deuxieme toucher attendu : dit en toutes lettres. Une icone qui rougit
+ * seule ne se remarquait pas, et le bouton semblait ne rien faire.
+ */
+function ConfirmHint({ text }: { text: string }) {
+  return <span className="ml-1 pr-0.5 text-[11px] font-sans font-semibold whitespace-nowrap">{text}</span>;
+}
+
+/** Le temps de toucher une seconde fois. */
+const CONFIRM_WINDOW_MS = 4000;
+
 function PowerButton({ miner, onChange }: { miner: FleetMiner; onChange: (m: FleetMiner, mode: 'mining' | 'idle' | 'stopped') => Promise<void> }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -269,7 +280,7 @@ function PowerButton({ miner, onChange }: { miner: FleetMiner; onChange: (m: Fle
         // redemarrage ; reprendre est sans risque et part tout de suite.
         if (next !== 'mining' && !confirm) {
           setConfirm(true);
-          setTimeout(() => setConfirm(false), 3000);
+          setTimeout(() => setConfirm(false), CONFIRM_WINDOW_MS);
           return;
         }
         setConfirm(false);
@@ -281,6 +292,7 @@ function PowerButton({ miner, onChange }: { miner: FleetMiner; onChange: (m: Fle
       title={label}
     >
       {mode === 'mining' ? <Pause className="w-3.5 h-3.5" /> : mode === 'idle' ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+      {confirm && <ConfirmHint text={next === 'idle' ? t('Veille ?', 'Idle?') : t('Arrêt ?', 'Stop?')} />}
     </button>
   );
 }
@@ -296,7 +308,7 @@ function RebootButton({ miner, onReboot }: { miner: FleetMiner; onReboot: (m: Fl
     if (busy) return;
     if (!confirm) {
       setConfirm(true);
-      setTimeout(() => setConfirm(false), 3000);
+      setTimeout(() => setConfirm(false), CONFIRM_WINDOW_MS);
       return;
     }
     setConfirm(false);
@@ -318,6 +330,7 @@ function RebootButton({ miner, onReboot }: { miner: FleetMiner; onReboot: (m: Fl
       }`}
     >
       <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+      {confirm && <ConfirmHint text={t('Redémarrer ?', 'Reboot?')} />}
     </button>
   );
 }
@@ -333,7 +346,7 @@ function DeleteButton({ miner, onRemove }: { miner: FleetMiner; onRemove: (m: Fl
     if (busy) return;
     if (!confirm) {
       setConfirm(true);
-      setTimeout(() => setConfirm(false), 3000);
+      setTimeout(() => setConfirm(false), CONFIRM_WINDOW_MS);
       return;
     }
     setConfirm(false);
@@ -355,6 +368,7 @@ function DeleteButton({ miner, onRemove }: { miner: FleetMiner; onRemove: (m: Fl
       }`}
     >
       <Trash2 className="w-3.5 h-3.5" />
+      {confirm && <ConfirmHint text={t('Retirer ?', 'Remove?')} />}
     </button>
   );
 }

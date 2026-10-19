@@ -22,7 +22,7 @@
  */
 import { normaliseName } from './device-names';
 import { httpGetJson, httpJsonRequest, DEFAULT_HTTP_TIMEOUT_MS } from './transport';
-import type { DriverActionName, MinerDriver, MinerIdentity, PollResult } from './types';
+import { parseSetPoolValue, parseStratumUrl, type DriverActionName, type MinerDriver, type MinerIdentity, type PollResult } from './types';
 import type { ChipReport } from '@/lib/chip-health';
 
 const DEFAULT_THOROS_PORT = 80;
@@ -39,6 +39,52 @@ function unwrap(payload: unknown): Record<string, unknown> | null {
 function num(value: unknown): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Mode de démarrage « personnalisé » : fréquence et tension libres (0 normal, 1 turbo). */
+const THOR_BOOT_MODE_CUSTOM = 2;
+
+/**
+ * Écriture de configuration. ThorOS l'attend en PUT, comme son interface web :
+ * le POST qu'envoyait ce pilote était refusé, et aucun réglage ne passait.
+ * Une réponse { ok: false } est un refus, même avec un statut 200.
+ */
+async function putConfig(base: string, payload: Record<string, unknown>): Promise<void> {
+  const res = await httpJsonRequest(`${base}/v2/miner/config`, 'PUT', payload);
+  let parsed: { ok?: unknown; error?: unknown; msg?: unknown; message?: unknown } | null = null;
+  try {
+    parsed = JSON.parse(res.body);
+  } catch {
+    // Corps vide ou non JSON : le statut 2xx suffit.
+  }
+  if (parsed && parsed.ok === false) {
+    throw new Error(`ThorOS a refusé le réglage : ${String(parsed.error ?? parsed.msg ?? parsed.message ?? 'raison inconnue')}`);
+  }
+}
+
+/**
+ * Fréquence, tension et pool ne prennent effet qu'au redémarrage : l'interface
+ * du THOR le demande après chaque enregistrement. Un seul redémarrage pour un
+ * réglage complet, la tension et la fréquence arrivant à quelques
+ * millisecondes d'écart.
+ */
+const RESTART_DELAY_MS = 3_000;
+const pendingRestarts = new Map<string, ReturnType<typeof setTimeout>>();
+
+function cancelRestart(base: string): void {
+  const pending = pendingRestarts.get(base);
+  if (pending) clearTimeout(pending);
+  pendingRestarts.delete(base);
+}
+
+function restartSoon(base: string): void {
+  cancelRestart(base);
+  pendingRestarts.set(base, setTimeout(() => {
+    pendingRestarts.delete(base);
+    httpJsonRequest(`${base}/v2/device/reboot`, 'POST').catch((error) => {
+      console.warn(`[thoros] redémarrage de ${base} après réglage échoué : ${(error as Error).message}`);
+    });
+  }, RESTART_DELAY_MS));
 }
 
 /** Compteurs d'erreurs de ThorOS, sous les noms que la fiche mineur traduit. */
@@ -82,7 +128,7 @@ export const thorosDriver: MinerDriver = {
   protocol: 'thoros',
   label: 'ThorOS HTTP',
   ports: [80],
-  capabilities: ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage'],
+  capabilities: ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage', 'setpool'],
 
   async detect(ip, port = DEFAULT_THOROS_PORT, timeoutMs = 700): Promise<MinerIdentity | null> {
     const data = unwrap(await httpGetJson(`http://${ip}:${port}/v2/device/info`, timeoutMs));
@@ -179,32 +225,49 @@ export const thorosDriver: MinerDriver = {
 
     switch (action) {
       case 'reboot':
+        cancelRestart(base);
         await httpJsonRequest(`${base}/v2/device/reboot`, 'POST');
         return;
       case 'fan': {
         const pct = Number(value);
         if (!Number.isFinite(pct)) throw new Error('La vitesse de ventilation doit être un nombre (0–100)');
         // fan_mode 1 = manuel : sans ça, la consigne est ignorée.
-        await httpJsonRequest(`${base}/v2/miner/config`, 'POST', {
-          fan_mode: 1,
-          fan_target_speed: Math.max(0, Math.min(100, pct)),
-        });
+        await putConfig(base, { fan_mode: 1, fan_target_speed: Math.max(0, Math.min(100, pct)) });
         return;
       }
       case 'smart-speed':
-        await httpJsonRequest(`${base}/v2/miner/config`, 'POST', { fan_mode: value === '1' ? 0 : 1 });
+        await putConfig(base, { fan_mode: value === '1' ? 0 : 1 });
         return;
       case 'frequency': {
         const mhz = Number(value);
         if (!Number.isFinite(mhz)) throw new Error('La fréquence doit être un nombre (MHz)');
-        await httpJsonRequest(`${base}/v2/miner/config`, 'POST', { core_frequency: mhz, boot_mode: 2 });
+        // Mode « personnalisé » (2) : le seul où fréquence et tension se règlent librement.
+        await putConfig(base, { boot_mode: THOR_BOOT_MODE_CUSTOM, core_frequency: Math.round(mhz) });
+        restartSoon(base);
         return;
       }
       case 'voltage': {
         const mv = Number(value);
         if (!Number.isFinite(mv)) throw new Error('La tension de cœur doit être un nombre (mV)');
-        // Le firmware attend un pourcentage de consigne, pas des millivolts.
-        await httpJsonRequest(`${base}/v2/miner/config`, 'POST', { core_voltage: Math.round(mv / 10), boot_mode: 2 });
+        // Le firmware lit et affiche la tension en centièmes de volt (96 pour
+        // 0,96 V), mais en écriture il l'attend en volts, comme l'envoie sa
+        // propre interface. Envoyer 96 lui aurait demandé 96 V.
+        await putConfig(base, { boot_mode: THOR_BOOT_MODE_CUSTOM, core_voltage: Math.round(mv / 10) / 100 });
+        restartSoon(base);
+        return;
+      }
+      case 'setpool': {
+        const pool = parseSetPoolValue(value);
+        const target = parseStratumUrl(pool.url);
+        if (!target) throw new Error(`Adresse de pool illisible : ${pool.url}`);
+        // ThorOS range l'hôte et le port à part, et le wallet sous worker_name.
+        await putConfig(base, {
+          pool_url: target.host,
+          pool_port: target.port,
+          worker_name: pool.user,
+          worker_password: pool.pass,
+        });
+        restartSoon(base);
         return;
       }
       default:

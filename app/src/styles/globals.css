@@ -2417,3 +2417,6 @@ body {
 }
 .topnav-link:hover { color: var(--text-strong); background: rgba(240, 239, 236, 0.04); }
 .topnav-link[aria-current="page"] { background: #262624; color: #F0EFEC; font-weight: 500; }
+/* « + Ajouter » : un bouton à part, cerné de la couleur d'accent. */
+.topnav-add { border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); color: var(--accent); padding: 5px 10px 5px 8px; }
+.topnav-add:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }

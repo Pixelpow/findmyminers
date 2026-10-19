@@ -41,8 +41,8 @@ const plex = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '
 // Pages that use the new Layout sidebar
 const LAYOUT_PAGES = ['/miners', '/pools', '/dashboard', '/temperatures', '/advisor', '/settings', '/alerts', '/discover', '/records', '/overclock', '/automation'];
 
-// Keyboard shortcut page map (1-based) — aligné sur l'ordre de la barre latérale
-const SHORTCUT_PAGES = ['/dashboard', '/temperatures', '/discover', '/overclock', '/pools', '/automation', '/alerts'];
+// Keyboard shortcut page map (1-based) — l'ordre du menu, puis « + Ajouter »
+const SHORTCUT_PAGES = ['/dashboard', '/temperatures', '/overclock', '/pools', '/automation', '/alerts', '/discover'];
 
 export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();

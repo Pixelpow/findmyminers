@@ -67,7 +67,7 @@ export default function PageTabs<Id extends string>({
 }
 
 /**
- * Onglets de l'entrée « Alertes & Analyse » : deux pages, une seule place
+ * Onglets de l'entrée « Suivi » : deux pages, une seule place
  * dans le menu. Le journal dit ce qui s'est passé, l'analyse ce qu'il faut
  * en faire.
  */
