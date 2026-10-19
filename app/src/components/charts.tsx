@@ -67,11 +67,15 @@ const HOUR = 3_600_000;
 /** Graduations horaires rondes, alignees sur l'heure locale. */
 function timeTicks(start: number, end: number, lang: Lang) {
   const span = end - start;
+  // 30 jours et « Tout » : une graduation par semaine, puis par mois environ.
   const step = span <= 2 * HOUR ? 15 * 60_000
     : span <= 8 * HOUR ? HOUR
       : span <= 14 * HOUR ? 2 * HOUR
         : span <= 30 * HOUR ? 4 * HOUR
-          : 24 * HOUR;
+          : span <= 8 * 24 * HOUR ? 24 * HOUR
+            : span <= 45 * 24 * HOUR ? 7 * 24 * HOUR
+              : span <= 200 * 24 * HOUR ? 30 * 24 * HOUR
+                : 91 * 24 * HOUR;
   const offset = -new Date(start).getTimezoneOffset() * 60_000;
   const first = Math.ceil((start + offset) / step) * step - offset;
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
@@ -80,9 +84,11 @@ function timeTicks(start: number, end: number, lang: Lang) {
     const date = new Date(ts);
     ticks.push({
       ts,
-      label: step >= 24 * HOUR
-        ? date.toLocaleDateString(locale, { weekday: 'short', day: 'numeric' })
-        : date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }),
+      label: step > 24 * HOUR
+        ? date.toLocaleDateString(locale, { day: 'numeric', month: 'short' })
+        : step === 24 * HOUR
+          ? date.toLocaleDateString(locale, { weekday: 'short', day: 'numeric' })
+          : date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }),
     });
   }
   return ticks;

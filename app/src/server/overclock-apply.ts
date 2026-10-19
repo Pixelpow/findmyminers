@@ -28,6 +28,11 @@ export type OverclockTarget = {
   fanPercent?: number;
   /** Type de puce ASIC remonté par le poll (ex. "BM1370"), plus fiable que le modèle. */
   chipType?: string;
+  /**
+   * Sans trace au journal : le banc d'essai (server/autotune) essaie une
+   * quinzaine de points et note lui-même son début et sa fin.
+   */
+  quiet?: boolean;
 };
 
 export type OverclockOutcome = {
@@ -42,7 +47,7 @@ export type OverclockOutcome = {
 };
 
 export async function applyOverclock(args: { miner: MinerNode; orgId: string } & OverclockTarget): Promise<OverclockOutcome> {
-  const { miner, orgId, tier, custom, fanPercent, chipType } = args;
+  const { miner, orgId, tier, custom, fanPercent, chipType, quiet } = args;
 
   const supportsFreq = isMinerActionSupported(miner, 'frequency') && isMinerActionSupported(miner, 'voltage');
   const supportsMode = isMinerActionSupported(miner, 'mode');
@@ -63,14 +68,15 @@ export async function applyOverclock(args: { miner: MinerNode; orgId: string } &
         freqMHz = clamp(Math.round(custom.freqMHz), range.min, range.max);
         coreVoltageMV = clamp(Math.round(custom.coreVoltageMV), CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]);
       } else {
-        const profile = resolveProfile(chip, tier || 'balanced');
+        // Paliers du modele quand on le connait (lib/miner-models).
+        const profile = resolveProfile(chip, tier || 'balanced', miner.model);
         freqMHz = profile.freqMHz;
         // Garde-fou : ne jamais dépasser la limite 24/7 de la puce.
         coreVoltageMV = clamp(profile.coreVoltageMV, CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]);
       }
       // Tension d'abord (marge), puis fréquence.
-      const v = await executeMinerAction({ miner, orgId, action: 'voltage', value: String(coreVoltageMV) });
-      const f = await executeMinerAction({ miner, orgId, action: 'frequency', value: String(freqMHz) });
+      const v = await executeMinerAction({ miner, orgId, action: 'voltage', value: String(coreVoltageMV), quiet });
+      const f = await executeMinerAction({ miner, orgId, action: 'frequency', value: String(freqMHz), quiet });
       queued = Boolean(v.queued || f.queued);
       applied = `${freqMHz} MHz / ${coreVoltageMV} mV`;
       sent = { freqMHz, coreVoltageMV };

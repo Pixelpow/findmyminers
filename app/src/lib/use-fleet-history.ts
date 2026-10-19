@@ -11,7 +11,14 @@ export const RANGE_OPTIONS: Array<{ id: HistoryRange; fr: string; en: string }> 
   { id: '12h', fr: '12 h', en: '12 h' },
   { id: '24h', fr: '24 h', en: '24 h' },
   { id: '7d', fr: '7 j', en: '7 d' },
+  { id: '30d', fr: '30 j', en: '30 d' },
+  { id: 'all', fr: 'Tout', en: 'All' },
 ];
+
+/** Plages de plusieurs jours : les heures s'affichent avec leur jour. */
+export function isLongRange(range: HistoryRange): boolean {
+  return range === '7d' || range === '30d' || range === 'all';
+}
 
 /**
  * Historique de la flotte sur une plage, relu chaque minute.
@@ -55,11 +62,22 @@ export function clockLabel(ts: number, lang: Lang, withDay = false): string {
   return withDay ? `${date.toLocaleDateString(locale, { weekday: 'short', day: 'numeric' })} ${time}` : time;
 }
 
-/** Tranche « 05:30–06:00 » (ou avec le jour, sur 7 jours). */
+/** Date courte « 12 oct. ». */
+export function dateLabel(ts: number, lang: Lang): string {
+  return new Date(ts).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'short' });
+}
+
+/**
+ * Tranche « 05:30–06:00 », avec le jour sur plusieurs jours ; une tranche
+ * d'un jour ou plus (« Tout ») : ses dates, « 12 oct. » ou « 12–19 oct. ».
+ */
 export function bucketLabel(history: FleetHistory, index: number, lang: Lang): string {
   const start = history.buckets[index];
-  const withDay = history.range === '7d' || history.range === '30d';
-  return `${clockLabel(start, lang, withDay)}–${clockLabel(start + history.bucketMs, lang)}`;
+  const end = start + history.bucketMs;
+  if (history.bucketMs >= 24 * 60 * 60 * 1000) {
+    return history.bucketMs > 24 * 60 * 60 * 1000 ? `${dateLabel(start, lang)} – ${dateLabel(end - 1, lang)}` : dateLabel(start, lang);
+  }
+  return `${clockLabel(start, lang, isLongRange(history.range))}–${clockLabel(end, lang)}`;
 }
 
 /** Libelle court d'un repere d'evenement. */

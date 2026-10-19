@@ -208,7 +208,7 @@ export async function applyPowerMode(args: {
     // Sans eux, le palier Equilibre (proche de l'usine) : jamais le plancher,
     // qui laissait le mineur en veille tout en l'affichant reparti.
     const restored = args.restore ? clampToChip(chip, args.restore) : {};
-    const balanced = resolveProfile(chip, 'balanced');
+    const balanced = resolveProfile(chip, 'balanced', miner.model);
     const target = restored.frequencyMHz && restored.coreVoltageMV
       ? { freqMHz: restored.frequencyMHz, coreVoltageMV: restored.coreVoltageMV }
       : { freqMHz: balanced.freqMHz, coreVoltageMV: balanced.coreVoltageMV };

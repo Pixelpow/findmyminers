@@ -12,6 +12,7 @@ import {
   clockLabel,
   distinctNames,
   eventLabel,
+  isLongRange,
   meanOf,
   present,
   useFleetHistory,
@@ -43,8 +44,9 @@ type FleetData = { fleet: FleetMiner[] };
 
 /** 48 colonnes : un quart d'heure sur 12 h, une demi-heure sur 24 h. */
 const MATRIX_POINTS = 48;
-const RANGES: HistoryRange[] = ['6h', '12h', '24h', '7d'];
+const RANGES: HistoryRange[] = ['6h', '12h', '24h', '7d', '30d', 'all'];
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 type Row = {
   id: string;
@@ -60,15 +62,22 @@ type Row = {
 
 /** Colonnes qui portent une heure ronde, assez espacees pour se lire. */
 function axisLabels(history: FleetHistory, lang: 'fr' | 'en'): string[] {
-  const step = history.range === '7d' ? 24 * HOUR : history.range === '24h' ? 4 * HOUR : history.range === '12h' ? 2 * HOUR : HOUR;
+  const span = history.to - history.from;
+  // 30 jours et « Tout » : une marque par semaine, puis par mois environ.
+  const step = span > 200 * DAY ? 91 * DAY
+    : span > 45 * DAY ? 30 * DAY
+      : span > 8 * DAY ? 7 * DAY
+        : history.range === '7d' ? DAY : history.range === '24h' ? 4 * HOUR : history.range === '12h' ? 2 * HOUR : HOUR;
   const offset = -new Date(history.from).getTimezoneOffset() * 60_000;
+  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
   return history.buckets.map((start) => {
     const end = start + history.bucketMs;
     // Le premier multiple de `step` (heure locale) qui tombe dans la colonne.
     const mark = Math.ceil((start + offset) / step) * step - offset;
     if (mark >= end) return '';
-    return history.range === '7d'
-      ? new Date(mark).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { weekday: 'short', day: 'numeric' })
+    if (step > DAY) return new Date(mark).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+    return step === DAY
+      ? new Date(mark).toLocaleDateString(locale, { weekday: 'short', day: 'numeric' })
       : clockLabel(mark, lang);
   });
 }
@@ -258,8 +267,8 @@ export default function TemperaturesPage() {
 
   const markers = (history?.events ?? []).map((event) => ({
     ts: event.ts,
-    label: `${clockLabel(event.ts, lang, range === '7d')} · ${eventLabel(event, t)}`,
-    title: `${clockLabel(event.ts, lang, range === '7d')} · ${eventLabel(event, t)}\n${event.minerIds.map((id, i) => names.get(id) ?? event.miners[i]).join(', ')}`,
+    label: `${clockLabel(event.ts, lang, isLongRange(range))} · ${eventLabel(event, t)}`,
+    title: `${clockLabel(event.ts, lang, isLongRange(range))} · ${eventLabel(event, t)}\n${event.minerIds.map((id, i) => names.get(id) ?? event.miners[i]).join(', ')}`,
   }));
 
   // Lecture : ce qui a change, dit en phrases, a partir des memes chiffres.
@@ -313,8 +322,8 @@ export default function TemperaturesPage() {
     const lastEvent = history.events[history.events.length - 1];
     if (lastEvent) {
       reading.push(t(
-        `Dernier réglage : ${clockLabel(lastEvent.ts, lang, range === '7d')} · ${eventLabel(lastEvent, t)}.`,
-        `Last change: ${clockLabel(lastEvent.ts, lang, range === '7d')} · ${eventLabel(lastEvent, t)}.`,
+        `Dernier réglage : ${clockLabel(lastEvent.ts, lang, isLongRange(range))} · ${eventLabel(lastEvent, t)}.`,
+        `Last change: ${clockLabel(lastEvent.ts, lang, isLongRange(range))} · ${eventLabel(lastEvent, t)}.`,
       ));
     }
   }

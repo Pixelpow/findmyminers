@@ -26,6 +26,7 @@ import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actio
 import { appendMinerEvent } from '@/server/event-history';
 import { rememberChipType } from '@/server/hardware-limits';
 import { fetchPoolWorkersFrom, poolApisForFleet, poolSightings, poolApiForHost } from '@/server/pool-workers';
+import { isAutotuneTesting, isAutotuning, tickAutotune } from '@/server/autotune';
 
 /* ------------------------------------------------------------------ */
 /*  Cache et mutualisation                                            */
@@ -323,7 +324,8 @@ async function buildFleetPayload(orgId: string) {
         });
         await notifyRecordDiffChanges(orgId, diffChanges);
         recordChipSample(orgId, miner.id, live.chips, live.snapshot.ts);
-        maybeAutoReboot(orgId, config, miner, live, powerMode === 'mining');
+        // Pendant un banc d'essai, un point instable n'appelle pas de redemarrage.
+        maybeAutoReboot(orgId, config, miner, live, powerMode === 'mining' && !isAutotuneTesting(orgId, miner.id));
       } else {
         // Hors ligne : la derniere mesure connue, sans relire tout l'historique.
         latest = await readLatestTelemetry(miner.id, orgId);
@@ -471,6 +473,16 @@ async function buildFleetPayload(orgId: string) {
   const chipByMiner: Record<string, string> = {};
   for (const m of fleet) if (m.chipType) chipByMiner[m.id] = m.chipType;
 
+  // Banc d'essai (Overclock › Reglage auto) : avance d'apres cette mesure.
+  // Les mineurs en test sortent des automatismes ci-dessous, qui sinon
+  // changeraient leur reglage en plein essai.
+  void tickAutotune({
+    orgId,
+    miners: enabledMiners,
+    live: new Map(enabledMiners.map((miner, i) => [miner.id, liveResults[i]])),
+  });
+  const untunedMiners = enabledMiners.filter((miner) => !isAutotuning(orgId, miner.id));
+
   // Planning d'overclock : applique le palier actif (sans bloquer la reponse)
   // aux seuls mineurs censes miner, et expose le palier en cours.
   const ocActive = activeTierForSchedule(config.ocSchedule);
@@ -479,7 +491,7 @@ async function buildFleetPayload(orgId: string) {
     void enforceOcSchedule({
       orgId,
       schedule: config.ocSchedule,
-      miners: enabledMiners,
+      miners: untunedMiners,
       chipByMiner,
       isMining: (minerId) => modeOf(minerId) === 'mining',
     });
@@ -495,7 +507,7 @@ async function buildFleetPayload(orgId: string) {
         ? m.latest?.tempAvg
         : m.latest?.tempMax || m.latest?.tempAvg;
     }
-    void enforceOverclockGuard({ orgId, miners: enabledMiners, tempMaxByMiner: tempByMiner, chipByMiner, alerts: config.alerts });
+    void enforceOverclockGuard({ orgId, miners: untunedMiners, tempMaxByMiner: tempByMiner, chipByMiner, alerts: config.alerts });
   }
 
   // Veille et arret programmes. Le mode vacances prend la main sur tout.
@@ -507,7 +519,7 @@ async function buildFleetPayload(orgId: string) {
     void enforceMinerPower({
       orgId,
       power: config.minerPower,
-      miners: enabledMiners,
+      miners: untunedMiners,
       chipByMiner,
       currentByMiner,
       tempoIdle,

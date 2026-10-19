@@ -38,6 +38,7 @@ import {
   clockLabel,
   distinctNames,
   eventLabel,
+  isLongRange,
   meanOf,
   present,
   useFleetHistory,
@@ -1241,8 +1242,8 @@ export default function DashboardPage() {
 
   const markers: ChartMarker[] = (history?.events ?? []).map((event) => ({
     ts: event.ts,
-    label: `${clockLabel(event.ts, lang)} · ${eventLabel(event, t)}`,
-    title: `${clockLabel(event.ts, lang, range === '7d')} · ${eventLabel(event, t)}\n${event.minerIds.map((id, i) => nameOf(id, event.miners[i])).join(', ')}`,
+    label: `${clockLabel(event.ts, lang, isLongRange(range))} · ${eventLabel(event, t)}`,
+    title: `${clockLabel(event.ts, lang, isLongRange(range))} · ${eventLabel(event, t)}\n${event.minerIds.map((id, i) => nameOf(id, event.miners[i])).join(', ')}`,
   }));
 
   return (
@@ -1298,14 +1299,14 @@ export default function DashboardPage() {
           {baseline?.recovery && (
             <div className="mt-1 text-[12px] text-slate-400">
               {t(
-                `Revenu à la normale à ${clockLabel(baseline.recovery.to, lang, range === '7d')} après ${spanLabel(baseline.recovery.to - baseline.recovery.from, t)} de panne (${baseline.recovery.missing} mineur${baseline.recovery.missing > 1 ? 's' : ''})`,
-                `Back to normal at ${clockLabel(baseline.recovery.to, lang, range === '7d')} after a ${spanLabel(baseline.recovery.to - baseline.recovery.from, t)} outage (${baseline.recovery.missing} miner${baseline.recovery.missing > 1 ? 's' : ''})`,
+                `Revenu à la normale à ${clockLabel(baseline.recovery.to, lang, isLongRange(range))} après ${spanLabel(baseline.recovery.to - baseline.recovery.from, t)} de panne (${baseline.recovery.missing} mineur${baseline.recovery.missing > 1 ? 's' : ''})`,
+                `Back to normal at ${clockLabel(baseline.recovery.to, lang, isLongRange(range))} after a ${spanLabel(baseline.recovery.to - baseline.recovery.from, t)} outage (${baseline.recovery.missing} miner${baseline.recovery.missing > 1 ? 's' : ''})`,
               )}
             </div>
           )}
           {lastEvent && (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-500">
-              <span>{clockLabel(lastEvent.ts, lang, range === '7d')} · {eventLabel(lastEvent, t)}</span>
+              <span>{clockLabel(lastEvent.ts, lang, isLongRange(range))} · {eventLabel(lastEvent, t)}</span>
               {/* Un reglage d'overclock se defait d'ici, sans retrouver les valeurs d'avant. */}
               {lastEvent.revert && (lastEvent.revert.done
                 ? <span className="text-slate-600">· {t('annulé', 'undone')}</span>

@@ -1,6 +1,9 @@
 import {
   appendTelemetryPoint,
+  readFirstHourlyTs,
   readFirstTelemetryTs,
+  readHourlyCoverageEnd,
+  readTelemetryHourlySince,
   readLatestTelemetryPoint,
   readRecentTelemetryPoints,
   readTelemetryPoints,
@@ -42,6 +45,21 @@ export async function readTelemetry(minerId = 'findmyminers-main', orgId = 'publ
 /** Points depuis `sinceTs` : lecture bornee, sans charger tout l'historique. */
 export async function readTelemetrySince(minerId: string, orgId: string, sinceTs: number): Promise<MinerSnapshot[]> {
   return readTelemetrySinceRows(orgId || 'public', minerId, sinceTs);
+}
+
+/** Moyennes horaires depuis `sinceTs` (resume garde sans limite, voir app-store-db). */
+export function readTelemetryHourly(minerId: string, orgId: string, sinceTs: number): MinerSnapshot[] {
+  return readTelemetryHourlySince(orgId || 'public', minerId, sinceTs);
+}
+
+/** Fin de la derniere heure resumee d'un mineur, ou null. */
+export function readHourlyEnd(minerId: string, orgId: string): number | null {
+  return readHourlyCoverageEnd(orgId || 'public', minerId);
+}
+
+/** Premiere heure resumee d'un mineur, ou null. */
+export function readFirstHourly(minerId: string, orgId: string): number | null {
+  return readFirstHourlyTs(orgId || 'public', minerId);
 }
 
 /** Les `limit` derniers points. */

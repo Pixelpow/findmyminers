@@ -15,9 +15,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const minerId = typeof req.query.minerId === 'string' && req.query.minerId ? req.query.minerId : undefined;
-  const requestedRange = isHistoryRange(req.query.range) ? req.query.range : '12h';
-  // 30 jours pour un seul mineur : pour toute la flotte, la lecture serait trop lourde.
-  const range = requestedRange === '30d' && !minerId ? '7d' : requestedRange;
+  // 30 jours et « Tout » lisent le resume horaire : assez leger pour toute la flotte.
+  const range = isHistoryRange(req.query.range) ? req.query.range : '12h';
   const requested = Number(req.query.points);
   // 12 tranches au moins pour qu'une courbe se lise, 120 au plus : au-dela,
   // une tranche fait moins d'un pixel sur un ecran de portable.

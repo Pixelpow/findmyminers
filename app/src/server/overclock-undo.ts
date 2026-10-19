@@ -103,7 +103,7 @@ export async function revertBatch(orgId: string, batch: string, miners: MinerNod
     if (!outcome.ok) return { ...base, ok: false, error: outcome.error };
     // Revenir au-dessus du reglage d'usine : meme surveillance thermique
     // qu'un reglage manuel ; en dessous, la surveillance s'arrete.
-    const factoryMHz = resolveProfile(chipFamilyFor(miner, orgId), 'balanced').freqMHz;
+    const factoryMHz = resolveProfile(chipFamilyFor(miner, orgId), 'balanced', miner.model).freqMHz;
     watchOverclock(orgId, miner.id, freqMHz > factoryMHz ? 'custom' : 'balanced');
     await appendMinerEvent({
       ts: Date.now(),

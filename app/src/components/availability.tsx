@@ -8,7 +8,7 @@
  * chronologie le signale.
  */
 import { useMemo } from 'react';
-import { bucketLabel, clockLabel, type FleetHistory } from '@/lib/use-fleet-history';
+import { bucketLabel, clockLabel, isLongRange, type FleetHistory } from '@/lib/use-fleet-history';
 import { useLang, useT } from '@/lib/i18n';
 
 export type Slot = 'mining' | 'idle' | 'offline' | 'nodata';
@@ -139,7 +139,7 @@ export function AvailabilityTimeline({
   const { lang } = useLang();
   const { rows, outages } = useMemo(() => computeAvailability(history), [history]);
   const count = history.buckets.length;
-  const withDay = history.range === '7d' || history.range === '30d';
+  const withDay = isLongRange(history.range);
   const slotLabel = (slot: Slot) => ({
     mining: t('Mine', 'Mining'),
     idle: t('En ligne, ne mine pas', 'Online, not mining'),

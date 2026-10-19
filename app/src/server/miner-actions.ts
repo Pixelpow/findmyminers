@@ -61,6 +61,8 @@ export async function executeMinerAction(args: {
   orgId: string;
   action: MinerActionName;
   value?: string;
+  /** Pas d'entree au journal (points du banc d'essai, voir server/autotune). */
+  quiet?: boolean;
 }): Promise<{ ok: true; queued?: boolean; commandId?: string }> {
   const { miner, orgId, action } = args;
 
@@ -93,6 +95,7 @@ export async function executeMinerAction(args: {
   }
 
   await controlMiner(miner, action, value);
+  if (args.quiet) return { ok: true };
 
   await appendMinerEvent({
     ts: Date.now(),

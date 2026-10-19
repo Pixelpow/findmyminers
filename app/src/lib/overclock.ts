@@ -13,7 +13,11 @@
  *
  * Valeurs vérifiées via les guides communautaires (Solo Satoshi, D-Central).
  * Tension plafonnée à la limite « 24/7 » de chaque puce.
+ *
+ * Quand le modèle de la carte est connu, les paliers suivent sa fiche
+ * (lib/miner-models) : voir `resolveProfile`.
  */
+import { detectMinerModel } from '@/lib/miner-models';
 
 export type OcTier = 'eco' | 'balanced' | 'turbo' | 'extreme';
 export type ChipFamily = 'BM1373' | 'BM1370' | 'BM1368' | 'BM1366' | 'BM1397' | 'generic';
@@ -216,9 +220,28 @@ const PROFILES: Record<ChipFamily, Record<OcTier, OcProfile>> = {
   },
 };
 
-/** Famille de puce → profil pour un palier donné. */
-export function resolveProfile(chip: ChipFamily, tier: OcTier): OcProfile {
-  return PROFILES[chip][tier];
+/**
+ * Famille de puce → profil pour un palier donné.
+ *
+ * Avec le modèle de la carte (`model`, tel que le mineur le déclare), le
+ * palier suit la fiche du modèle (lib/miner-models) : un NerdQAxe++ n'a pas
+ * l'usine d'une Gamma. Débit et conso par puce sont alors mis à l'échelle du
+ * palier de la puce (fréquence, et f·V² pour la puissance).
+ */
+export function resolveProfile(chip: ChipFamily, tier: OcTier, model?: string): OcProfile {
+  const base = PROFILES[chip][tier];
+  const spec = model ? detectMinerModel({ model, chipType: chip === 'generic' ? undefined : chip }) : null;
+  if (!spec || spec.chip !== chip) return base;
+  const point = spec.tiers[tier];
+  const ref = PROFILES[chip].balanced;
+  const freqRatio = point.freqMHz / ref.freqMHz;
+  const voltRatio = point.coreVoltageMV / ref.coreVoltageMV;
+  return {
+    freqMHz: point.freqMHz,
+    coreVoltageMV: point.coreVoltageMV,
+    perChipTHs: Math.round(ref.perChipTHs * freqRatio * 100) / 100,
+    perChipW: Math.round(ref.perChipW * freqRatio * voltRatio ** 2 * 10) / 10,
+  };
 }
 
 /** Tous les profils d'une puce, dans l'ordre des paliers. */
@@ -248,6 +271,10 @@ export function detectChipFamily(opts: { chipType?: string; model?: string }): C
 
 /** Nombre de puces d'une carte (pour estimer le hashrate total). */
 export function detectChipCount(model?: string): number {
+  // La fiche du modèle d'abord : « GammaGT » ou « NerdQX » échappaient aux
+  // motifs ci-dessous et comptaient pour une seule puce.
+  const spec = detectMinerModel({ model });
+  if (spec) return spec.chips;
   const hay = (model || '').toUpperCase();
   if (/NERDOCTAXE|OCTAXE/.test(hay)) return 8;
   if (/NERDQAXE\+\+|NERDQAXE\b/.test(hay)) return 4;

@@ -21,6 +21,7 @@ import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actio
 import { cgminerQuery } from '@/server/drivers/transport';
 import type { MinerPowerMode } from '@/server/miner-power';
 import { analyseChips, ERROR_RATE_ALERT_PCT, type ChipReport } from '@/lib/chip-health';
+import { isAutotuneTesting } from '@/server/autotune';
 
 /** Ce dont l'evaluation a besoin pour un mineur, tel que le poll le decrit. */
 export type FleetMinerView = {
@@ -334,7 +335,8 @@ async function evaluateOffline(orgId: string, settings: AlertSettings, fleet: Fl
   const key = (id: string) => `${orgId}:${id}:offline`;
   // Hors ligne : seulement pour un mineur deja vu en ligne et cense miner.
   const steps = fleet.map((view) => {
-    const mining = (view.powerMode ?? 'mining') === 'mining';
+    // Banc d'essai : ThorOS redemarre a chaque point, la coupure est attendue.
+    const mining = (view.powerMode ?? 'mining') === 'mining' && !isAutotuneTesting(orgId, view.id);
     const offline = !view.online && mining && Boolean(view.latest);
     return { view, step: track(key(view.id), 'offline', offline) };
   });
@@ -488,7 +490,9 @@ async function notifyMany(args: {
 
 async function evaluateMiner(orgId: string, settings: AlertSettings, node: MinerNode, view: FleetMinerView): Promise<void> {
   const key = (kind: AlertKind) => `${orgId}:${view.id}:${kind}`;
-  const mining = (view.powerMode ?? 'mining') === 'mining';
+  // En plein banc d'essai, hashrate, pool et puces varient par construction ;
+  // la surchauffe, elle, reste surveillee.
+  const mining = (view.powerMode ?? 'mining') === 'mining' && !isAutotuneTesting(orgId, view.id);
   const name = view.name;
 
   if (!view.online || !view.latest) return;

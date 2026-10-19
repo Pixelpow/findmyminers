@@ -24,20 +24,18 @@ import { distinctNames } from '@/lib/use-fleet-history';
 import {
   TIER_ORDER,
   TIER_META,
-  CHIP_LABELS,
-  CHIP_MODELS,
   CHIP_FREQ_RANGE,
   CHIP_MAX_VOLTAGE,
   CHIP_MIN_VOLTAGE,
   detectChipFamily,
   detectChipCount,
   resolveProfile,
-  profilesForChip,
-  efficiencyJTh,
   clamp,
   type OcTier,
-  type ChipFamily,
 } from '@/lib/overclock';
+import { MINER_MODELS, MODEL_ORDER, detectMinerModel, type MinerModelSpec } from '@/lib/miner-models';
+import AutotunePanel, { autotuneBlocker, useAutotuneJobs } from '@/components/AutotunePanel';
+import type { AutotuneJobView } from '@/server/autotune';
 
 type FleetMiner = {
   id: string;
@@ -48,6 +46,7 @@ type FleetMiner = {
   online: boolean;
   protocol?: string;
   capabilities?: string[];
+  managedBy?: string;
   frequencyMHz?: number;
   coreVoltageMV?: number;
   latest?: { hashrateTHs?: number; tempAvg?: number; tempMax?: number; powerW?: number } | null;
@@ -60,8 +59,6 @@ type FleetData = {
   ocScheduleEnabled?: boolean;
   ocActiveTier?: ActiveTier | null;
 };
-
-const CHIP_ORDER: ChipFamily[] = ['BM1373', 'BM1370', 'BM1368', 'BM1366', 'BM1397'];
 
 /** Le mineur peut-il être piloté en overclock (freq/volt) ou via workmode ? */
 function ocSupport(m: FleetMiner): 'freqvolt' | 'mode' | 'none' {
@@ -128,13 +125,19 @@ export default function OverclockPage() {
     const chip = detectChipFamily({ chipType: m.chipType, model: m.model });
     const count = detectChipCount(m.model);
     const support = ocSupport(m);
-    const profile = resolveProfile(chip, selectedTier);
+    // Paliers du modèle (Gamma, NerdQAxe++…) quand on le reconnaît.
+    const profile = resolveProfile(chip, selectedTier, m.model);
     const coreVoltageMV = clamp(profile.coreVoltageMV, CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]);
     const currentTHs = m.latest?.hashrateTHs || 0;
     const currentW = m.latest?.powerW || 0;
     const freqRatio = support === 'freqvolt' && m.frequencyMHz ? profile.freqMHz / m.frequencyMHz : null;
     const voltRatio = m.coreVoltageMV ? coreVoltageMV / m.coreVoltageMV : 1;
     const measured = freqRatio !== null && currentTHs > 0;
+    // ASIC piloté par workmode : l'effet du mode n'est pas chiffrable, on garde
+    // sa mesure (le catalogue d'une puce de Bitaxe le ramenait à 1 TH/s).
+    if (support === 'mode') {
+      return { miner: m, chip, support, freqMHz: profile.freqMHz, coreVoltageMV, measured: currentTHs > 0, targetTHs: currentTHs, currentTHs, targetW: currentW, currentW };
+    }
     return {
       miner: m,
       chip,
@@ -223,8 +226,8 @@ export default function OverclockPage() {
   }, [requestedMiner, manualId]);
   useEffect(() => {
     if (manualMiner) {
-      setManualFreq(manualMiner.frequencyMHz || resolveProfile(manualChip, 'balanced').freqMHz);
-      setManualVolt(manualMiner.coreVoltageMV || resolveProfile(manualChip, 'balanced').coreVoltageMV);
+      setManualFreq(manualMiner.frequencyMHz || resolveProfile(manualChip, 'balanced', manualMiner.model).freqMHz);
+      setManualVolt(manualMiner.coreVoltageMV || resolveProfile(manualChip, 'balanced', manualMiner.model).coreVoltageMV);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manualId]);
@@ -264,7 +267,7 @@ export default function OverclockPage() {
 
   const resetStock = async () => {
     if (!manualMiner) return;
-    const stock = resolveProfile(manualChip, 'balanced');
+    const stock = resolveProfile(manualChip, 'balanced', manualMiner.model);
     setManualFreq(stock.freqMHz);
     setManualVolt(stock.coreVoltageMV);
   };
@@ -278,6 +281,22 @@ export default function OverclockPage() {
   };
 
   const activeTier = fleetData?.ocActiveTier;
+
+  // ---- Réglage auto (banc d'essai) ----------------------------------------
+  const { jobs: autotuneJobs, now: autotuneNow, refetch: refetchAutotune } = useAutotuneJobs();
+  const jobByMiner = useMemo(() => new Map(autotuneJobs.map((job) => [job.minerId, job])), [autotuneJobs]);
+  const [autoSelected, setAutoSelected] = useState<Set<string>>(new Set());
+  const toggleAuto = (id: string) =>
+    setAutoSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  // Depuis la carte d'un mineur : ce seul mineur coché, et le panneau en vue.
+  const focusAutotune = (id: string) => {
+    setAutoSelected(new Set([id]));
+    document.getElementById('reglage-auto')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <>
@@ -303,39 +322,63 @@ export default function OverclockPage() {
                 </span>
               )}
             </div>
-            <div className="grid sm:grid-cols-2 gap-3 max-w-3xl mb-4">
-              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3">
-                <div className="kicker-sm mb-1.5">{t('La fréquence', 'Frequency')}</div>
-                <p className="text-[12.5px] text-slate-400 leading-relaxed">
-                  {t('C’est la vitesse de la puce, en MHz. Plus haut, plus de hashrate — et plus de chaleur et de consommation.', 'The chip’s speed, in MHz. Higher means more hashrate — and more heat and power.')}
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3">
-                <div className="kicker-sm mb-1.5">{t('La tension', 'Voltage')}</div>
-                <p className="text-[12.5px] text-slate-400 leading-relaxed">
-                  {t('C’est ce qui tient la puce stable à cette vitesse, en mV. Trop bas, elle plante ; trop haut, elle s’use.', 'What keeps the chip stable at that speed, in mV. Too low it crashes; too high it wears out.')}
-                </p>
-              </div>
-            </div>
-
+            <p className="text-[12.5px] text-slate-400 leading-relaxed max-w-3xl mb-3">
+              {t(
+                'La fréquence (MHz) est la vitesse de la puce ; la tension (mV) la tient stable à cette vitesse. Plus haut : plus de hashrate, de chaleur et de watts. Trop bas : la puce fait des erreurs. Le meilleur réglage dépend surtout du refroidissement de chaque machine.',
+                'Frequency (MHz) is the chip’s speed; voltage (mV) keeps it stable at that speed. Higher: more hashrate, heat and watts. Too low: the chip makes errors. The best setting mostly depends on each machine’s cooling.',
+              )}
+            </p>
             <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/[0.07] px-4 py-3 max-w-3xl">
               <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
               <p className="text-[12.5px] text-rose-200/90 leading-relaxed">
                 {t(
-                  'Réglages avancés, à tes risques. Une tension trop élevée ou un refroidissement insuffisant peut réduire la durée de vie des puces, voire endommager définitivement ton mineur. N’utilise cette fonction que si tu sais ce que tu fais — tu restes responsable des valeurs appliquées. Monte par paliers et surveille la température.',
-                  'Advanced settings, at your own risk. Too high a voltage or insufficient cooling can shorten chip lifespan, or permanently damage your miner. Only use this if you know what you’re doing — you remain responsible for the values you apply. Step up gradually and watch the temperature.',
+                  'Réglages avancés, à tes risques : une tension trop haute ou un refroidissement insuffisant use les puces, voire les abîme. Tu restes responsable des valeurs appliquées. Monte par paliers et surveille la température.',
+                  'Advanced settings, at your own risk: too high a voltage or weak cooling wears the chips, or damages them. You remain responsible for the values you apply. Step up gradually and watch the temperature.',
                 )}
               </p>
             </div>
           </div>
         </section>
 
+        {/* Mes mineurs : où en est chacun, face à l'usine de son modèle */}
+        {freqVoltMiners.length > 0 && (
+          <section className="nova-glass rounded-2xl p-6">
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              <Cpu className="w-[18px] h-[18px] text-blue-400" />
+              <h3 className="text-sm font-semibold text-slate-200">{t('Mes mineurs', 'My miners')}</h3>
+              <span className="text-xs text-slate-500">{t('réglage actuel face à l’usine de chaque modèle', 'current settings against each model’s stock')}</span>
+            </div>
+            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
+              {freqVoltMiners.map((m) => (
+                <MinerTuneCard
+                  key={m.id}
+                  miner={m}
+                  name={nameOf(m)}
+                  job={jobByMiner.get(m.id)}
+                  blocker={autotuneBlocker(m, jobByMiner.get(m.id), t)}
+                  onAutotune={() => focusAutotune(m.id)}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        <AutotunePanel
+          miners={freqVoltMiners}
+          nameOf={(miner) => names.get(miner.id) ?? miner.name}
+          selected={autoSelected}
+          onToggle={toggleAuto}
+          jobs={autotuneJobs}
+          now={autotuneNow}
+          refetch={refetchAutotune}
+        />
+
         {/* Application rapide */}
         <section className="nova-glass rounded-2xl p-6">
           <div className="flex items-center gap-2 mb-4">
             <Zap className="w-[18px] h-[18px] text-btc-500" />
-            <h3 className="text-sm font-semibold text-slate-200">{t('1 · Choisir un palier', '1 · Pick a tier')}</h3>
-            <span className="text-xs text-slate-500">{t('quatre réglages tout faits, du plus sobre au plus agressif', 'four ready-made settings, from tamest to most aggressive')}</span>
+            <h3 className="text-sm font-semibold text-slate-200">{t('Paliers rapides, sans test', 'Quick tiers, no test')}</h3>
+            <span className="text-xs text-slate-500">{t('quatre réglages tout faits pour chaque modèle, du plus sobre au plus poussé', 'four ready-made settings per model, from tamest to most pushed')}</span>
           </div>
 
           {/* Sélecteur de palier */}
@@ -382,7 +425,7 @@ export default function OverclockPage() {
               {miners.map((m) => {
                 const chip = detectChipFamily({ chipType: m.chipType, model: m.model });
                 const support = ocSupport(m);
-                const profile = resolveProfile(chip, selectedTier);
+                const profile = resolveProfile(chip, selectedTier, m.model);
                 const isSel = selected.has(m.id);
                 const v = clamp(profile.coreVoltageMV, CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]);
                 return (
@@ -472,35 +515,20 @@ export default function OverclockPage() {
 
         {/* Catalogue + réglage manuel */}
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          {/* Catalogue par puce */}
+          {/* Références : les fiches des modèles et leurs sources */}
           <section className="nova-glass rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-4">
               <Cpu className="w-[18px] h-[18px] text-blue-400" />
-              <h3 className="text-sm font-semibold text-slate-200">{t('Ce que chaque palier donne, puce par puce', 'What each tier gives, chip by chip')}</h3>
+              <h3 className="text-sm font-semibold text-slate-200">{t('Références : modèles, limites et sources', 'References: models, limits and sources')}</h3>
             </div>
-            <div className="space-y-5">
-              {CHIP_ORDER.map((chip) => (
-                <div key={chip}>
-                  <div className="kicker-sm mb-0.5">{CHIP_LABELS[chip]}</div>
-                  <div className="text-[11px] text-slate-600 mb-2 leading-snug">{CHIP_MODELS[chip]}</div>
-                  <div className="grid grid-cols-4 gap-2">
-                    {profilesForChip(chip).map(({ tier, profile }) => {
-                      const meta = TIER_META[tier];
-                      return (
-                        <div key={tier} className={`rounded-lg border p-2.5 ${meta.chip}`}>
-                          <div className={`text-[11px] font-semibold mb-1 ${meta.text}`}>{meta.emoji} {meta.label}</div>
-                          <div className="text-[12px] font-mono text-slate-200 leading-tight">{profile.freqMHz}<span className="text-slate-500 text-[11px]"> MHz</span></div>
-                          <div className="text-[12px] font-mono text-slate-300 leading-tight">{profile.coreVoltageMV}<span className="text-slate-500 text-[11px]"> mV</span></div>
-                          <div className="text-[11px] text-slate-500 mt-1">{profile.perChipTHs.toFixed(2)} TH · {efficiencyJTh(profile).toFixed(1)} J/TH</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+            <div className="space-y-2">
+              {MODEL_ORDER.map((id) => <ModelReference key={id} spec={MINER_MODELS[id]} />)}
             </div>
             <p className="text-[11px] text-slate-500 mt-4 leading-relaxed">
-              {t('Valeurs par puce (Solo Satoshi / D-Central), tension bornée à la limite 24/7. Le hashrate réel dépend du refroidissement et du silicium.', 'Per-chip values (Solo Satoshi / D-Central), voltage capped to the 24/7 limit. Real hashrate depends on cooling and silicon.')}
+              {t(
+                'Valeurs relevées en octobre 2026 chez les fabricants et dans les bancs d’essai de la communauté. Elles bornent les paliers et le réglage auto ; le hashrate réel dépend du refroidissement et du silicium.',
+                'Values gathered in October 2026 from makers and community benchmarks. They bound the tiers and the auto-tune; real hashrate depends on cooling and silicon.',
+              )}
             </p>
           </section>
 
@@ -606,5 +634,123 @@ export default function OverclockPage() {
         </div>
       )}
     </>
+  );
+}
+
+const RUNNING_STATES = ['baseline', 'settling', 'measuring', 'restoring'];
+
+/** Un mineur réglable : son réglage face à l'usine de son modèle, et son test. */
+function MinerTuneCard({ miner, name, job, blocker, onAutotune }: {
+  miner: FleetMiner;
+  name: string;
+  job?: AutotuneJobView;
+  blocker: string | null;
+  onAutotune: () => void;
+}) {
+  const t = useT();
+  const spec = detectMinerModel({ model: miner.model, chipType: miner.chipType });
+  const freq = miner.frequencyMHz;
+  const volt = miner.coreVoltageMV;
+  const hashrate = miner.latest?.hashrateTHs || 0;
+  const power = miner.latest?.powerW || 0;
+  const jth = hashrate > 0 && power > 0 ? power / hashrate : 0;
+  const temp = miner.latest?.tempAvg || 0;
+  const running = Boolean(job && RUNNING_STATES.includes(job.state));
+
+  let badge: { fr: string; en: string; cls: string } | null = null;
+  if (spec && freq && volt) {
+    const stock = spec.stock;
+    if (freq > stock.freqMHz || volt > stock.coreVoltageMV + 25) {
+      badge = { fr: 'au-dessus de l’usine', en: 'above stock', cls: 'border-amber-400/30 text-amber-300' };
+    } else if (freq === stock.freqMHz && Math.abs(volt - stock.coreVoltageMV) <= 10) {
+      badge = { fr: 'usine', en: 'stock', cls: 'border-white/10 text-slate-400' };
+    } else {
+      badge = { fr: 'sous l’usine', en: 'below stock', cls: 'border-emerald-400/30 text-emerald-300' };
+    }
+  }
+  const best = job && !running ? job.best : undefined;
+
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 flex flex-col gap-1.5">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${miner.online ? 'bg-emerald-500 dot-glow-emerald' : 'bg-slate-600'}`} />
+        <span className="text-[13.5px] font-semibold text-slate-100 truncate">{name}</span>
+        {badge && <span className={`ml-auto shrink-0 text-[11px] px-1.5 py-0.5 rounded border ${badge.cls}`}>{t(badge.fr, badge.en)}</span>}
+      </div>
+      <div className="text-[11.5px] text-slate-500">
+        {spec ? `${spec.label} · ${spec.chips} ${t(spec.chips > 1 ? 'puces' : 'puce', spec.chips > 1 ? 'chips' : 'chip')}` : miner.model || '—'}
+      </div>
+      <div className="font-mono text-[13px] text-slate-200">
+        {freq ? `${freq} MHz / ${volt ?? '?'} mV` : '—'}
+        {spec && <span className="text-slate-500 text-[11px]"> · {t('usine', 'stock')} {spec.stock.freqMHz}/{spec.stock.coreVoltageMV}</span>}
+      </div>
+      <div className="font-mono text-[12px] text-slate-400">
+        {fmtHash(hashrate)} · {power ? `${power.toFixed(1)} W` : '— W'} · {jth ? `${jth.toFixed(1)} J/TH` : '— J/TH'} · {temp ? `${Math.round(temp)} °C` : '— °C'}
+      </div>
+      {running && job && (
+        <div className="text-[11.5px] text-btc-400">
+          {t('Réglage auto en cours', 'Auto-tune running')}{job.points.length ? ` · ${t('point', 'point')} ${job.points.length + 1}` : ''}
+        </div>
+      )}
+      {best && !best.isOriginal && (
+        <div className="text-[11.5px] text-emerald-300">
+          {t('Résultat prêt', 'Result ready')} : {best.freqMHz}/{best.applyVoltageMV} · {best.jth ? `${best.jth.toFixed(1)} J/TH` : fmtHash(best.hashrateTHs)}
+        </div>
+      )}
+      <div className="flex items-center gap-2 mt-1">
+        <button
+          type="button"
+          onClick={onAutotune}
+          disabled={Boolean(blocker) && !running && !best}
+          className="focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold bg-btc-500/10 text-btc-400 border border-btc-500/25 hover:bg-btc-500/20 transition-colors disabled:opacity-40"
+        >
+          <Wand2 className="w-3.5 h-3.5" />
+          {running || best ? t('Voir le test', 'See the test') : t('Réglage auto', 'Auto-tune')}
+        </button>
+        {blocker && !running && <span className="text-[11px] text-slate-600">{blocker}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Fiche d'un modèle : paliers, bornes du réglage auto, limites et sources. */
+function ModelReference({ spec }: { spec: MinerModelSpec }) {
+  const t = useT();
+  return (
+    <details className="rounded-lg border border-white/5 bg-white/[0.02] px-3 py-2">
+      <summary className="cursor-pointer flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px]">
+        <span className="font-semibold text-slate-200">{spec.label}</span>
+        <span className="text-slate-500">{spec.chips}× {spec.chip}</span>
+        <span className="font-mono text-slate-400 ml-auto">{t('usine', 'stock')} {spec.stock.freqMHz} MHz / {spec.stock.coreVoltageMV} mV</span>
+      </summary>
+      <div className="mt-3 space-y-2 text-[12px] text-slate-400">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {TIER_ORDER.map((tier) => {
+            const meta = TIER_META[tier];
+            const point = spec.tiers[tier];
+            return (
+              <div key={tier} className={`rounded-md border p-2 ${meta.chip}`}>
+                <div className={`text-[11px] font-semibold mb-0.5 ${meta.text}`}>{meta.emoji} {t(meta.label, meta.labelEn)}</div>
+                <div className="font-mono text-slate-200">{point.freqMHz} MHz</div>
+                <div className="font-mono text-slate-400">{point.coreVoltageMV} mV</div>
+              </div>
+            );
+          })}
+        </div>
+        <div>
+          {t('Réglage auto', 'Auto-tune')} : {spec.search.freqMin}–{spec.search.freqMax} MHz, {spec.search.voltMin}–{spec.search.voltMax} mV ·{' '}
+          {t('puce', 'chip')} ≤ {spec.asicMaxC} °C{spec.vrMaxC ? ` · VR ≤ ${spec.vrMaxC} °C` : ''} · ≤ {spec.powerLimitW} W
+        </div>
+        <div className="text-slate-500">{t(spec.powerNote, spec.powerNoteEn)}</div>
+        {spec.note && <div className="text-slate-500">{t(spec.note, spec.noteEn || spec.note)}</div>}
+        <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          {spec.sources.map((source) => (
+            <li key={source.url}>
+              <a href={source.url} target="_blank" rel="noopener noreferrer" className="focus-ring text-blue-300/90 hover:text-blue-200 hover:underline">{source.label}</a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
   );
 }

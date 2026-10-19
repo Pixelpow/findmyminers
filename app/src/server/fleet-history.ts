@@ -7,18 +7,25 @@
  * lieu ou une droite qui relie deux mesures eloignees de plusieurs heures.
  */
 import { readDashboardConfig } from '@/server/miner-config';
-import { readTelemetrySince, type MinerSnapshot } from '@/server/telemetry-store';
+import { readFirstHourly, readHourlyEnd, readTelemetryHourly, readTelemetrySince, type MinerSnapshot } from '@/server/telemetry-store';
 import { readMinerEvents } from '@/server/event-history';
 
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
 export const HISTORY_RANGES = {
-  '1h': 60 * 60 * 1000,
-  '6h': 6 * 60 * 60 * 1000,
-  '12h': 12 * 60 * 60 * 1000,
-  '24h': 24 * 60 * 60 * 1000,
-  '7d': 7 * 24 * 60 * 60 * 1000,
-  // Fiche d'un mineur seulement : au-dela de 48 h, un point toutes les 5 min.
-  '30d': 30 * 24 * 60 * 60 * 1000,
+  '1h': HOUR_MS,
+  '6h': 6 * HOUR_MS,
+  '12h': 12 * HOUR_MS,
+  '24h': DAY_MS,
+  '7d': 7 * DAY_MS,
+  '30d': 30 * DAY_MS,
+  // « Tout » : depuis la premiere heure du resume horaire (voir historyFrame).
+  all: 0,
 } as const;
+
+/** Au-dela, les courbes lisent le resume horaire plutot que les points bruts. */
+const RAW_WINDOW_MS = 48 * HOUR_MS;
 
 export type HistoryRange = keyof typeof HISTORY_RANGES;
 
@@ -27,7 +34,7 @@ export function isHistoryRange(value: unknown): value is HistoryRange {
 }
 
 /** Pas « ronds » : une tranche commence toujours a une heure lisible. */
-const STEP_MINUTES = [1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 360];
+const STEP_MINUTES = [1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080];
 
 export type HistoryEventKind = 'tuning' | 'power' | 'reboot' | 'guard';
 
@@ -81,9 +88,15 @@ export type FleetHistory = {
   events: HistoryEvent[];
 };
 
-/** Decoupe la fenetre en `points` tranches au plus, d'un pas rond. */
-export function historyFrame(range: HistoryRange, points: number, now = Date.now()) {
-  const rangeMs = HISTORY_RANGES[range];
+/**
+ * Decoupe la fenetre en `points` tranches au plus, d'un pas rond. « Tout »
+ * part de `firstTs` (premiere heure connue) ; a defaut, 30 jours. Au moins un
+ * jour, pour qu'une flotte toute neuve ait une courbe lisible.
+ */
+export function historyFrame(range: HistoryRange, points: number, now = Date.now(), firstTs?: number | null) {
+  const rangeMs = range === 'all'
+    ? Math.max(DAY_MS, now - (firstTs ?? now - HISTORY_RANGES['30d']))
+    : HISTORY_RANGES[range];
   const wanted = rangeMs / points;
   const stepMinutes = STEP_MINUTES.find((minutes) => minutes * 60_000 >= wanted) ?? STEP_MINUTES[STEP_MINUTES.length - 1];
   const bucketMs = stepMinutes * 60_000;
@@ -245,13 +258,73 @@ function detailOf(samples: MinerSnapshot[], frame: { from: number; bucketMs: num
   };
 }
 
+/** Moyenne d'un champ sur des mesures, en ignorant les zeros (capteur absent). */
+function meanPositive(samples: MinerSnapshot[], pick: (sample: MinerSnapshot) => number | undefined): number | undefined {
+  let sum = 0;
+  let count = 0;
+  for (const sample of samples) {
+    const value = pick(sample);
+    if (typeof value === 'number' && value > 0) {
+      sum += value;
+      count += 1;
+    }
+  }
+  return count ? sum / count : undefined;
+}
+
+/** Points bruts ramenes a une mesure par heure, comme le resume horaire. */
+function hourlyMeans(samples: MinerSnapshot[]): MinerSnapshot[] {
+  const hours = new Map<number, MinerSnapshot[]>();
+  for (const sample of samples) {
+    const hour = Math.floor(sample.ts / HOUR_MS) * HOUR_MS;
+    const list = hours.get(hour);
+    if (list) list.push(sample); else hours.set(hour, [sample]);
+  }
+  return [...hours.entries()].sort((a, b) => a[0] - b[0]).map(([hour, list]) => ({
+    ...list[list.length - 1],
+    ts: hour + HOUR_MS / 2,
+    hashrateTHs: list.reduce((sum, s) => sum + s.hashrateTHs, 0) / list.length,
+    tempAvg: meanPositive(list, (s) => s.tempAvg) ?? 0,
+    tempMax: meanPositive(list, (s) => s.tempMax) ?? 0,
+    powerW: meanPositive(list, (s) => s.powerW) ?? 0,
+    fanRpm: meanPositive(list, (s) => s.fanRpm),
+    frequencyMHz: meanPositive(list, (s) => s.frequencyMHz),
+    coreVoltageMV: meanPositive(list, (s) => s.coreVoltageMV),
+    vrTemp: meanPositive(list, (s) => s.vrTemp),
+    expectedTHs: meanPositive(list, (s) => s.expectedTHs),
+  }));
+}
+
+/**
+ * Mesures d'un mineur sur la fenetre. Jusqu'a 48 h, les points bruts ; au-dela
+ * (7 j, 30 j, Tout), le resume horaire, complete par les heures pas encore
+ * resumees (la derniere, et au plus 10 min de retard de la compaction).
+ */
+async function samplesFor(minerId: string, orgId: string, from: number, to: number): Promise<MinerSnapshot[]> {
+  if (to - from <= RAW_WINDOW_MS) return readTelemetrySince(minerId, orgId, from);
+  const hourly = readTelemetryHourly(minerId, orgId, from);
+  const coveredUntil = readHourlyEnd(minerId, orgId);
+  const recent = await readTelemetrySince(minerId, orgId, Math.max(from, coveredUntil ?? from));
+  return [...hourly, ...hourlyMeans(recent)];
+}
+
+/**
+ * Debut de « Tout » : la premiere heure resumee des mineurs affiches. Un
+ * mineur retire de la flotte garde ses vieilles mesures, qui ne doivent pas
+ * etirer la fenetre.
+ */
+function firstHourOf(orgId: string, minerIds: string[]): number | null {
+  const firsts = minerIds.map((id) => readFirstHourly(id, orgId)).filter((ts): ts is number => ts != null);
+  return firsts.length ? Math.min(...firsts) : null;
+}
+
 async function buildFleetHistory(orgId: string, range: HistoryRange, points: number, minerId?: string): Promise<FleetHistory> {
-  const frame = historyFrame(range, points);
   const config = await readDashboardConfig(orgId);
   const enabled = config.miners.filter((miner) => miner.enabled && (!minerId || miner.id === minerId));
+  const frame = historyFrame(range, points, Date.now(), range === 'all' ? firstHourOf(orgId, enabled.map((m) => m.id)) : undefined);
 
   const miners: MinerHistory[] = await Promise.all(enabled.map(async (miner) => {
-    const samples = await readTelemetrySince(miner.id, orgId, frame.from);
+    const samples = await samplesFor(miner.id, orgId, frame.from, frame.to);
     return {
       id: miner.id,
       name: miner.name,
@@ -316,7 +389,8 @@ export async function getFleetHistory(orgId: string, range: HistoryRange, points
  */
 export async function buildDemoFleetHistory(range: HistoryRange, points: number, minerId?: string): Promise<FleetHistory> {
   const { DEMO_FLEET } = await import('@/server/demo-data');
-  const frame = historyFrame(range, points);
+  // « Tout » en demonstration : trois mois de mesures fictives.
+  const frame = historyFrame(range, points, Date.now(), range === 'all' ? Date.now() - 90 * DAY_MS : undefined);
   const length = frame.buckets.length;
   const gapFrom = Math.floor(length * 0.42);
   const gapTo = Math.floor(length * 0.52);

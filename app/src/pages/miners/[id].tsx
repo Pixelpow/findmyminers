@@ -134,13 +134,14 @@ type MinerEvent = {
 
 type Tab = 'overview' | 'controls' | 'journal' | 'settings';
 
-/** Periodes des courbes : jusqu'a 30 jours pour un seul mineur. */
+/** Periodes des courbes, jusqu'a « Tout » (resume horaire garde sans limite). */
 const RANGES: Array<{ id: HistoryRange; fr: string; en: string }> = [
   { id: '1h', fr: '1 h', en: '1 h' },
   { id: '6h', fr: '6 h', en: '6 h' },
   { id: '24h', fr: '24 h', en: '24 h' },
   { id: '7d', fr: '7 j', en: '7 d' },
   { id: '30d', fr: '30 j', en: '30 d' },
+  { id: 'all', fr: 'Tout', en: 'All' },
 ];
 const HISTORY_POINTS = 72;
 
@@ -549,8 +550,8 @@ function MinerDetail({ id }: { id: string }) {
   const vrNow = lastOf(detail?.vrTemp);
   const markers: ChartMarker[] = useMemo(() => (history?.events ?? []).map((event) => ({
     ts: event.ts,
-    label: `${clockLabel(event.ts, lang)} · ${historyEventLabel(event, t)}`,
-    title: `${clockLabel(event.ts, lang, range === '7d' || range === '30d')} · ${historyEventLabel(event, t)}`,
+    label: `${clockLabel(event.ts, lang, range === '7d' || range === '30d' || range === 'all')} · ${historyEventLabel(event, t)}`,
+    title: `${clockLabel(event.ts, lang, range === '7d' || range === '30d' || range === 'all')} · ${historyEventLabel(event, t)}`,
   })), [history, lang, range, t]);
 
   if ((loading || !configLoaded) && !data) {

@@ -14,6 +14,7 @@ import { watchOverclock } from '@/server/overclock-guard';
 import { chipFamilyFor } from '@/server/hardware-limits';
 import { TIER_ORDER, type OcTier, resolveProfile, TIER_META } from '@/lib/overclock';
 import { newBatchId, recordApply, settingsBefore } from '@/server/overclock-undo';
+import { isAutotuning } from '@/server/autotune';
 
 const MAX_MINERS = 100;
 
@@ -67,6 +68,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!miner) {
         return { minerId, name: minerId, ok: false, error: 'Mineur introuvable' };
       }
+      // Un banc d'essai en cours remettra son propre reglage a la fin.
+      if (isAutotuning(orgId, minerId)) {
+        return { minerId, name: miner.name, ok: false, error: 'Réglage auto en cours sur ce mineur : annule-le d’abord.' };
+      }
       const before = settingsBefore(orgId, minerId);
       const outcome = await applyOverclock({
         miner,
@@ -80,7 +85,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // surveillance thermique. Un undervolt manuel n'est pas surveillé :
       // le « corriger » vers Équilibré le ferait chauffer davantage.
       if (outcome.ok) {
-        const factoryMHz = resolveProfile(chipFamilyFor(miner, orgId, chipByMiner[minerId]), 'balanced').freqMHz;
+        const factoryMHz = resolveProfile(chipFamilyFor(miner, orgId, chipByMiner[minerId]), 'balanced', miner.model).freqMHz;
         watchOverclock(orgId, minerId, custom ? (custom.freqMHz > factoryMHz ? 'custom' : 'balanced') : tier);
       }
       const undoable = await recordApply({ orgId, miner, batch, before, outcome, label }).catch(() => false);
