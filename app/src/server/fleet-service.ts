@@ -14,6 +14,7 @@ import { appendTelemetry, average, readFirstTelemetry, readLatestTelemetry, read
 import { computeProfitability } from '@/server/profitability';
 import { computeHealthScore } from '@/server/health-score';
 import { recordDiffSample } from '@/server/miner-diff-db';
+import { recordChipSample } from '@/server/chip-history';
 import { notifyRecordDiffChanges } from '@/server/push-notifications';
 import { pollMiner, getDriverForMiner, type PollResult } from '@/server/drivers';
 import { ensureMinerProtocols } from '@/server/detect-protocols';
@@ -321,6 +322,7 @@ async function buildFleetPayload(orgId: string) {
           ts: live.snapshot.ts,
         });
         await notifyRecordDiffChanges(orgId, diffChanges);
+        recordChipSample(orgId, miner.id, live.chips, live.snapshot.ts);
         maybeAutoReboot(orgId, config, miner, live, powerMode === 'mining');
       } else {
         // Hors ligne : la derniere mesure connue, sans relire tout l'historique.

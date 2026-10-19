@@ -1,7 +1,10 @@
-import { Cpu } from 'lucide-react';
-import { useT } from '@/lib/i18n';
+import { useState } from 'react';
+import { AlertTriangle, Cpu } from 'lucide-react';
+import { useLang, useT } from '@/lib/i18n';
 import { fmtHash } from '@/lib/format';
 import { Hint } from '@/components/ui';
+import { useSmartPolling } from '@/lib/use-smart-polling';
+import { clockLabel } from '@/lib/use-fleet-history';
 import { TEMP_CRIT_C, TEMP_TEXT, tempLevel } from '@/lib/temperature';
 import {
   analyseChips,
@@ -10,6 +13,9 @@ import {
   type ChipAnalysis,
   type ChipReport,
 } from '@/lib/chip-health';
+
+/** Releves de la derniere heure (/api/miner/chips). */
+type ChipSample = { ts: number; chips: Array<{ h?: number; d?: number[]; t?: number }> };
 
 const ERROR_TONE: Record<ChipAnalysis['errorLevel'], string> = {
   ok: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
@@ -31,18 +37,129 @@ const COUNTER_LABELS: Array<[string, string, string]> = [
 
 const ghs = (value: number) => fmtHash(value / 1000);
 
+/** Dimensions du trace : l'echelle est etiree a la largeur de la cellule. */
+const SPARK_W = 100;
+const SPARK_H = 28;
+
+/**
+ * Une cellule de la puce : un domaine, sa valeur, sa part de l'attendu et sa
+ * derniere heure. Au survol de la courbe, la valeur et l'heure du point vise
+ * remplacent la valeur actuelle.
+ */
+function DomainCell({
+  index,
+  value,
+  pct,
+  weak,
+  series,
+  scale,
+}: {
+  index: number;
+  value: number;
+  pct?: number;
+  weak: boolean;
+  series: Array<{ ts: number; v: number }>;
+  scale: { min: number; max: number } | null;
+}) {
+  const t = useT();
+  const { lang } = useLang();
+  const [hover, setHover] = useState<number | null>(null);
+  const point = hover !== null ? series[hover] : null;
+  const shown = point ? point.v : value;
+  const span = scale ? Math.max(scale.max - scale.min, 1) : 1;
+  const x = (i: number) => (series.length > 1 ? (i / (series.length - 1)) * SPARK_W : 0);
+  const y = (v: number) => (scale ? SPARK_H - ((v - scale.min) / span) * (SPARK_H - 4) - 2 : SPARK_H / 2);
+  const stroke = weak ? 'var(--accent-strong)' : 'var(--info)';
+
+  return (
+    <div
+      className={`min-w-0 px-2.5 pt-2 pb-1.5 ${weak ? 'bg-amber-500/[0.06]' : 'bg-white/[0.03]'}`}
+      aria-label={t(
+        `Domaine ${index + 1} : ${ghs(value)}${pct !== undefined ? `, ${pct} % de l’attendu` : ''}`,
+        `Domain ${index + 1}: ${ghs(value)}${pct !== undefined ? `, ${pct}% of expected` : ''}`,
+      )}
+    >
+      <div className="flex items-baseline justify-between gap-1">
+        <span className="text-[10.5px] uppercase tracking-wide text-slate-500">D{index + 1}</span>
+        <span className="font-mono text-[13px] font-semibold text-slate-100 truncate">{ghs(shown)}</span>
+      </div>
+      <div className="flex items-center justify-between gap-1 text-[10.5px] text-slate-500 h-4">
+        {point ? (
+          <span>{clockLabel(point.ts, lang)}</span>
+        ) : weak ? (
+          <span className="inline-flex items-center gap-1 text-amber-400 font-semibold">
+            <AlertTriangle className="w-3 h-3" aria-hidden="true" />{t('en retrait', 'lagging')}
+          </span>
+        ) : (
+          <span>{pct !== undefined ? t(`${pct} % de l’attendu`, `${pct}% of expected`) : ''}</span>
+        )}
+      </div>
+      {series.length > 1 && scale ? (
+        <svg
+          viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
+          preserveAspectRatio="none"
+          className="mt-1 block w-full h-7 cursor-crosshair"
+          role="img"
+          aria-label={t(
+            `Dernière heure : de ${ghs(Math.min(...series.map((p) => p.v)))} à ${ghs(Math.max(...series.map((p) => p.v)))}`,
+            `Last hour: from ${ghs(Math.min(...series.map((p) => p.v)))} to ${ghs(Math.max(...series.map((p) => p.v)))}`,
+          )}
+          onMouseMove={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+            setHover(Math.round(ratio * (series.length - 1)));
+          }}
+          onMouseLeave={() => setHover(null)}
+        >
+          <polyline
+            points={series.map((p, i) => `${x(i).toFixed(2)},${y(p.v).toFixed(2)}`).join(' ')}
+            fill="none"
+            stroke={stroke}
+            strokeWidth={2}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+          {hover !== null && (
+            <line x1={x(hover)} x2={x(hover)} y1={0} y2={SPARK_H} stroke="currentColor" className="text-slate-500" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          )}
+        </svg>
+      ) : (
+        <div className="mt-1 h-7 flex items-center text-[10.5px] text-slate-600">{t('Courbe dans quelques minutes', 'Curve in a few minutes')}</div>
+      )}
+    </div>
+  );
+}
+
 /**
  * Le travail de chaque puce : hashrate face a ce qu'elle devrait produire, ses
- * domaines, sa part des erreurs et sa temperature quand le firmware la donne.
+ * domaines (les zones de calcul que le firmware mesure separement) avec leur
+ * derniere heure, sa part des erreurs et sa temperature quand le firmware la
+ * donne.
  */
-export function ChipPanel({ report, online }: { report: ChipReport | null | undefined; online: boolean }) {
+export function ChipPanel({ minerId, report, online }: { minerId: string; report: ChipReport | null | undefined; online: boolean }) {
   const t = useT();
   const analysis = analyseChips(report, TEMP_CRIT_C);
+  const withDomains = Boolean(analysis?.chips.some((chip) => chip.domains.length));
+  const { data: history } = useSmartPolling<{ samples: ChipSample[] }>(
+    async () => {
+      const res = await fetch(`/api/miner/chips?minerId=${encodeURIComponent(minerId)}`);
+      if (!res.ok) throw new Error('Historique des puces indisponible');
+      return res.json();
+    },
+    { intervalMs: 30_000, enabled: online && withDomains, cacheKey: `chips:${minerId}` },
+  );
+  const samples = history?.samples ?? [];
+
   const errorLabel = (level: ChipAnalysis['errorLevel']) => (
     level === 'high' ? t('trop élevé', 'too high')
       : level === 'warn' ? t('à surveiller', 'watch it')
         : level === 'ok' ? t('normal', 'normal') : ''
   );
+  const chipCount = analysis?.chips.length ?? 0;
+  const gridClass = withDomains
+    ? `${chipCount > 1 ? '@2xl:grid-cols-2' : '@md:max-w-md'} ${chipCount > 2 ? '@6xl:grid-cols-4' : ''}`
+    : `${chipCount > 1 ? '@md:grid-cols-2' : '@md:max-w-sm'} ${chipCount > 2 ? '@4xl:grid-cols-4' : ''}`;
 
   return (
     <section className="nova-glass p-5 @container" aria-label={t('Puces', 'Chips')}>
@@ -74,11 +191,28 @@ export function ChipPanel({ report, online }: { report: ChipReport | null | unde
         </p>
       ) : (
         <div className="space-y-4">
+          {withDomains && (
+            <p className="text-[12px] text-slate-500 -mt-1">
+              {t(
+                'Chaque puce répartit son calcul en domaines, mesurés séparément par le firmware : c’est le grain le plus fin disponible. Courbes sur la dernière heure, à la même échelle pour les domaines d’une puce.',
+                'Each chip splits its work into domains, measured separately by the firmware: the finest grain available. Curves over the last hour, on one scale for the domains of a chip.',
+              )}
+            </p>
+          )}
           {analysis.chips.length > 0 ? (
-            <ul className={`grid grid-cols-1 gap-3 ${analysis.chips.length > 1 ? '@md:grid-cols-2' : '@md:max-w-sm'} ${analysis.chips.length > 2 ? '@4xl:grid-cols-4' : ''}`}>
+            <ul className={`grid grid-cols-1 gap-3 ${gridClass}`}>
               {analysis.chips.map((chip) => {
                 const level = chip.tempC !== undefined ? tempLevel(chip.tempC) : null;
-                const domainMax = Math.max(...chip.domains.map((domain) => domain.ghs), 1);
+                const perDomain = report?.expectedPerChipGHs && chip.domains.length
+                  ? report.expectedPerChipGHs / chip.domains.length
+                  : undefined;
+                const series = chip.domains.map((_, d) => samples
+                  .map((sample) => ({ ts: sample.ts, v: sample.chips[chip.index]?.d?.[d] }))
+                  .filter((point): point is { ts: number; v: number } => typeof point.v === 'number'));
+                const values = series.flat().map((point) => point.v);
+                const scale = values.length > 1
+                  ? { min: Math.min(...values) * 0.97, max: Math.max(...values) * 1.03 }
+                  : null;
                 return (
                   <li
                     key={chip.index}
@@ -114,22 +248,18 @@ export function ChipPanel({ report, online }: { report: ChipReport | null | unde
                     )}
 
                     {chip.domains.length > 0 && (
-                      <div className="mt-2">
-                        <div className="flex items-end gap-1 h-6" role="img" aria-label={t(`Domaines : ${chip.domains.map((domain) => ghs(domain.ghs)).join(', ')}`, `Domains: ${chip.domains.map((domain) => ghs(domain.ghs)).join(', ')}`)}>
-                          {chip.domains.map((domain, i) => (
-                            <span
-                              key={i}
-                              title={`${t('Domaine', 'Domain')} ${i + 1} : ${ghs(domain.ghs)}`}
-                              className={`flex-1 rounded-sm ${chip.weakDomains.includes(i) ? 'bg-amber-400' : 'bg-sky-400/50'}`}
-                              style={{ height: `${Math.max(6, (domain.ghs / domainMax) * 100)}%` }}
-                            />
-                          ))}
-                        </div>
-                        <div className="mt-1 text-[11px] text-slate-500">
-                          {chip.weakDomains.length
-                            ? t(`Domaine ${chip.weakDomains.map((i) => i + 1).join(', ')} en retrait`, `Domain ${chip.weakDomains.map((i) => i + 1).join(', ')} lagging`)
-                            : t(`${chip.domains.length} domaines réguliers`, `${chip.domains.length} even domains`)}
-                        </div>
+                      <div className="mt-2 grid grid-cols-2 gap-0.5 rounded-md overflow-hidden border border-white/10 bg-white/10">
+                        {chip.domains.map((domain, d) => (
+                          <DomainCell
+                            key={d}
+                            index={d}
+                            value={domain.ghs}
+                            pct={perDomain ? Math.round((domain.ghs / perDomain) * 100) : undefined}
+                            weak={chip.weakDomains.includes(d)}
+                            series={series[d]}
+                            scale={scale}
+                          />
+                        ))}
                       </div>
                     )}
 

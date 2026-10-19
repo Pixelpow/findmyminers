@@ -959,7 +959,7 @@ function MinerDetail({ id }: { id: string }) {
               tunable={tunable}
             />
 
-            <ChipPanel report={fleetEntry?.chips} online={isOnline && Boolean(fleetEntry?.online)} />
+            <ChipPanel minerId={id} report={fleetEntry?.chips} online={isOnline && Boolean(fleetEntry?.online)} />
           </div>
         )}
 
