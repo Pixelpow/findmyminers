@@ -87,6 +87,9 @@ export default function SettingsPage() {
   const [savingProfit, setSavingProfit] = useState(false);
   const [alertsForm, setAlertsForm] = useState<AlertsForm>(DEFAULT_ALERTS);
   const [savedAlerts, setSavedAlerts] = useState<AlertsForm>(DEFAULT_ALERTS);
+  // Langue des messages envoyes par le serveur ; sans choix enregistre, l'anglais.
+  const [savedAlertLang, setSavedAlertLang] = useState<'fr' | 'en' | null | undefined>(undefined);
+  const [fixingAlertLang, setFixingAlertLang] = useState(false);
   const [testingAlerts, setTestingAlerts] = useState(false);
 
   // Notifications push navigateur (records, pannes, événements importants)
@@ -194,6 +197,7 @@ export default function SettingsPage() {
         if (!res.ok) return;
         const config = await res.json();
         setShowProfitability(!!config.ui?.showProfitability);
+        setSavedAlertLang(config.alerts?.language === 'fr' || config.alerts?.language === 'en' ? config.alerts.language : null);
         if (config.alerts) {
           const loadedAlerts: AlertsForm = {
             webhookUrl: config.alerts.webhookUrl || '',
@@ -292,6 +296,7 @@ export default function SettingsPage() {
       if (!res.ok) throw new Error('save failed');
       setSavedOrgName(orgName);
       setSavedAlerts(alertsForm);
+      if (alertsDirty) setSavedAlertLang(lang);
       toast('success', t('Réglages enregistrés', 'Settings saved'));
     } catch {
       toast('error', t('Échec de l’enregistrement', 'Save failed'));
@@ -299,6 +304,30 @@ export default function SettingsPage() {
       setSavingGeneral(false);
     }
   };
+
+  /**
+   * Les messages Discord, Telegram et push suivent la langue enregistree avec
+   * les alertes, pas celle du navigateur : sans enregistrement, ils partaient
+   * en anglais. Un clic l'aligne sur l'interface, sans toucher au reste.
+   */
+  const alignAlertLanguage = async () => {
+    setFixingAlertLang(true);
+    try {
+      const res = await fetch('/api/miner/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ alerts: { language: lang } }),
+      });
+      if (!res.ok) throw new Error('save failed');
+      setSavedAlertLang(lang);
+      toast('success', t('Les alertes partiront désormais en français.', 'Alerts will now be sent in English.'));
+    } catch {
+      toast('error', t('Échec de l’enregistrement', 'Save failed'));
+    } finally {
+      setFixingAlertLang(false);
+    }
+  };
+  const alertLangMismatch = savedAlertLang !== undefined && (savedAlertLang ?? 'en') !== lang;
 
   /** Envoie un message sur les canaux saisis, enregistrés ou non. */
   const testNotifications = async () => {
@@ -773,6 +802,21 @@ export default function SettingsPage() {
               )}
             >
               <div className="grid gap-4">
+                {alertLangMismatch && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2.5 text-[12.5px] text-amber-200">
+                    <span className="flex-1 min-w-[14rem]">
+                      {t('Tes alertes (Discord, Telegram, notifications) partent encore en anglais.', 'Your alerts (Discord, Telegram, notifications) are still sent in French.')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void alignAlertLanguage()}
+                      disabled={fixingAlertLang}
+                      className="focus-ring px-3 py-1.5 rounded border border-amber-500/40 text-amber-200 hover:bg-amber-500/10 transition-colors disabled:opacity-50"
+                    >
+                      {fixingAlertLang ? '…' : t('Les envoyer en français', 'Send them in English')}
+                    </button>
+                  </div>
+                )}
                 <label className="grid gap-1.5">
                   <span className="text-[12.5px] text-slate-400">
                     {t('Webhook Discord ou Slack', 'Discord or Slack webhook')}

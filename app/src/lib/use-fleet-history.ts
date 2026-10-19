@@ -20,13 +20,15 @@ export const RANGE_OPTIONS: Array<{ id: HistoryRange; fr: string; en: string }> 
  * deja vue s'affiche depuis le cache, sinon la precedente reste a l'ecran
  * (`stale`) : pas de graphique qui disparait puis reapparait.
  */
-export function useFleetHistory(range: HistoryRange, points: number) {
-  const cacheKey = `fleet-history:${range}:${points}`;
+export function useFleetHistory(range: HistoryRange, points: number, minerId?: string) {
+  // Avec `minerId` : ce seul mineur et ses courbes detaillees (fiche mineur).
+  const query = `range=${range}&points=${points}${minerId ? `&minerId=${encodeURIComponent(minerId)}` : ''}`;
+  const cacheKey = `fleet-history:${query}`;
   const fetchHistory = useCallback(async () => {
-    const res = await fetch(`/api/miner/fleet-history?range=${range}&points=${points}`);
+    const res = await fetch(`/api/miner/fleet-history?${query}`);
     if (!res.ok) throw new Error('Fleet history fetch failed');
     return await res.json() as FleetHistory;
-  }, [range, points]);
+  }, [query]);
   const { data, refetch } = useSmartPolling(fetchHistory, { intervalMs: 60_000, cacheKey });
 
   // Le premier chargement part du polling ; seuls les changements de plage
@@ -38,7 +40,8 @@ export function useFleetHistory(range: HistoryRange, points: number) {
   }, [cacheKey, refetch]);
 
   const matches = (candidate: FleetHistory | null): candidate is FleetHistory =>
-    Boolean(candidate && candidate.range === range && candidate.points === points);
+    Boolean(candidate && candidate.range === range && candidate.points === points
+      && (!minerId || candidate.miners.every((miner) => miner.id === minerId)));
   const cached = getPollCache<FleetHistory>(cacheKey);
   const history = matches(data) ? data : matches(cached) ? cached : data;
   return { history, stale: !matches(history), refetch };
@@ -55,7 +58,7 @@ export function clockLabel(ts: number, lang: Lang, withDay = false): string {
 /** Tranche « 05:30–06:00 » (ou avec le jour, sur 7 jours). */
 export function bucketLabel(history: FleetHistory, index: number, lang: Lang): string {
   const start = history.buckets[index];
-  const withDay = history.range === '7d';
+  const withDay = history.range === '7d' || history.range === '30d';
   return `${clockLabel(start, lang, withDay)}–${clockLabel(start + history.bucketMs, lang)}`;
 }
 

@@ -12,7 +12,8 @@ import { readDashboardConfig } from '@/server/miner-config';
 import { applyOverclock } from '@/server/overclock-apply';
 import { watchOverclock } from '@/server/overclock-guard';
 import { chipFamilyFor } from '@/server/hardware-limits';
-import { TIER_ORDER, type OcTier, resolveProfile } from '@/lib/overclock';
+import { TIER_ORDER, type OcTier, resolveProfile, TIER_META } from '@/lib/overclock';
+import { newBatchId, recordApply, settingsBefore } from '@/server/overclock-undo';
 
 const MAX_MINERS = 100;
 
@@ -56,12 +57,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const config = await readDashboardConfig(orgId);
     const byId = new Map(config.miners.map((miner) => [miner.id, miner]));
+    // Un identifiant pour tout le reglage : « Annuler » remet chaque mineur
+    // concerne a ses valeurs d'avant.
+    const batch = newBatchId();
+    const label = tier ? TIER_META[tier].labelEn : 'manual';
 
     const results = await Promise.all(minerIds.map(async (minerId) => {
       const miner = byId.get(minerId);
       if (!miner) {
         return { minerId, name: minerId, ok: false, error: 'Mineur introuvable' };
       }
+      const before = settingsBefore(orgId, minerId);
       const outcome = await applyOverclock({
         miner,
         orgId,
@@ -77,7 +83,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const factoryMHz = resolveProfile(chipFamilyFor(miner, orgId, chipByMiner[minerId]), 'balanced').freqMHz;
         watchOverclock(orgId, minerId, custom ? (custom.freqMHz > factoryMHz ? 'custom' : 'balanced') : tier);
       }
-      return { minerId, name: miner.name, ...outcome };
+      const undoable = await recordApply({ orgId, miner, batch, before, outcome, label }).catch(() => false);
+      return { minerId, name: miner.name, ...outcome, ...(undoable ? { batch } : {}) };
     }));
 
     return res.status(200).json({ results });

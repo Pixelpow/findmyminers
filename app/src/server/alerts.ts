@@ -149,12 +149,18 @@ const REMIND_EVERY_MS: Record<AlertKind, number> = {
   offline: 60 * 60 * 1000,
 };
 
-type AlertState = { streak: number; active: boolean; notifiedAt: number };
+type AlertState = {
+  streak: number;
+  active: boolean;
+  notifiedAt: number;
+  /** Premiere mesure ou la condition etait vraie, dans la serie en cours. */
+  since: number;
+};
 const states = new Map<string, AlertState>();
 
 function track(key: string, kind: AlertKind, condition: boolean): 'raise' | 'remind' | 'resolve' | null {
   const now = Date.now();
-  const state = states.get(key) ?? { streak: 0, active: false, notifiedAt: 0 };
+  const state = states.get(key) ?? { streak: 0, active: false, notifiedAt: 0, since: now };
   if (!condition) {
     states.delete(key);
     return state.active ? 'resolve' : null;
@@ -172,6 +178,19 @@ function track(key: string, kind: AlertKind, condition: boolean): 'raise' | 'rem
     return 'remind';
   }
   return null;
+}
+
+/**
+ * Declenche des maintenant une alerte a une mesure de sa confirmation : quand
+ * d'autres mineurs tombent au meme moment, celui-ci part avec eux plutot que
+ * seul, vingt secondes plus tard.
+ */
+function promote(key: string, kind: AlertKind): boolean {
+  const state = states.get(key);
+  if (!state || state.active || state.streak < CONFIRM_AFTER[kind] - 1) return false;
+  state.active = true;
+  state.notifiedAt = Date.now();
+  return true;
 }
 
 async function notify(args: {
@@ -205,8 +224,9 @@ async function notify(args: {
   }
 }
 
-async function notifyResolved(orgId: string, settings: AlertSettings, miner: Pick<MinerNode, 'id' | 'name'>, type: AlertKind, message: string): Promise<void> {
-  await sendAlert(message, settings);
+/** `send: false` : journal et historique seulement, le message part ailleurs (panne groupee). */
+async function notifyResolved(orgId: string, settings: AlertSettings, miner: Pick<MinerNode, 'id' | 'name'>, type: AlertKind, message: string, send = true): Promise<void> {
+  if (send) await sendAlert(message, settings);
   await markAlertsResolved(orgId, miner.id, type);
   await appendMinerEvent({
     ts: Date.now(),
@@ -249,25 +269,215 @@ async function tryPoolFailover(orgId: string, miner: MinerNode, settings: AlertS
 
 const lastMaintenanceAt = new Map<string, number>();
 
+/* ------------------------------------------------------------------ */
+/*  Pannes : mineur seul ou panne groupee                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Plusieurs mineurs qui tombent ensemble, c'est presque toujours une seule
+ * cause (courant, multiprise, box, Wi-Fi). Un seul message le dit, au lieu
+ * d'un par machine ; les rappels et le retour en ligne suivent le groupe.
+ */
+type OutageGroup = {
+  since: number;
+  /** Encore hors ligne : id → nom. */
+  members: Map<string, string>;
+  /** Revenus en ligne depuis la derniere annonce. */
+  back: Map<string, string>;
+  /** Premier retour en attente d'annonce (0 : aucun). */
+  firstBackAt: number;
+  size: number;
+};
+
+const GROUP_MIN = 2;
+/** Attente des retardataires avant d'annoncer un retour partiel. */
+const GROUP_SETTLE_MS = 10 * 60_000;
+const outageGroups = new Map<string, OutageGroup[]>();
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const clock = (ts: number) => `${pad2(new Date(ts).getHours())}:${pad2(new Date(ts).getMinutes())}`;
+
+function duration(settings: AlertSettings, ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ${pad2(minutes % 60)}`;
+  const days = Math.floor(hours / 24);
+  return tr(settings, `${days} j ${hours % 24} h`, `${days} d ${hours % 24} h`);
+}
+
+function nameList(settings: AlertSettings, names: string[]): string {
+  const shown = names.slice(0, 8).join(', ');
+  const more = names.length - 8;
+  return more > 0 ? tr(settings, `${shown} et ${more} autres`, `${shown} and ${more} more`) : shown;
+}
+
+function offlineMessage(settings: AlertSettings, name: string): string {
+  return tr(settings,
+    `🔌 ${name} ne répond plus. Vérifie son alimentation, son câble ou son Wi-Fi.`,
+    `🔌 ${name} is not responding. Check its power, cable or Wi-Fi.`);
+}
+
+async function evaluateOffline(orgId: string, settings: AlertSettings, fleet: FleetMinerView[]): Promise<void> {
+  const key = (id: string) => `${orgId}:${id}:offline`;
+  // Hors ligne : seulement pour un mineur deja vu en ligne et cense miner.
+  const steps = fleet.map((view) => {
+    const mining = (view.powerMode ?? 'mining') === 'mining';
+    const offline = !view.online && mining && Boolean(view.latest);
+    return { view, step: track(key(view.id), 'offline', offline) };
+  });
+  const present = new Set(fleet.map((view) => view.id));
+  const groups = (outageGroups.get(orgId) ?? []).filter((group) => {
+    // Un mineur retire de la flotte ne reviendra jamais : il sort du groupe.
+    for (const id of group.members.keys()) if (!present.has(id)) group.members.delete(id);
+    return group.members.size + group.back.size > 0;
+  });
+  outageGroups.set(orgId, groups);
+  const groupOf = (id: string) => groups.find((group) => group.members.has(id));
+
+  // 1. Nouvelles pannes.
+  const raised = steps.filter((s) => s.step === 'raise').map((s) => s.view);
+  if (raised.length) {
+    for (const { view, step } of steps) {
+      if (step === null && promote(key(view.id), 'offline')) raised.push(view);
+    }
+  }
+  if (raised.length >= GROUP_MIN) {
+    const since = Math.min(...raised.map((view) => states.get(key(view.id))?.since ?? Date.now()));
+    groups.push({ since, members: new Map(raised.map((view) => [view.id, view.name])), back: new Map(), firstBackAt: 0, size: raised.length });
+    const names = nameList(settings, raised.map((view) => view.name));
+    await notifyMany({
+      orgId, settings, miners: raised, type: 'offline', severity: 'critical',
+      message: tr(settings,
+        `⚡ ${raised.length} mineurs ne répondent plus depuis ${clock(since)} : ${names}. Plusieurs machines en même temps : une coupure de courant, une multiprise ou le Wi-Fi est sans doute en cause.`,
+        `⚡ ${raised.length} miners stopped responding at ${clock(since)}: ${names}. Several machines at once: a power cut, a power strip or the Wi-Fi is the likely cause.`),
+      perMiner: (name) => tr(settings,
+        `🔌 ${name} ne répond plus (panne groupée de ${raised.length} mineurs depuis ${clock(since)}).`,
+        `🔌 ${name} is not responding (group outage of ${raised.length} miners since ${clock(since)}).`),
+      push: tr(settings, `${raised.length} mineurs hors ligne`, `${raised.length} miners offline`),
+    });
+  } else {
+    for (const view of raised) {
+      await notify({
+        orgId, settings, miner: view, type: 'offline', severity: 'critical',
+        message: offlineMessage(settings, view.name),
+        push: tr(settings, `${view.name} hors ligne`, `${view.name} offline`),
+      });
+    }
+  }
+
+  // 2. Retours en ligne, avant les rappels : un mineur qui revient ne doit
+  // pas figurer dans « toujours hors ligne ». Ceux d'un groupe sont annonces
+  // ensemble (etape 4).
+  for (const { view, step } of steps) {
+    if (step !== 'resolve') continue;
+    const group = groupOf(view.id);
+    const message = tr(settings, `✅ ${view.name} est de nouveau en ligne.`, `✅ ${view.name} is back online.`);
+    if (!group) {
+      await notifyResolved(orgId, settings, view, 'offline', message);
+      continue;
+    }
+    group.members.delete(view.id);
+    group.back.set(view.id, view.name);
+    if (!group.firstBackAt) group.firstBackAt = Date.now();
+    await notifyResolved(orgId, settings, view, 'offline', message, false);
+  }
+
+  // 3. Rappels : un message par groupe, avec ceux qui manquent encore.
+  const reminded = new Set<string>();
+  const reminds = steps.filter((s) => s.step === 'remind').map((s) => s.view);
+  for (const group of groups) {
+    if (!reminds.some((view) => group.members.has(view.id))) continue;
+    const missing = [...group.members.entries()];
+    missing.forEach(([id]) => reminded.add(id));
+    const names = nameList(settings, missing.map(([, name]) => name));
+    await notifyMany({
+      orgId, settings,
+      miners: missing.map(([id, name]) => ({ id, name })),
+      type: 'offline', severity: 'critical',
+      message: tr(settings,
+        `🔌 Toujours hors ligne depuis ${clock(group.since)} (${duration(settings, Date.now() - group.since)}) : ${names}.`,
+        `🔌 Still offline since ${clock(group.since)} (${duration(settings, Date.now() - group.since)}): ${names}.`),
+      perMiner: (name) => tr(settings,
+        `🔌 ${name} est toujours hors ligne (panne groupée depuis ${clock(group.since)}).`,
+        `🔌 ${name} is still offline (group outage since ${clock(group.since)}).`),
+    });
+  }
+  for (const view of reminds) {
+    if (reminded.has(view.id)) continue;
+    await notify({
+      orgId, settings, miner: view, type: 'offline', severity: 'critical',
+      message: offlineMessage(settings, view.name),
+      push: tr(settings, `${view.name} hors ligne`, `${view.name} offline`),
+    });
+  }
+
+  // 4. Tout le groupe est revenu, ou les retardataires tardent : on l'annonce.
+  for (const group of [...groups]) {
+    if (!group.back.size) continue;
+    const allBack = group.members.size === 0;
+    if (!allBack && Date.now() - group.firstBackAt < GROUP_SETTLE_MS) continue;
+    const backNames = nameList(settings, [...group.back.values()]);
+    const lasted = duration(settings, Date.now() - group.since);
+    const message = allBack
+      ? (group.back.size === group.size
+        ? tr(settings,
+          `✅ Les ${group.size} mineurs sont de nouveau en ligne : ${backNames}. Coupure de ${lasted}.`,
+          `✅ All ${group.size} miners are back online: ${backNames}. The outage lasted ${lasted}.`)
+        : tr(settings,
+          `✅ Derniers retours en ligne : ${backNames}. Toute la panne de ${clock(group.since)} est résolue (${lasted}).`,
+          `✅ Last ones back online: ${backNames}. The whole outage from ${clock(group.since)} is over (${lasted}).`))
+      : tr(settings,
+        `✅ ${group.back.size} sur ${group.size} de nouveau en ligne : ${backNames}. Toujours hors ligne : ${nameList(settings, [...group.members.values()])}.`,
+        `✅ ${group.back.size} of ${group.size} back online: ${backNames}. Still offline: ${nameList(settings, [...group.members.values()])}.`);
+    await sendAlert(message, settings);
+    group.back.clear();
+    group.firstBackAt = 0;
+    // Tout le monde est la : le groupe est clos.
+    if (allBack) groups.splice(groups.indexOf(group), 1);
+  }
+}
+
+/** Une alerte pour plusieurs mineurs : un message, une notification, mais l'historique de chacun. */
+async function notifyMany(args: {
+  orgId: string;
+  settings: AlertSettings;
+  miners: Array<Pick<MinerNode, 'id' | 'name'>>;
+  type: AlertEvent['type'];
+  message: string;
+  perMiner: (name: string) => string;
+  severity: MinerEventSeverity;
+  push?: string;
+}): Promise<void> {
+  const { orgId, settings, miners, type, severity } = args;
+  await sendAlert(args.message, settings);
+  for (const miner of miners) {
+    const message = args.perMiner(miner.name);
+    await appendAlertEvent({ ts: Date.now(), type, minerId: miner.id, minerName: miner.name, message }, orgId);
+    await appendMinerEvent({
+      ts: Date.now(),
+      type: `alert-${type}`,
+      category: 'alert',
+      severity,
+      minerId: miner.id,
+      minerName: miner.name,
+      message,
+    }, orgId, { dedupeKey: `${miner.id}:alert-${type}`, dedupeWindowMs: 60_000 });
+  }
+  if (args.push) {
+    await sendPushNotificationToOrg(orgId, {
+      title: args.push,
+      body: args.message,
+      url: '/dashboard',
+      tag: `${type}-group`,
+    }).catch(() => {});
+  }
+}
+
 async function evaluateMiner(orgId: string, settings: AlertSettings, node: MinerNode, view: FleetMinerView): Promise<void> {
   const key = (kind: AlertKind) => `${orgId}:${view.id}:${kind}`;
   const mining = (view.powerMode ?? 'mining') === 'mining';
   const name = view.name;
-
-  // Hors ligne : seulement pour un mineur deja vu en ligne et cense miner.
-  const offline = !view.online && mining && Boolean(view.latest);
-  const offlineStep = track(key('offline'), 'offline', offline);
-  if (offlineStep === 'raise' || offlineStep === 'remind') {
-    await notify({
-      orgId, settings, miner: view, type: 'offline', severity: 'critical',
-      message: tr(settings,
-        `🔌 ${name} ne répond plus. Vérifie son alimentation, son câble ou son Wi-Fi.`,
-        `🔌 ${name} is not responding. Check its power, cable or Wi-Fi.`),
-      push: tr(settings, `${name} hors ligne`, `${name} offline`),
-    });
-  } else if (offlineStep === 'resolve') {
-    await notifyResolved(orgId, settings, view, 'offline', tr(settings, `✅ ${name} est de nouveau en ligne.`, `✅ ${name} is back online.`));
-  }
 
   if (!view.online || !view.latest) return;
   const s = view.latest;
@@ -402,6 +612,13 @@ async function maybeSendFleetDailyReport(orgId: string, settings: AlertSettings,
 export async function evaluateFleetAlerts(orgId: string, config: DashboardConfig, fleet: FleetMinerView[]): Promise<void> {
   const settings = config.alerts;
   const nodes = new Map(config.miners.map((miner) => [miner.id, miner]));
+  // Les pannes d'abord, pour toute la flotte a la fois : c'est ce qui permet
+  // de reconnaitre une coupure qui touche plusieurs machines.
+  try {
+    await evaluateOffline(orgId, settings, fleet.filter((view) => nodes.has(view.id)));
+  } catch (error) {
+    console.warn(`[alertes] pannes : ${(error as Error).message}`);
+  }
   for (const view of fleet) {
     const node = nodes.get(view.id);
     if (!node) continue;

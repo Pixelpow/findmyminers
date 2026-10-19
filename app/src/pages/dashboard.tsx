@@ -15,10 +15,14 @@ import {
   Plus,
   X,
   Trash2,
+  Zap,
+  PlugZap,
+  Thermometer,
+  ServerCrash,
 } from 'lucide-react';
 import { buildFleetRecommendations } from '@/lib/advisor';
 import { TIER_META, type OcTier } from '@/lib/overclock';
-import { formatDiff, formatTime, fmtCompact, fmtHash } from '@/lib/format';
+import { formatDiff, formatTime, fmtCompact, fmtEur, fmtHash } from '@/lib/format';
 import { useSmartPolling, getPollCache, setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
 import { useT, useLang } from '@/lib/i18n';
@@ -38,10 +42,13 @@ import {
   type HistoryRange,
 } from '@/lib/use-fleet-history';
 import { TEMP_CRIT_C, TEMP_WARN_C, tempLevel } from '@/lib/temperature';
+import { AvailabilityTimeline } from '@/components/availability';
+import { UndoTuningButton } from '@/components/undo-tuning';
 
 type FleetMiner = {
   id: string;
   name: string;
+  group?: string;
   model?: string;
   ip?: string;
   online: boolean;
@@ -65,6 +72,7 @@ type FleetMiner = {
     avgHashrate24h?: number;
   } | null;
   fanRpm?: number;
+  uptimeSeconds?: number;
   powerMode?: 'mining' | 'idle' | 'stopped';
   frequencyMHz?: number;
   coreVoltageMV?: number;
@@ -98,6 +106,78 @@ type AlertEvent = {
   minerId: string;
   minerName: string;
   message: string;
+  /** Le probleme a cesse (mineur revenu, temperature redescendue…). */
+  resolved?: boolean;
+};
+
+/** Alertes qui signalent un probleme a regler (et qui se resolvent). */
+const PROBLEM_TYPES = new Set(['offline', 'thermal', 'pool-down', 'hashrate-drop', 'anomaly']);
+
+/** Une ligne du fil : un envoi, ou plusieurs regroupes (mineurs tombes ensemble, rappels). */
+type FeedItem = {
+  key: string;
+  type: string;
+  /** Dernier envoi. */
+  ts: number;
+  /** Premier envoi dans la fenetre lue. */
+  since: number;
+  miners: Array<{ id: string; name: string }>;
+  message: string;
+  /** Nombre d'envois regroupes (alerte + rappels). */
+  sends: number;
+  resolved: boolean;
+};
+
+/**
+ * Regroupe le journal pour le fil : les mineurs tombes dans la meme minute
+ * forment une ligne, et les rappels horaires d'une meme panne s'y ajoutent au
+ * lieu d'empiler des lignes identiques.
+ */
+function feedItems(events: AlertEvent[], limit: number): FeedItem[] {
+  const sorted = [...events].sort((a, b) => b.ts - a.ts);
+  // 1. Envois simultanes du meme type.
+  const sends: Array<{ type: string; ts: number; events: AlertEvent[] }> = [];
+  for (const event of sorted) {
+    const send = sends.find((s) => s.type === event.type
+      && Math.abs(s.ts - event.ts) <= 120_000
+      && !s.events.some((e) => e.minerId === event.minerId));
+    if (send) send.events.push(event);
+    else sends.push({ type: event.type, ts: event.ts, events: [event] });
+  }
+  // 2. Memes mineurs, meme type : une seule ligne, rappels compris.
+  const items = new Map<string, FeedItem>();
+  for (const send of sends) {
+    const ids = [...new Set(send.events.map((e) => e.minerId))].sort();
+    const resolved = send.events.every((e) => e.resolved);
+    // Une panne en cours ne se fond pas dans une panne passee des memes mineurs.
+    const key = `${send.type}:${ids.join(',')}:${resolved ? 'resolved' : 'active'}`;
+    const item = items.get(key);
+    if (item) {
+      item.since = Math.min(item.since, send.ts);
+      item.sends += 1;
+      item.resolved = item.resolved && resolved;
+      continue;
+    }
+    items.set(key, {
+      key,
+      type: send.type,
+      ts: send.ts,
+      since: send.ts,
+      miners: send.events.map((e) => ({ id: e.minerId, name: e.minerName })),
+      message: send.events[0].message,
+      sends: 1,
+      resolved,
+    });
+  }
+  return [...items.values()].sort((a, b) => b.ts - a.ts).slice(0, limit);
+}
+
+/** Cout reel de l'electricite (/api/miner/energy). */
+type EnergyTotals = { kwh: number; eur: number; estimatedKwh: number };
+type EnergyReport = {
+  tariff: { id: string; offer: string; offerEn: string; discountPct: number; offPeakAssumed: boolean };
+  today: EnergyTotals;
+  month: EnergyTotals;
 };
 
 const FEED_TONES: Record<string, { label: string; labelEn: string; chip: string; dot: string }> = {
@@ -138,6 +218,10 @@ function poolLabel(url: string): string {
 
 const FILTERS = ['all', 'online', 'issues'] as const;
 type Filter = typeof FILTERS[number];
+
+/** Valeurs speciales du filtre de groupe : tous les mineurs, ou ceux sans groupe. */
+const ALL_GROUPS = '';
+const NO_GROUP = '\u0000none';
 
 type SortKey = 'name' | 'hashrate' | 'temp' | 'power' | 'efficiency' | 'health';
 
@@ -284,6 +368,16 @@ function DeleteButton({ miner, onRemove }: { miner: FleetMiner; onRemove: (m: Fl
   );
 }
 
+/** Duree lisible : « 45 min », « 9 h », « 9 h 05 », « 2 j 3 h ». */
+function spanLabel(ms: number, t: (fr: string, en: string) => string): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < 24) return rest ? `${hours} h ${String(rest).padStart(2, '0')}` : `${hours} h`;
+  return t(`${Math.floor(hours / 24)} j ${hours % 24} h`, `${Math.floor(hours / 24)} d ${hours % 24} h`);
+}
+
 /**
  * Ecart d'une valeur a sa moyenne sur la periode. La fleche porte le sens,
  * sa couleur dit si c'est une bonne nouvelle ; le texte reste neutre.
@@ -328,6 +422,150 @@ function Freshness({ measuredAt }: { measuredAt: number }) {
   );
 }
 
+/**
+ * Facture d'electricite reelle : l'energie mesuree, chaque heure comptee a son
+ * prix (heures creuses, couleur Tempo), et non la puissance du moment × 24 h.
+ */
+function EnergyBill({ energy }: { energy: EnergyReport }) {
+  const t = useT();
+  const { lang } = useLang();
+  const { today, month, tariff } = energy;
+  const average = month.kwh > 0 ? month.eur / month.kwh : null;
+  const estimatedShare = month.kwh > 0 ? month.estimatedKwh / month.kwh : 0;
+  const notes = [
+    lang === 'fr' ? tariff.offer : tariff.offerEn,
+    tariff.discountPct ? t(`remise de ${tariff.discountPct} % incluse`, `${tariff.discountPct}% discount included`) : null,
+    average !== null ? t(`prix moyen payé €${average.toFixed(4)}/kWh`, `average price paid €${average.toFixed(4)}/kWh`) : null,
+    tariff.offPeakAssumed ? t('heures creuses supposées de 22 h à 6 h', 'off-peak hours assumed 10 pm–6 am') : null,
+    estimatedShare >= 0.01
+      ? t(`${Math.round(estimatedShare * 100)} % des kWh au prix moyen (couleur Tempo inconnue)`, `${Math.round(estimatedShare * 100)}% of kWh at the average price (Tempo colour unknown)`)
+      : null,
+  ].filter(Boolean);
+  return (
+    <div className="mt-3 pt-3 border-t border-white/[0.07]">
+      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
+        <div className="kicker-sm">{t('Facture réelle', 'Actual bill')}</div>
+        <div className="text-[12px] text-slate-400">
+          <span className="num-sub text-slate-100">{fmtEur(today.eur)}</span> {t('aujourd’hui', 'today')}
+          <span className="text-slate-500"> · {today.kwh.toFixed(today.kwh >= 10 ? 1 : 2)} kWh</span>
+        </div>
+        <div className="text-[12px] text-slate-400">
+          <span className="num-sub text-slate-100">{fmtEur(month.eur)}</span> {t('depuis le 1er du mois', 'since the 1st of the month')}
+          <span className="text-slate-500"> · {month.kwh.toFixed(month.kwh >= 100 ? 0 : 1)} kWh</span>
+        </div>
+      </div>
+      <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">{notes.join(' · ')}</p>
+    </div>
+  );
+}
+
+type Attention = {
+  down: Array<{ id: string; name: string; since: number | null }>;
+  hot: Array<{ id: string; name: string; temp: number }>;
+  poolDown: Array<{ id: string; name: string }>;
+  /** Mineurs muets tombes ensemble : une cause commune. */
+  together: boolean;
+  since: number | null;
+};
+
+/**
+ * Bandeau « À traiter » : ce qui demande une action maintenant, dit en clair,
+ * avant les chiffres. Plusieurs mineurs muets en même temps, c'est presque
+ * toujours une seule cause : le bandeau le dit, au lieu de neuf lignes.
+ */
+function AttentionBanner({
+  attention,
+  nameOf,
+  reference,
+  onShow,
+}: {
+  attention: Attention;
+  nameOf: (id: string, fallback: string) => string;
+  /** Derniere mesure : sert a dater sans lire l'horloge pendant le rendu. */
+  reference: number;
+  onShow: () => void;
+}) {
+  const t = useT();
+  const { lang } = useLang();
+  const { down, hot, poolDown } = attention;
+  // Le jour s'ajoute quand la panne a commence un autre jour.
+  const at = (ts: number) => clockLabel(ts, lang, new Date(ts).toDateString() !== new Date(reference || ts).toDateString());
+  const list = (items: Array<{ id: string; name: string }>) => {
+    const names = items.map((m) => nameOf(m.id, m.name));
+    return names.length > 4
+      ? t(`${names.slice(0, 4).join(', ')} et ${names.length - 4} autres`, `${names.slice(0, 4).join(', ')} and ${names.length - 4} more`)
+      : names.join(', ');
+  };
+  const severe = down.length > 0 || hot.length > 0;
+  const lineClass = 'flex items-start gap-2 text-[13.5px] leading-snug text-slate-100';
+
+  let downText = '';
+  if (down.length > 0) {
+    const first = down[0];
+    downText = attention.together && attention.since != null
+      ? t(
+        `${down.length} mineurs ne répondent plus depuis ${at(attention.since)} : ${list(down)}. Plusieurs en même temps : une coupure de courant, une multiprise ou le Wi-Fi est sans doute en cause.`,
+        `${down.length} miners have not responded since ${at(attention.since)}: ${list(down)}. Several at once: a power cut, a power strip or the Wi-Fi is the likely cause.`,
+      )
+      : down.length === 1
+        ? first.since != null
+          ? t(`${nameOf(first.id, first.name)} ne répond plus depuis ${at(first.since)}. Vérifie son alimentation, son câble ou son Wi-Fi.`, `${nameOf(first.id, first.name)} has not responded since ${at(first.since)}. Check its power, cable or Wi-Fi.`)
+          : t(`${nameOf(first.id, first.name)} ne répond plus. Vérifie son alimentation, son câble ou son Wi-Fi.`, `${nameOf(first.id, first.name)} is not responding. Check its power, cable or Wi-Fi.`)
+        : t(
+          `${down.length} mineurs ne répondent plus : ${down.map((m) => `${nameOf(m.id, m.name)}${m.since != null ? ` (depuis ${at(m.since)})` : ''}`).join(', ')}.`,
+          `${down.length} miners are not responding: ${down.map((m) => `${nameOf(m.id, m.name)}${m.since != null ? ` (since ${at(m.since)})` : ''}`).join(', ')}.`,
+        );
+  }
+
+  return (
+    <section
+      role="status"
+      aria-live="polite"
+      className={`nova-glass border px-5 py-4 ${severe ? 'border-rose-500/35' : 'border-amber-500/35'}`}
+    >
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+        <div className="flex-1 min-w-[16rem] space-y-2">
+          <div className="kicker">{t('À traiter', 'Needs attention')}</div>
+          {down.length > 0 && (
+            <p className={lineClass}>
+              {attention.together
+                ? <Zap className="w-4 h-4 mt-0.5 shrink-0 text-rose-400" aria-hidden="true" />
+                : <PlugZap className="w-4 h-4 mt-0.5 shrink-0 text-rose-400" aria-hidden="true" />}
+              <span>{downText}</span>
+            </p>
+          )}
+          {hot.length > 0 && (
+            <p className={lineClass}>
+              <Thermometer className="w-4 h-4 mt-0.5 shrink-0 text-rose-400" aria-hidden="true" />
+              <span>
+                {t(
+                  `${hot.map((m) => `${nameOf(m.id, m.name)} à ${m.temp.toFixed(0)} °C`).join(', ')} : température critique. Vérifie la ventilation, ou baisse son palier dans Overclock.`,
+                  `${hot.map((m) => `${nameOf(m.id, m.name)} at ${m.temp.toFixed(0)} °C`).join(', ')}: critical temperature. Check the airflow, or lower its tier in Overclock.`,
+                )}
+              </span>
+            </p>
+          )}
+          {poolDown.length > 0 && (
+            <p className={lineClass}>
+              <ServerCrash className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
+              <span>
+                {t(`${list(poolDown)} : pool injoignable. Panne du pool, DNS ou réseau local.`, `${list(poolDown)}: pool unreachable. Pool outage, DNS or local network.`)}
+              </span>
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onShow}
+          className="focus-ring self-center inline-flex items-center gap-1 px-3 py-1.5 rounded border border-white/10 text-[12.5px] text-slate-200 hover:bg-white/[0.05] transition-colors"
+        >
+          {t('Voir les mineurs concernés', 'Show affected miners')} →
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const { toast } = useToast();
@@ -336,9 +574,13 @@ export default function DashboardPage() {
   const [profit, setProfit] = useState<ProfitPayload | null>(() => getPollCache<ProfitPayload>('profitability'));
   const [feed, setFeed] = useState<AlertEvent[]>(() => getPollCache<AlertEvent[]>('alerts-feed') ?? []);
   const [feedLoaded, setFeedLoaded] = useState(() => getPollCache('alerts-feed') !== null);
+  // Heure de la derniere lecture du fil : une alerte jamais close mais sans
+  // rappel depuis longtemps n'est plus « en cours ».
+  const [feedAt, setFeedAt] = useState(0);
   const [scanning, setScanning] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [groupFilter, setGroupFilter] = useState<string>(ALL_GROUPS);
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   // Ajout manuel d'un mineur par IP (fonctionne même quand le scan échoue).
@@ -365,7 +607,7 @@ export default function DashboardPage() {
   // fraiche sans faire interroger le materiel plus souvent que necessaire.
   const { data: fleetData, refetch } = useSmartPolling(fetchFleet, { intervalMs: 5_000, cacheKey: 'fleet' });
   const loading = !fleetData;
-  const { history, stale: historyStale } = useFleetHistory(range, HISTORY_POINTS);
+  const { history, stale: historyStale, refetch: refetchHistory } = useFleetHistory(range, HISTORY_POINTS);
 
   // Profitability (60s)
   useEffect(() => {
@@ -387,18 +629,40 @@ export default function DashboardPage() {
     return () => { cancelled = true; clearInterval(t); unsubscribe(); };
   }, []);
 
+  // Cout reel de l'electricite (60s), relu tout de suite apres un changement de tarif.
+  const [energy, setEnergy] = useState<EnergyReport | null>(() => getPollCache<EnergyReport>('energy'));
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch('/api/miner/energy');
+        if (!res.ok) return;
+        const json = await res.json() as EnergyReport;
+        setPollCache('energy', json);
+        if (!cancelled) setEnergy(json);
+      } catch { /* ignore */ }
+    };
+    void load();
+    const t = setInterval(load, 60_000);
+    const unsubscribe = onConfigChanged(() => void load());
+    return () => { cancelled = true; clearInterval(t); unsubscribe(); };
+  }, []);
+
   // Live feed (60s)
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
-        const res = await fetch('/api/alerts/history?limit=5');
+        // Assez d'envois pour regrouper tous les rappels d'une longue panne
+        // (4 mineurs × 24 h de rappels horaires = 96 envois).
+        const res = await fetch('/api/alerts/history?limit=200');
         if (!res.ok) return;
         const json = await res.json();
         setPollCache('alerts-feed', (json.events || []) as AlertEvent[]);
         if (!cancelled) {
           setFeed((json.events || []) as AlertEvent[]);
           setFeedLoaded(true);
+          setFeedAt(Date.now());
         }
       } catch { /* ignore */ }
     };
@@ -561,6 +825,36 @@ export default function DashboardPage() {
   const warningCount = recommendations.filter((r) => r.severity === 'warning').length;
   const alertsCount = criticalCount + warningCount;
 
+  // Fil d'evenements regroupe. Ce qui est « en cours » se compte comme dans
+  // l'en-tete (mineurs muets et conseils graves de maintenant), pas d'apres le
+  // journal : une alerte ancienne jamais close n'est pas un probleme actuel.
+  const feedList = useMemo(() => feedItems(feed, 5), [feed]);
+
+  // A traiter maintenant : mineurs muets, surchauffe critique, pool perdu.
+  const attention = useMemo(() => {
+    const mining = (m: FleetMiner) => (m.powerMode ?? 'mining') === 'mining';
+    const down = fleet
+      .filter((m) => !m.online && mining(m))
+      .map((m) => ({ id: m.id, name: m.name, since: m.latest?.ts ?? null }))
+      .sort((a, b) => (a.since ?? 0) - (b.since ?? 0));
+    // La temperature affichee partout (celle des puces), pas celle du regulateur.
+    const hot = fleet
+      .filter((m) => m.online && tempLevel(m.latest?.tempAvg ?? 0) === 'crit')
+      .map((m) => ({ id: m.id, name: m.name, temp: m.latest?.tempAvg ?? 0 }));
+    // AxeOS deduit l'etat du pool de son compteur de parts, remis a zero au
+    // demarrage : comme les alertes, on attend 10 minutes de fonctionnement.
+    const poolDown = fleet
+      .filter((m) => m.online && mining(m) && m.latest?.poolAlive === false
+        && (m.protocol !== 'axeos' || (m.uptimeSeconds ?? 0) > 600))
+      .map((m) => ({ id: m.id, name: m.name }));
+    const sinces = down.map((d) => d.since).filter((ts): ts is number => ts != null);
+    // Tombes a dix minutes d'intervalle au plus : une cause commune.
+    const together = down.length >= 2 && sinces.length === down.length
+      && Math.max(...sinces) - Math.min(...sinces) <= 10 * 60_000;
+    return { down, hot, poolDown, together, since: sinces.length ? Math.min(...sinces) : null };
+  }, [fleet]);
+  const attentionCount = attention.down.length + attention.hot.length + attention.poolDown.length;
+
   // Efficacité de la flotte entière, en joules par térahash.
   const fleetEfficiency = hashrateTHs > 0 && powerW > 0 ? powerW / hashrateTHs : null;
 
@@ -582,11 +876,50 @@ export default function DashboardPage() {
   const efficiencyValues = present(efficiencySeries);
   const efficiencyFloor = efficiencyValues.length ? Math.min(...efficiencyValues) * 0.9 : 0;
   const tempMaxSeries = useMemo(() => history?.fleet.tempMax ?? [], [history]);
-  const percentVs = (now: number | null, reference: number | null) =>
-    now != null && reference != null && reference > 0 ? ((now - reference) / reference) * 100 : null;
-  const hrDelta = percentVs(hashrateTHs > 0 ? hashrateTHs : null, meanOf(hrSeries));
-  const powerDelta = percentVs(powerW > 0 ? powerW : null, meanOf(powerSeries));
-  const efficiencyDelta = percentVs(fleetEfficiency, meanOf(efficiencySeries));
+
+  // Reference des ecarts : les seules tranches ou toute la flotte repondait.
+  // Une moyenne qui inclut une panne fait lire « +120 % » a un simple retour
+  // a la normale.
+  const baseline = useMemo(() => {
+    if (!history) return null;
+    const counts = history.buckets.map((_, i) => history.miners.filter((m) => m.hashrate[i] != null).length);
+    const full = Math.max(0, ...counts);
+    const normal = counts.map((count) => full > 0 && count === full);
+    // Derniere panne terminee : tranches ou il manquait des mineurs (mais pas
+    // tous : sans aucune mesure, l'application ne tournait pas).
+    let last = -1;
+    for (let i = counts.length - 1; i >= 0; i -= 1) if (counts[i] > 0) { last = i; break; }
+    let recovery: { from: number; to: number; missing: number } | null = null;
+    if (last >= 0 && counts[last] === full) {
+      let end = last;
+      while (end >= 0 && (counts[end] === full || counts[end] === 0)) end -= 1;
+      let start = end;
+      while (start > 0 && counts[start - 1] > 0 && counts[start - 1] < full) start -= 1;
+      // Deux tranches au moins : un releve manque ne fait pas une panne.
+      if (end >= 0 && end - start >= 1) {
+        recovery = {
+          from: history.buckets[start],
+          to: history.buckets[end] + history.bucketMs,
+          missing: full - Math.min(...counts.slice(start, end + 1)),
+        };
+      }
+    }
+    return {
+      excluded: counts.some((count) => count > 0 && count < full),
+      enough: normal.filter(Boolean).length >= 3,
+      keep: (series: (number | null)[]) => series.map((value, i) => (normal[i] ? value : null)),
+      recovery,
+    };
+  }, [history]);
+  const reference = (series: (number | null)[]) => (baseline?.enough ? meanOf(baseline.keep(series)) : null);
+  const percentVs = (now: number | null, ref: number | null) =>
+    now != null && ref != null && ref > 0 ? ((now - ref) / ref) * 100 : null;
+  const hrDelta = percentVs(hashrateTHs > 0 ? hashrateTHs : null, reference(hrSeries));
+  const powerDelta = percentVs(powerW > 0 ? powerW : null, reference(powerSeries));
+  const efficiencyDelta = percentVs(fleetEfficiency, reference(efficiencySeries));
+  const deltaSuffix = baseline?.excluded
+    ? t(`vs moyenne ${rangeText} hors pannes`, `vs ${rangeText} average excluding outages`)
+    : versusAverage;
   const lastEvent = history?.events[history.events.length - 1];
 
   const onlineTemps = fleet.filter((m) => m.online && (m.latest?.tempAvg || 0) > 0).map((m) => m.latest?.tempAvg || 0);
@@ -618,16 +951,30 @@ export default function DashboardPage() {
     return `${t('1 sur', '1 in')} ${fmtCompact(Math.round(1 / p))}`;
   };
 
+  // Groupes choisis par l'utilisateur, dans l'ordre alphabetique.
+  const groups = useMemo(
+    () => [...new Set(fleet.map((m) => m.group).filter((g): g is string => Boolean(g)))].sort((a, b) => a.localeCompare(b)),
+    [fleet],
+  );
+  const hasUngrouped = groups.length > 0 && fleet.some((m) => !m.group);
+  // Un groupe qui n'existe plus (renomme, vide) ne doit pas laisser le tableau vide.
+  const activeGroup = groupFilter === NO_GROUP
+    ? (hasUngrouped ? NO_GROUP : ALL_GROUPS)
+    : groups.includes(groupFilter) ? groupFilter : ALL_GROUPS;
+
   // Lignes du tableau : filtre + recherche, puis tri choisi (ou problèmes d'abord par défaut)
   const visibleFleet = useMemo(() => {
     const temp = (m: FleetMiner) => m.latest?.tempMax ?? m.latest?.tempAvg ?? 0;
     let list = filter === 'online' ? fleet.filter((m) => m.online)
       : filter === 'issues' ? fleet.filter((m) => !m.online || tempLevel(temp(m)) !== 'ok')
       : fleet;
+    if (activeGroup === NO_GROUP) list = list.filter((m) => !m.group);
+    else if (activeGroup) list = list.filter((m) => m.group === activeGroup);
     const q = search.trim().toLowerCase();
     if (q) {
       list = list.filter((m) =>
         m.name.toLowerCase().includes(q)
+        || (m.group || '').toLowerCase().includes(q)
         || (m.model || '').toLowerCase().includes(q)
         || (m.ip || '').toLowerCase().includes(q));
     }
@@ -659,7 +1006,20 @@ export default function DashboardPage() {
       if (a.online !== b.online) return a.online ? 1 : -1;
       return (a.stats?.healthScore ?? 100) - (b.stats?.healthScore ?? 100);
     });
-  }, [fleet, filter, search, sortKey, sortDir]);
+  }, [fleet, filter, activeGroup, search, sortKey, sortDir]);
+
+  // Bilan du groupe choisi : ce qu'il produit et consomme, mineurs en ligne seulement.
+  const groupSummary = useMemo(() => {
+    if (!activeGroup) return null;
+    const members = fleet.filter((m) => (activeGroup === NO_GROUP ? !m.group : m.group === activeGroup));
+    const online = members.filter((m) => m.online);
+    return {
+      count: members.length,
+      online: online.length,
+      hashrate: online.reduce((sum, m) => sum + (m.latest?.hashrateTHs || 0), 0),
+      power: online.reduce((sum, m) => sum + (m.latest?.powerW || 0), 0),
+    };
+  }, [fleet, activeGroup]);
 
   // Courbe de chaque mineur sur la periode, pour la colonne « Tendance ».
   const trendById = useMemo(() => new Map((history?.miners ?? []).map((m) => [m.id, m.hashrate])), [history]);
@@ -779,6 +1139,21 @@ export default function DashboardPage() {
         <div className="ml-auto"><Freshness measuredAt={measuredAt} /></div>
       </div>
 
+      {/* A traiter : ce qui demande une action, avant tout chiffre. */}
+      {attentionCount > 0 && (
+        <AttentionBanner
+          attention={attention}
+          nameOf={nameOf}
+          reference={measuredAt}
+          onShow={() => {
+            setFilter('issues');
+            setGroupFilter(ALL_GROUPS);
+            setSearch('');
+            document.getElementById('mes-mineurs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        />
+      )}
+
       {/* Rangée KPI : le chiffre qui compte en grand, quatre repères autour,
           chacun comparé à sa moyenne sur la période. */}
       {/* La place disponible, pas la largeur de l'ecran, decide de la grille :
@@ -795,10 +1170,23 @@ export default function DashboardPage() {
             {loading ? '—' : <AnimatedNumber value={hashrateTHs} format={(n) => n.toFixed(2)} />}
             <span className="num-hero-unit">TH/s</span>
           </div>
-          <Delta value={hrDelta} upIsGood suffix={versusAverage} />
+          <Delta value={hrDelta} upIsGood suffix={deltaSuffix} />
+          {/* Une panne terminee dans la periode : quand la flotte est revenue. */}
+          {baseline?.recovery && (
+            <div className="mt-1 text-[12px] text-slate-400">
+              {t(
+                `Revenu à la normale à ${clockLabel(baseline.recovery.to, lang, range === '7d')} après ${spanLabel(baseline.recovery.to - baseline.recovery.from, t)} de panne (${baseline.recovery.missing} mineur${baseline.recovery.missing > 1 ? 's' : ''})`,
+                `Back to normal at ${clockLabel(baseline.recovery.to, lang, range === '7d')} after a ${spanLabel(baseline.recovery.to - baseline.recovery.from, t)} outage (${baseline.recovery.missing} miner${baseline.recovery.missing > 1 ? 's' : ''})`,
+              )}
+            </div>
+          )}
           {lastEvent && (
-            <div className="mt-1 text-[12px] text-slate-500">
-              {clockLabel(lastEvent.ts, lang, range === '7d')} · {eventLabel(lastEvent, t)}
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-500">
+              <span>{clockLabel(lastEvent.ts, lang, range === '7d')} · {eventLabel(lastEvent, t)}</span>
+              {/* Un reglage d'overclock se defait d'ici, sans retrouver les valeurs d'avant. */}
+              {lastEvent.revert && (lastEvent.revert.done
+                ? <span className="text-slate-600">· {t('annulé', 'undone')}</span>
+                : <UndoTuningButton batch={lastEvent.revert.batch} onDone={() => void refetchHistory()} />)}
             </div>
           )}
         </div>
@@ -835,7 +1223,15 @@ export default function DashboardPage() {
             <span className="num-hero-unit">W</span>
           </div>
           <div className="mt-3"><Sparkline values={powerSeries} width={140} height={28} /></div>
-          <Delta value={powerDelta} upIsGood={false} suffix={versusAverage} />
+          <Delta value={powerDelta} upIsGood={false} suffix={deltaSuffix} />
+          {/* Ce que l'electricite a reellement coute, au prix de chaque heure. */}
+          {energy && energy.month.kwh > 0 && (
+            <div className="mt-1.5 text-[12px] text-slate-400" title={lang === 'fr' ? energy.tariff.offer : energy.tariff.offerEn}>
+              <span className="font-mono text-slate-200">{fmtEur(energy.today.eur)}</span> {t('aujourd’hui', 'today')}
+              {' · '}
+              <span className="font-mono text-slate-200">{fmtEur(energy.month.eur)}</span> {t('ce mois', 'this month')}
+            </div>
+          )}
         </div>
 
         <div className="kpi-card nova-glass p-5 flex flex-col">
@@ -850,7 +1246,7 @@ export default function DashboardPage() {
           <div className="mt-3">
             <Sparkline values={efficiencySeries} width={140} height={28} min={efficiencyFloor} />
           </div>
-          <Delta value={efficiencyDelta} upIsGood={false} suffix={versusAverage} />
+          <Delta value={efficiencyDelta} upIsGood={false} suffix={deltaSuffix} />
         </div>
 
         <div className="kpi-card nova-glass p-5 flex flex-col">
@@ -1059,6 +1455,9 @@ export default function DashboardPage() {
                       {peakIndex >= 0 && <div className="text-[11px] text-slate-500">{bucketLabel(h, peakIndex, lang)}</div>}
                     </div>
                   </div>
+                  {energy && energy.month.kwh > 0 && (
+                    <EnergyBill energy={energy} />
+                  )}
                 </>
               );
             }}
@@ -1066,8 +1465,24 @@ export default function DashboardPage() {
         </section>
       </div>
 
+      {/* Disponibilite : qui tournait, et quand. */}
+      {fleet.length > 0 && (
+        <section className="nova-glass p-5" aria-label={t('Disponibilité des mineurs', 'Miner availability')}>
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mb-3">
+            <div>
+              <div className="kicker">{t('Disponibilité', 'Availability')} · {rangeText}</div>
+              <h2 className="panel-title">{t('Qui tournait, et quand', 'Who was running, and when')}</h2>
+            </div>
+            <span className="text-[12px] text-slate-500 pb-0.5">{t('une ligne par mineur · survolez une tranche pour son heure', 'one row per miner · hover a slice for its time')}</span>
+          </div>
+          <HistoryFrame history={history} stale={historyStale} height={120} emptyText={t('Pas encore d’historique.', 'No history yet.')}>
+            {(h) => (h.miners.length ? <AvailabilityTimeline history={h} nameOf={nameOf} /> : null)}
+          </HistoryFrame>
+        </section>
+      )}
+
       {/* Mes mineurs */}
-      <div className="nova-glass flex flex-col overflow-hidden relative min-h-[260px]">
+      <div id="mes-mineurs" className="nova-glass flex flex-col overflow-hidden relative min-h-[260px] scroll-mt-20">
 
           {/* Table Toolbar */}
           {/* Titre et outils passent a la ligne quand la place manque, au lieu
@@ -1107,6 +1522,19 @@ export default function DashboardPage() {
                   </button>
                 ))}
               </div>
+              {/* Groupes : seulement quand l'utilisateur en a cree (fiche mineur). */}
+              {groups.length > 0 && (
+                <select
+                  value={activeGroup}
+                  onChange={(e) => setGroupFilter(e.target.value)}
+                  aria-label={t('Filtrer par groupe', 'Filter by group')}
+                  className="focus-ring bg-obsidian-950 border border-white/10 rounded-md py-1 pl-2 pr-6 text-xs text-slate-200 max-w-[11rem]"
+                >
+                  <option value={ALL_GROUPS}>{t('Tous les groupes', 'All groups')}</option>
+                  {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+                  {hasUngrouped && <option value={NO_GROUP}>{t('Sans groupe', 'No group')}</option>}
+                </select>
+              )}
               <div className="hidden sm:block w-px h-5 bg-white/10 mx-0.5" />
               <button
                 type="button"
@@ -1128,6 +1556,28 @@ export default function DashboardPage() {
             </div>
           </div>
 
+
+          {/* Bilan du groupe filtre : ce qu'il produit, sans additionner a la main. */}
+          {groupSummary && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 sm:px-6 py-2.5 border-b border-white/[0.07] text-xs text-slate-400">
+              <span className="font-medium text-slate-200">{activeGroup === NO_GROUP ? t('Sans groupe', 'No group') : activeGroup}</span>
+              <span>
+                {t(`${groupSummary.count} mineur${groupSummary.count > 1 ? 's' : ''}`, `${groupSummary.count} miner${groupSummary.count > 1 ? 's' : ''}`)}
+                {groupSummary.online < groupSummary.count && (
+                  <span className="text-rose-400"> · {t(`${groupSummary.count - groupSummary.online} hors ligne`, `${groupSummary.count - groupSummary.online} offline`)}</span>
+                )}
+              </span>
+              <span className="font-mono">{fmtHash(groupSummary.hashrate)}</span>
+              <span className="font-mono">{Math.round(groupSummary.power)} W</span>
+              <button
+                type="button"
+                onClick={() => setGroupFilter(ALL_GROUPS)}
+                className="focus-ring ml-auto text-[11px] text-slate-500 hover:text-slate-200 transition-colors"
+              >
+                {t('Voir toute la flotte', 'Show the whole fleet')}
+              </button>
+            </div>
+          )}
 
           {/* Actions groupees : n'apparait qu'une fois une machine cochee, pour
               ne pas occuper la place en permanence. */}
@@ -1205,6 +1655,7 @@ export default function DashboardPage() {
                       : 'bg-btc-500'
                     }`} />
                     <span className="font-sans font-medium text-slate-200 truncate">{nameOf(miner.id, miner.name)}</span>
+                    {miner.group && !activeGroup && <span className="text-[11px] text-slate-500 truncate">{miner.group}</span>}
                     {!miner.online && (
                       <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20 shrink-0">{t('PANNE', 'DOWN')}</span>
                     )}
@@ -1391,8 +1842,10 @@ export default function DashboardPage() {
                               <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20">{t('PANNE', 'DOWN')}</span>
                             )}
                           </div>
-                          {/* Modele (s'il differe du nom) et pool, sur une ligne. */}
+                          {/* Groupe, modele (s'il differe du nom) et pool, sur une ligne. */}
                           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                            {miner.group && !activeGroup && <span className="text-slate-400">{miner.group}</span>}
+                            {miner.group && !activeGroup && <span aria-hidden="true">·</span>}
                             {showModel && <span>{miner.model}</span>}
                             {showModel && <span aria-hidden="true">·</span>}
                             {poolAlive ? (
@@ -1505,26 +1958,61 @@ export default function DashboardPage() {
               <div>
                 <div className="kicker">{t('Flux en direct', 'Live feed')}</div>
                 <h3 className="panel-title">{t('Derniers événements', 'Latest events')}</h3>
+                {/* Meme verdict que l'en-tete : ce qui est en cours, pas l'historique. */}
+                {feedLoaded && (
+                  <div className={`mt-1 text-[12px] ${alertsCount ? 'text-rose-400' : 'text-emerald-400'}`}>
+                    {alertsCount
+                      ? t(`${alertsCount} alerte${alertsCount > 1 ? 's' : ''} en cours`, `${alertsCount} active alert${alertsCount > 1 ? 's' : ''}`)
+                      : t('Aucune alerte en cours', 'No active alert')}
+                  </div>
+                )}
               </div>
               <Link href="/alerts" className="focus-ring text-[11px] uppercase font-semibold text-btc-500 hover:text-white transition-colors">
                 {t('Tout voir', 'View all')} →
               </Link>
             </div>
             <div className="space-y-5 overflow-y-auto flex-1 pr-2 pb-2">
-              {feedLoaded && feed.length === 0 && (
+              {feedLoaded && feedList.length === 0 && (
                 <div className="text-xs text-slate-500 font-sans">{t('Aucun événement récent.', 'No recent events.')}</div>
               )}
-              {feed.map((event) => {
-                const tone = FEED_TONES[event.type] || FEED_TONES['daily-report'];
+              {feedList.map((item) => {
+                const tone = FEED_TONES[item.type] || FEED_TONES['daily-report'];
+                const names = item.miners.map((m) => nameOf(m.id, m.name));
+                const problem = PROBLEM_TYPES.has(item.type);
+                const resolved = problem && item.resolved;
+                // Plus de 6 h sans rappel (le plus long intervalle de rappel) :
+                // l'alerte n'est plus en cours, meme si rien ne l'a close.
+                const stale = problem && !item.resolved && feedAt > 0 && feedAt - item.ts > 6.5 * 3_600_000;
+                const past = resolved || stale;
+                // Les pannes se redisent dans la langue de l'interface ; les
+                // autres alertes gardent leur message, qui porte des valeurs.
+                const text = item.type === 'offline'
+                  ? past
+                    ? names.length > 1
+                      ? t(`${names.length} mineurs ne répondaient plus : ${names.join(', ')}.${resolved ? ' Tous sont revenus.' : ''}`, `${names.length} miners stopped responding: ${names.join(', ')}.${resolved ? ' All are back.' : ''}`)
+                      : t(`${names[0]} ne répondait plus.${resolved ? ' Il est revenu.' : ''}`, `${names[0]} stopped responding.${resolved ? ' It is back.' : ''}`)
+                    : names.length > 1
+                      ? t(`${names.length} mineurs ne répondent plus : ${names.join(', ')}.`, `${names.length} miners are not responding: ${names.join(', ')}.`)
+                      : t(`${names[0]} ne répond plus.`, `${names[0]} is not responding.`)
+                  : item.message;
+                const sinceDay = new Date(item.since).toDateString() !== new Date(feedAt || item.since).toDateString();
                 return (
-                  <div key={`${event.ts}-${event.minerId}-${event.type}`} className="flex gap-3">
-                    <div className="mt-1"><div className={`w-1.5 h-1.5 rounded-full ${tone.dot}`} /></div>
+                  <div key={item.key} className="flex gap-3">
+                    <div className="mt-1"><div className={`w-1.5 h-1.5 rounded-full ${past ? 'bg-slate-600' : tone.dot}`} /></div>
                     <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className={`text-[11px] font-mono font-semibold border px-1 py-0.5 rounded ${tone.chip}`}>{t(tone.label, tone.labelEn)}</span>
-                        <span className="text-[11px] text-slate-500 font-mono">{formatTime(event.ts, lang)}</span>
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <span className={`text-[11px] font-mono font-semibold border px-1 py-0.5 rounded ${past ? 'bg-white/[0.03] text-slate-400 border-white/10' : tone.chip}`}>{t(tone.label, tone.labelEn)}</span>
+                        {resolved && (
+                          <span className="text-[11px] font-mono font-semibold border px-1 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border-emerald-500/20">{t('RÉSOLU', 'RESOLVED')}</span>
+                        )}
+                        <span className="text-[11px] text-slate-500 font-mono">{formatTime(item.ts, lang)}</span>
                       </div>
-                      <p className="text-xs text-slate-300 whitespace-normal break-words">{event.message}</p>
+                      <p className={`text-xs whitespace-normal break-words ${past ? 'text-slate-400' : 'text-slate-300'}`}>{text}</p>
+                      {item.sends > 1 && (
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {t(`Signalé ${sinceDay ? 'le' : 'à'} ${clockLabel(item.since, lang, sinceDay)}, puis rappelé ${item.sends - 1} fois`, `Reported ${sinceDay ? 'on' : 'at'} ${clockLabel(item.since, lang, sinceDay)}, then reminded ${item.sends - 1} time${item.sends > 2 ? 's' : ''}`)}
+                        </p>
+                      )}
                     </div>
                   </div>
                 );

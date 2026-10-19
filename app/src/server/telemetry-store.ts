@@ -21,6 +21,14 @@ export type MinerSnapshot = {
   accepted: number;
   hardwareErrors: number;
   poolAlive: boolean;
+  /** Mesures complementaires, quand le pilote les connait (fiche mineur). */
+  fanRpm?: number;
+  frequencyMHz?: number;
+  coreVoltageMV?: number;
+  /** Regulateur de tension (AxeOS). */
+  vrTemp?: number;
+  /** Hashrate attendu d'apres la frequence et le nombre de coeurs (AxeOS). */
+  expectedTHs?: number;
 };
 
 const lastPersistByMiner: Record<string, number> = {};

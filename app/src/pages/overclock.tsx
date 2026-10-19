@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useSmartPolling } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
+import { UndoTuningButton } from '@/components/undo-tuning';
 import { useT } from '@/lib/i18n';
 import { fmtHash } from '@/lib/format';
 import {
@@ -86,6 +87,8 @@ export default function OverclockPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [applying, setApplying] = useState(false);
   const [confirmApply, setConfirmApply] = useState(false);
+  // Dernier reglage annulable, pour revenir en arriere sans retrouver les valeurs.
+  const [lastApplied, setLastApplied] = useState<{ batch: string; text: string } | null>(null);
 
   // Sélectionne par défaut tous les mineurs en ligne pilotables.
   useEffect(() => {
@@ -151,6 +154,14 @@ export default function OverclockPage() {
       const ok = (json.results || []).filter((r: { ok: boolean }) => r.ok).length;
       const fail = (json.results || []).length - ok;
       toast(fail ? 'warning' : 'success', `${t('Palier', 'Tier')} ${t(TIER_META[selectedTier].label, TIER_META[selectedTier].labelEn)} ${t('appliqué', 'applied')} : ${ok} OK${fail ? `, ${fail} ${t('en échec', 'failed')}` : ''}`);
+      const batch = (json.results || []).find((r: { batch?: string }) => r.batch)?.batch as string | undefined;
+      setLastApplied(batch ? {
+        batch,
+        text: t(
+          `Palier ${TIER_META[selectedTier].label} appliqué à ${ok} mineur${ok > 1 ? 's' : ''} à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`,
+          `${TIER_META[selectedTier].labelEn} tier applied to ${ok} miner${ok > 1 ? 's' : ''} at ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`,
+        ),
+      } : null);
     } catch (error) {
       toast('error', error instanceof Error ? error.message : t('Application échouée', 'Apply failed'));
     } finally {
@@ -200,6 +211,14 @@ export default function OverclockPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Échec');
       toast('success', `${manualMiner.name} → ${freqMHz} MHz / ${coreVoltageMV} mV`);
+      const batch = (json.results || []).find((r: { batch?: string }) => r.batch)?.batch as string | undefined;
+      setLastApplied(batch ? {
+        batch,
+        text: t(
+          `${manualMiner.name} réglé à ${freqMHz} MHz / ${coreVoltageMV} mV à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`,
+          `${manualMiner.name} set to ${freqMHz} MHz / ${coreVoltageMV} mV at ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`,
+        ),
+      } : null);
     } catch (error) {
       toast('error', error instanceof Error ? error.message : t('Application échouée', 'Apply failed'));
     } finally {
@@ -385,6 +404,14 @@ export default function OverclockPage() {
               >
                 {applying ? t('Application…', 'Applying…') : `${t('Appliquer', 'Apply')} ${TIER_META[selectedTier].label} ${t('à', 'to')} ${selectedMiners.length} ${t('mineur(s)', 'miner(s)')}`}
               </button>
+            </div>
+          )}
+
+          {/* Le dernier reglage se defait d'un geste, valeurs d'avant comprises. */}
+          {lastApplied && (
+            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-white/10 bg-white/[0.02] px-4 py-3 text-[12.5px] text-slate-300">
+              <span className="flex-1 min-w-[12rem]">{lastApplied.text}</span>
+              <UndoTuningButton batch={lastApplied.batch} onDone={() => setLastApplied(null)} />
             </div>
           )}
 

@@ -2393,6 +2393,15 @@ body {
 :root[data-theme="observatoire"] .shell-classic,
 :root[data-theme="observatoire"] .ambient-orbs { display: none; }
 :root[data-theme="observatoire"] .shell-main { margin-left: 0; }
+/* Menu complet (>= 1280 px) : logo a gauche, liens au centre de la barre,
+   etat a droite. Les colonnes laterales gardent au moins leur contenu : si
+   l'une deborde, le menu se decale un peu plutot que d'etre chevauche. */
+@media (min-width: 1280px) {
+  :root[data-theme="observatoire"] .shell-topnav {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  }
+}
 :root[data-theme="observatoire"] .shell-sidebar:not(.shell-open) { translate: -100% 0; }
 :root[data-theme="observatoire"] .shell-overlay { display: block; }
 :root[data-theme="observatoire"] .shell-drawer-close { display: inline-flex; }

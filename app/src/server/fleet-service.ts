@@ -224,7 +224,14 @@ async function buildFleetPayload(orgId: string) {
         latest = live.snapshot;
         if (live.model) model = live.model;
         rememberChipType(orgId, miner.id, live.chipType);
-        await appendTelemetry(miner.id, live.snapshot, orgId).catch(() => {});
+        // Ventilateur, frequence et tension : le pilote les remonte a part ;
+        // on les garde avec la mesure pour les courbes de la fiche mineur.
+        await appendTelemetry(miner.id, {
+          ...live.snapshot,
+          fanRpm: live.snapshot.fanRpm ?? (live.fanRpm || undefined),
+          frequencyMHz: live.snapshot.frequencyMHz ?? (live.frequencyMHz || undefined),
+          coreVoltageMV: live.snapshot.coreVoltageMV ?? (live.coreVoltageMV || undefined),
+        }, orgId).catch(() => {});
         const diffChanges = recordDiffSample({
           orgId,
           minerId: miner.id,
@@ -275,6 +282,7 @@ async function buildFleetPayload(orgId: string) {
       return {
         id: miner.id,
         name: miner.name,
+        group: miner.group || undefined,
         ip: miner.ip,
         port: miner.port,
         protocol: driver.protocol,

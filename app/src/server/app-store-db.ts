@@ -125,7 +125,38 @@ function getDb() {
     CREATE INDEX IF NOT EXISTS idx_agent_commands_org_status ON agent_commands (org_id, status, created_at);
   `);
 
+  detectTelemetryExtras(db);
   return db;
+}
+
+/** Colonnes ajoutees a telemetry_points apres coup, pour la fiche mineur. */
+const EXTRA_COLUMNS = [
+  ['fan_rpm', 'fanRpm'],
+  ['frequency_mhz', 'frequencyMHz'],
+  ['core_voltage_mv', 'coreVoltageMV'],
+  ['vr_temp', 'vrTemp'],
+  ['expected_ths', 'expectedTHs'],
+] as const;
+let hasExtraColumns = false;
+
+/**
+ * Ajoute les colonnes manquantes : nulles pour les lignes deja enregistrees,
+ * sans reecrire la table. Jamais en DEMO_MODE : la demonstration partage la
+ * base de l'utilisateur et ne doit pas la modifier ; elle lit alors sans ces
+ * colonnes si elles n'existent pas encore.
+ */
+function detectTelemetryExtras(database: DatabaseSync) {
+  const existing = new Set(
+    database.prepare('PRAGMA table_info(telemetry_points)').all<{ name: string }>().map((column) => column.name),
+  );
+  if (process.env.DEMO_MODE !== '1') {
+    for (const [column] of EXTRA_COLUMNS) {
+      if (existing.has(column)) continue;
+      database.exec(`ALTER TABLE telemetry_points ADD COLUMN ${column} REAL`);
+      existing.add(column);
+    }
+  }
+  hasExtraColumns = EXTRA_COLUMNS.every(([column]) => existing.has(column));
 }
 
 export type AgentCommandRow = {
@@ -337,16 +368,21 @@ type TelemetryRow = {
   accepted: number;
   hardware_errors: number;
   pool_alive: number;
-};
+} & Partial<Record<(typeof EXTRA_COLUMNS)[number][0], number | null>>;
 
-const TELEMETRY_COLUMNS = `ts, hashrate_ths, temp_avg, temp_max, power_w, best_share, last_diff,
+const BASE_COLUMNS = `ts, hashrate_ths, temp_avg, temp_max, power_w, best_share, last_diff,
            diff_accepted, diff_rejected, stale, rejected, accepted, hardware_errors, pool_alive`;
+
+/** Colonnes lues : les complementaires seulement si la base les a deja. */
+function telemetryColumns(): string {
+  return hasExtraColumns ? `${BASE_COLUMNS}, ${EXTRA_COLUMNS.map(([column]) => column).join(', ')}` : BASE_COLUMNS;
+}
 
 /** Points d'un mineur depuis `sinceTs` (inclus), du plus ancien au plus recent. */
 export function readTelemetrySince(orgId: string, minerId: string, sinceTs: number): MinerSnapshot[] {
   importTelemetryIfNeeded(orgId, minerId);
   const rows = getDb().prepare(`
-    SELECT ${TELEMETRY_COLUMNS}
+    SELECT ${telemetryColumns()}
     FROM telemetry_points
     WHERE org_id = ? AND miner_id = ? AND ts >= ?
     ORDER BY ts ASC
@@ -354,11 +390,26 @@ export function readTelemetrySince(orgId: string, minerId: string, sinceTs: numb
   return rows.map(rowToSnapshot);
 }
 
+/**
+ * Consommation mesuree d'un mineur entre deux instants, [ts, W] du plus ancien
+ * au plus recent : de quoi integrer l'energie sans charger tous les champs.
+ */
+export function readPowerSamples(orgId: string, minerId: string, fromTs: number, toTs: number): Array<[number, number]> {
+  importTelemetryIfNeeded(orgId, minerId);
+  const rows = getDb().prepare(`
+    SELECT ts, power_w
+    FROM telemetry_points
+    WHERE org_id = ? AND miner_id = ? AND ts >= ? AND ts < ?
+    ORDER BY ts ASC
+  `).all<{ ts: number; power_w: number }>(orgId, minerId, fromTs, toTs);
+  return rows.map((row) => [row.ts, row.power_w]);
+}
+
 /** Les `limit` derniers points d'un mineur, du plus ancien au plus recent. */
 export function readRecentTelemetryPoints(orgId: string, minerId: string, limit: number): MinerSnapshot[] {
   importTelemetryIfNeeded(orgId, minerId);
   const rows = getDb().prepare(`
-    SELECT ${TELEMETRY_COLUMNS}
+    SELECT ${telemetryColumns()}
     FROM telemetry_points
     WHERE org_id = ? AND miner_id = ?
     ORDER BY ts DESC
@@ -373,7 +424,7 @@ export function readLatestTelemetryPoint(orgId: string, minerId: string): MinerS
 }
 
 function rowToSnapshot(row: TelemetryRow): MinerSnapshot {
-  return {
+  const snapshot: MinerSnapshot = {
     ts: row.ts,
     hashrateTHs: row.hashrate_ths,
     tempAvg: row.temp_avg,
@@ -389,47 +440,42 @@ function rowToSnapshot(row: TelemetryRow): MinerSnapshot {
     hardwareErrors: row.hardware_errors,
     poolAlive: !!row.pool_alive,
   };
+  // Mesures complementaires : absentes des anciennes lignes et de certains pilotes.
+  for (const [column, key] of EXTRA_COLUMNS) {
+    const value = row[column];
+    if (value != null && Number.isFinite(value)) snapshot[key] = value;
+  }
+  return snapshot;
 }
 
 export function readTelemetryPoints(orgId: string, minerId: string): MinerSnapshot[] {
   importTelemetryIfNeeded(orgId, minerId);
-  const database = getDb();
-  const rows = database.prepare(`
-    SELECT ts, hashrate_ths, temp_avg, temp_max, power_w, best_share, last_diff,
-           diff_accepted, diff_rejected, stale, rejected, accepted, hardware_errors, pool_alive
+  const rows = getDb().prepare(`
+    SELECT ${telemetryColumns()}
     FROM telemetry_points
     WHERE org_id = ? AND miner_id = ?
     ORDER BY ts ASC
   `).all<TelemetryRow>(orgId, minerId);
+  return rows.map(rowToSnapshot);
+}
 
-  return rows.map((row) => ({
-    ts: row.ts,
-    hashrateTHs: row.hashrate_ths,
-    tempAvg: row.temp_avg,
-    tempMax: row.temp_max,
-    powerW: row.power_w,
-    bestShare: row.best_share,
-    lastDiff: row.last_diff,
-    diffAccepted: row.diff_accepted,
-    diffRejected: row.diff_rejected,
-    stale: row.stale,
-    rejected: row.rejected,
-    accepted: row.accepted,
-    hardwareErrors: row.hardware_errors,
-    poolAlive: !!row.pool_alive,
-  }));
+/** Valeur d'une mesure complementaire pour l'insertion : null si inconnue ou nulle. */
+function extraValue(snapshot: MinerSnapshot, key: (typeof EXTRA_COLUMNS)[number][1]): number | null {
+  const value = snapshot[key];
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 export function appendTelemetryPoint(orgId: string, minerId: string, snapshot: MinerSnapshot) {
   importTelemetryIfNeeded(orgId, minerId);
   const database = getDb();
 
+  const extras: ReadonlyArray<(typeof EXTRA_COLUMNS)[number]> = hasExtraColumns ? EXTRA_COLUMNS : [];
   database.prepare(`
     INSERT INTO telemetry_points (
       org_id, miner_id, ts, hashrate_ths, temp_avg, temp_max, power_w,
       best_share, last_diff, diff_accepted, diff_rejected, stale, rejected,
-      accepted, hardware_errors, pool_alive
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      accepted, hardware_errors, pool_alive${extras.map(([column]) => `, ${column}`).join('')}
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${extras.map(() => ', ?').join('')})
   `).run(
     orgId,
     minerId,
@@ -447,6 +493,7 @@ export function appendTelemetryPoint(orgId: string, minerId: string, snapshot: M
     snapshot.accepted,
     snapshot.hardwareErrors,
     snapshot.poolAlive ? 1 : 0,
+    ...extras.map(([, key]) => extraValue(snapshot, key)),
   );
 
   compactTelemetryIfDue(orgId, minerId);

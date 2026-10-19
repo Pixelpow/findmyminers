@@ -36,6 +36,9 @@ export type OverclockOutcome = {
   applied?: string;
   queued?: boolean;
   error?: string;
+  /** Valeurs reellement envoyees (mineurs a frequence/tension), bornes appliquees. */
+  freqMHz?: number;
+  coreVoltageMV?: number;
 };
 
 export async function applyOverclock(args: { miner: MinerNode; orgId: string } & OverclockTarget): Promise<OverclockOutcome> {
@@ -47,6 +50,7 @@ export async function applyOverclock(args: { miner: MinerNode; orgId: string } &
   try {
     let applied = '';
     let queued = false;
+    let sent: { freqMHz: number; coreVoltageMV: number } | null = null;
 
     if (supportsFreq) {
       // La puce declaree par le mineur au dernier poll fait foi ; l'indication
@@ -69,6 +73,7 @@ export async function applyOverclock(args: { miner: MinerNode; orgId: string } &
       const f = await executeMinerAction({ miner, orgId, action: 'frequency', value: String(freqMHz) });
       queued = Boolean(v.queued || f.queued);
       applied = `${freqMHz} MHz / ${coreVoltageMV} mV`;
+      sent = { freqMHz, coreVoltageMV };
     } else if (supportsMode) {
       // Pas de réglage freq/volt direct : on mappe le palier sur le workmode.
       const workmode = tierToWorkmode(tier || 'balanced');
@@ -88,7 +93,7 @@ export async function applyOverclock(args: { miner: MinerNode; orgId: string } &
       applied += ` · ventilo ${fanValue}%`;
     }
 
-    return { ok: true, applied, queued };
+    return { ok: true, applied, queued, ...(sent ?? {}) };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'Application overclock échouée' };
   }

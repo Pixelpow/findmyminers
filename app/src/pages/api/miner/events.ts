@@ -7,6 +7,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  // Mode demo : un journal fictif, sans lire la base de l'utilisateur.
+  if (process.env.DEMO_MODE === '1') {
+    const [{ demoMinerEvents }, { isDemoTuningReverted }] = await Promise.all([
+      import('@/server/demo-data'),
+      import('@/server/fleet-history'),
+    ]);
+    const events = typeof req.query.minerId === 'string' ? demoMinerEvents(req.query.minerId, isDemoTuningReverted()) : [];
+    return res.status(200).json({ events, total: events.length });
+  }
+
   const auth = await requireAuth(req, res);
   if (!auth) return;
 

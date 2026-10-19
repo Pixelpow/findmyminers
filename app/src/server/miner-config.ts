@@ -24,7 +24,18 @@ export type MinerNode = {
   managedBy?: 'direct' | 'agent';
   /** Agent id that manages this miner when managedBy === 'agent'. */
   agentId?: string;
+  /** Groupe choisi par l'utilisateur (« Garage », « Bureau »…), pour filtrer la flotte. */
+  group?: string;
 };
+
+export const MINER_NAME_MAX = 40;
+export const MINER_GROUP_MAX = 32;
+
+/** Nom ou groupe saisi : espaces superflus et caracteres de controle retires. */
+export function cleanLabel(value: unknown, max: number): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
 
 export type AlertSettings = {
   webhookUrl?: string;
@@ -308,6 +319,7 @@ export function sanitizeMiners(list: unknown): MinerNode[] {
     const port = Number(m.port);
     if (typeof m.id !== 'string' || !m.id || typeof m.ip !== 'string' || !m.ip) return [];
     if (!Number.isInteger(port) || port < 1 || port > 65535) return [];
+    const group = cleanLabel(m.group, MINER_GROUP_MAX);
     return [{
       ...(m as unknown as MinerNode),
       id: m.id,
@@ -316,6 +328,7 @@ export function sanitizeMiners(list: unknown): MinerNode[] {
       name: typeof m.name === 'string' && m.name.trim() ? m.name.trim() : m.ip,
       enabled: m.enabled !== false,
       protocol: protocols.includes(m.protocol as MinerProtocol) ? (m.protocol as MinerProtocol) : undefined,
+      group: group || undefined,
     }];
   });
 }

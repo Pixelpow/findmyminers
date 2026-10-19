@@ -417,7 +417,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <Link href="/dashboard" className="focus-ring flex items-center gap-2.5 shrink-0 rounded">
+            <Link href="/dashboard" className="focus-ring flex items-center gap-2.5 shrink-0 rounded xl:justify-self-start">
               <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="2" y="2" width="20" height="20" rx="5" fill="none" stroke="var(--accent)" strokeWidth="2" />
                 <path d="M6 15l4-4 3 3 5-6" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -426,7 +426,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </Link>
             <span className="hidden sm:block xl:hidden text-[13px] text-slate-400 truncate">{pageTitle}</span>
             <h1 className="sr-only">{pageTitle}</h1>
-            <nav className="hidden xl:flex items-center gap-0.5 min-w-0" aria-label={t('Navigation principale', 'Main navigation')}>
+            <nav className="hidden xl:flex xl:justify-self-center items-center gap-0.5 min-w-0" aria-label={t('Navigation principale', 'Main navigation')}>
               {NAV_ITEMS.map((item, index) => {
                 const active = isItemActive(item);
                 const badgeCount = item.badge === 'alerts' ? alertsBadge : 0;
@@ -449,7 +449,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 {t('Paramètres', 'Settings')}
               </Link>
             </nav>
-            <div className="ml-auto flex items-center gap-4 text-[12px] text-slate-400 whitespace-nowrap">
+            <div className="ml-auto xl:justify-self-end flex items-center gap-4 text-[12px] text-slate-400 whitespace-nowrap">
               {backendDown && (
                 <span className="inline-flex items-center gap-1.5 text-rose-400">
                   <span className="w-2 h-2 rounded-full bg-rose-500" aria-hidden="true" />

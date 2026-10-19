@@ -88,6 +88,82 @@ export function tempoDayKey(now = new Date()): TempoDay {
   return now.getHours() < 6 ? 'yesterday' : 'today';
 }
 
+/** Date locale AAAA-MM-JJ (avec zeros), le format de l'API Tempo. */
+export function isoDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Journee Tempo (date de son debut, 6 h) a laquelle appartient un instant. */
+export function tempoDateOf(ts: number): string {
+  const date = new Date(ts);
+  if (date.getHours() < 6) date.setDate(date.getDate() - 1);
+  return isoDate(date);
+}
+
+/**
+ * Couleurs d'une saison entiere (1er septembre - 31 aout), en une requete :
+ * le cout d'un mois passe en demande une trentaine. Les jours passes ne
+ * changent plus ; on ne relit la saison que pour y trouver un jour encore
+ * absent (aujourd'hui, demain), au plus toutes les 30 minutes.
+ */
+const SEASON_API = 'https://www.api-couleur-tempo.fr/api/joursTempo';
+const seasons = new Map<string, { at: number; colours: Map<string, TempoColour> }>();
+const seasonFailedAt = new Map<string, number>();
+const seasonInFlight = new Map<string, Promise<void>>();
+
+function seasonOf(date: string): string {
+  const [year, month] = date.split('-').map(Number);
+  return month >= 9 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
+}
+
+async function loadSeason(period: string, timeoutMs: number): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${SEASON_API}?periode=${encodeURIComponent(period)}`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) {
+      seasonFailedAt.set(period, Date.now());
+      return;
+    }
+    const days = await response.json() as Array<{ dateJour?: string; codeJour?: number }>;
+    const colours = new Map<string, TempoColour>();
+    for (const day of Array.isArray(days) ? days : []) {
+      if (typeof day?.dateJour === 'string') colours.set(day.dateJour, CODES[Number(day.codeJour)] ?? 'inconnu');
+    }
+    seasons.set(period, { at: Date.now(), colours });
+    seasonFailedAt.delete(period);
+  } catch {
+    seasonFailedAt.set(period, Date.now());
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Couleur de la journee Tempo qui commence le `date` (AAAA-MM-JJ) a 6 h.
+ * « inconnu » si l'API ne la connait pas (encore) ou ne repond pas.
+ */
+export async function tempoColourOn(date: string, timeoutMs = 8000): Promise<TempoColour> {
+  const period = seasonOf(date);
+  const cached = seasons.get(period);
+  const known = cached?.colours.get(date);
+  if (known && known !== 'inconnu') return known;
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return 'inconnu';
+  if (Date.now() - (seasonFailedAt.get(period) ?? 0) < FAILURE_BACKOFF_MS) return known ?? 'inconnu';
+
+  let pending = seasonInFlight.get(period);
+  if (!pending) {
+    pending = loadSeason(period, timeoutMs).finally(() => seasonInFlight.delete(period));
+    seasonInFlight.set(period, pending);
+  }
+  await pending;
+  return seasons.get(period)?.colours.get(date) ?? 'inconnu';
+}
+
 /** Les couleurs sur lesquelles l'utilisateur veut mettre sa flotte en veille. */
 export type TempoIdleConfig = {
   enabled: boolean;

@@ -34,6 +34,32 @@ export type AxeOsResult = {
   raw: { info: any };
 };
 
+/* ---------- mesures complementaires ---------- */
+
+/**
+ * Ce que la fiche mineur trace en plus : ventilateur, frequence, tension,
+ * regulateur, et le hashrate attendu pour cette frequence. AxeOS le publie
+ * (expectedHashrate, en GH/s) ; a defaut, frequence × coeurs × puces.
+ */
+function extraReadings(
+  info: Record<string, unknown>,
+  live: { fanRpm: number; frequencyMHz: number; coreVoltageMV: number; vrTemp: number },
+): Partial<MinerSnapshot> {
+  const reported = Number(info.expectedHashrate) || 0;
+  const cores = Number(info.smallCoreCount) || 0;
+  const chips = Number(info.asicCount) || 0;
+  const expectedTHs = reported > 0
+    ? reported / 1000
+    : live.frequencyMHz > 0 && cores > 0 && chips > 0 ? (live.frequencyMHz * cores * chips) / 1e6 : 0;
+  const out: Partial<MinerSnapshot> = {};
+  if (live.fanRpm > 0) out.fanRpm = live.fanRpm;
+  if (live.frequencyMHz > 0) out.frequencyMHz = live.frequencyMHz;
+  if (live.coreVoltageMV > 0) out.coreVoltageMV = live.coreVoltageMV;
+  if (live.vrTemp > 0) out.vrTemp = live.vrTemp;
+  if (expectedTHs > 0) out.expectedTHs = Math.round(expectedTHs * 1000) / 1000;
+  return out;
+}
+
 /* ---------- main poller ---------- */
 
 /**
@@ -117,6 +143,7 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
       accepted,
       hardwareErrors: 0,
       poolAlive,
+      ...extraReadings(info, { fanRpm, frequencyMHz, coreVoltageMV, vrTemp }),
     };
 
     return {

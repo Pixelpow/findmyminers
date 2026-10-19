@@ -51,6 +51,12 @@ export function formatDiff(value: number | null | undefined): string {
   return `${fixed(scaled, decimals)}${suffixes[suffixIndex]}`;
 }
 
+/** Montant en euros, au format de l'application (« €1.24 », « €312 »). */
+export function fmtEur(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return `€${value.toFixed(Math.abs(value) >= 100 ? 0 : 2)}`;
+}
+
 /** Format a number with fixed decimals, returning '—' for invalid values. */
 export function fmt(value: number | undefined, digits = 2): string {
   if (value == null || Number.isNaN(value)) return '—';

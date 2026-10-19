@@ -1,14 +1,28 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
-import { MoreHorizontal, ChevronDown, ChevronUp, RefreshCw, Fan, Leaf, Zap, Flame, Sparkles, Search, ArrowLeft, ExternalLink, Settings2 } from 'lucide-react';
+import { MoreHorizontal, ChevronDown, ChevronUp, RefreshCw, Fan, Leaf, Zap, Flame, Sparkles, Search, ArrowLeft, ExternalLink, Settings2, Pencil } from 'lucide-react';
 import { appCardStyle as baseCardStyle } from '@/lib/styles';
-import { fmtHash, formatDiff as fmtDiff } from '@/lib/format';
-import { useT } from '@/lib/i18n';
+import { fmtEur, fmtHash, formatDiff as fmtDiff } from '@/lib/format';
+import { useLang, useT } from '@/lib/i18n';
 import PageTabs from '@/components/PageTabs';
 import { Hint, SettingSection } from '@/components/ui';
 import { useToast } from '@/components/ToastProvider';
+import { useSmartPolling } from '@/lib/use-smart-polling';
+import { TimeChart, niceScale, type ChartMarker } from '@/components/charts';
+import {
+  bucketLabel,
+  clockLabel,
+  eventLabel as historyEventLabel,
+  meanOf,
+  present,
+  useFleetHistory,
+  type FleetHistory,
+  type HistoryRange,
+} from '@/lib/use-fleet-history';
+import { TEMP_CRIT_C, TEMP_WARN_C, tempLevel } from '@/lib/temperature';
+import { UndoTuningButton } from '@/components/undo-tuning';
 
 type MaintenanceInsight = {
   id: string;
@@ -53,7 +67,7 @@ type DiffSummary = {
 };
 
 /** Loosely-typed miner identity coming from config or the status endpoint. */
-type ConfigMiner = { id: string; name: string; port?: number; ip?: string; model?: string };
+type ConfigMiner = { id: string; name: string; port?: number; ip?: string; model?: string; group?: string };
 
 /** Hardware block from /api/miner/status — mixed string/number fields. */
 type Hardware = {
@@ -69,7 +83,7 @@ type Hardware = {
 };
 
 type StatusData = {
-  miner?: { name?: string; model?: string; ip?: string };
+  miner?: { name?: string; model?: string; ip?: string; group?: string; port?: number };
   model?: string;
   firmware?: string;
   description?: string;
@@ -84,38 +98,22 @@ type StatusData = {
   diffRecords?: DiffSummary;
 };
 
-function appCardStyle(radius = 24, padding = '20px 22px'): React.CSSProperties {
-  return { ...baseCardStyle(radius, padding), marginBottom: 14 };
-}
-
-const cardStyle: React.CSSProperties = appCardStyle(26, '20px 22px');
-const labelStyle: React.CSSProperties = { fontSize: 12.5, color: 'var(--muted)', marginBottom: 4 };
-const valueStyle: React.CSSProperties = { fontSize: 14.5, color: 'var(--foreground)', fontWeight: 500 };
-
-type HistoryPoint = {
-  ts: number;
-  hashrateTHs: number;
-  tempAvg: number;
-  tempMax: number;
-  powerW: number;
-  poolAlive: boolean;
-  accepted: number;
-  rejected: number;
-  stale: number;
-  hardwareErrors: number;
+/** Ce que la fiche lit de /api/miner/fleet pour ce mineur. */
+type FleetEntry = {
+  id: string;
+  group?: string;
+  online: boolean;
+  powerMode?: 'mining' | 'idle' | 'stopped';
+  capabilities?: string[];
+  frequencyMHz?: number;
+  coreVoltageMV?: number;
+  stats?: { uptimeRatio?: number; healthScore?: number } | null;
 };
 
-type HistoryData = {
-  points: HistoryPoint[];
-  stats: {
-    avgHashrate: number;
-    avgTemp: number;
-    avgPower: number;
-    uptimeRatio: number;
-    rejectedTotal: number;
-    acceptedTotal: number;
-    staleTotal: number;
-  };
+type EnergyTotals = { kwh: number; eur: number; estimatedKwh: number };
+type EnergyReport = {
+  tariff: { offer: string; offerEn: string };
+  miners: Record<string, { today: EnergyTotals; month: EnergyTotals }>;
 };
 
 type MinerEvent = {
@@ -126,69 +124,31 @@ type MinerEvent = {
   minerId: string;
   minerName: string;
   message: string;
+  metadata?: Record<string, string | number | boolean | null>;
 };
 
-const RANGES = ['1h', '6h', '24h', '7d', '30d'] as const;
+type Tab = 'overview' | 'controls' | 'journal' | 'settings';
 
-function Sparkline({
-  data, width = 320, height = 80, color = 'var(--accent)', fillOpacity = 0.1, label, unit, currentValue,
-}: {
-  data: number[]; width?: number; height?: number; color?: string; fillOpacity?: number;
-  label: string; unit: string; currentValue?: string;
-}) {
-  if (!data.length) return null;
-  const min = Math.min(...data);
-  const max = Math.max(...data);
-  const range = max - min || 1;
-  const pad = 2;
-  const w = width;
-  const h = height;
-  const points = data.map((v, i) => {
-    const x = (i / Math.max(1, data.length - 1)) * (w - pad * 2) + pad;
-    const y = h - pad - ((v - min) / range) * (h - pad * 2);
-    return `${x},${y}`;
-  });
-  const line = points.join(' ');
-  const fill = `${points.join(' ')} ${w - pad},${h - pad} ${pad},${h - pad}`;
+/** Periodes des courbes : jusqu'a 30 jours pour un seul mineur. */
+const RANGES: Array<{ id: HistoryRange; fr: string; en: string }> = [
+  { id: '1h', fr: '1 h', en: '1 h' },
+  { id: '6h', fr: '6 h', en: '6 h' },
+  { id: '24h', fr: '24 h', en: '24 h' },
+  { id: '7d', fr: '7 j', en: '7 d' },
+  { id: '30d', fr: '30 j', en: '30 d' },
+];
+const HISTORY_POINTS = 72;
 
-  return (
-    <div style={{ flex: 1, minWidth: 200 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
-        <span style={{ fontSize: 12, color: 'var(--muted-2)' }}>{label}</span>
-        {currentValue && <span style={{ fontSize: 14, fontWeight: 600, color }}>{currentValue} {unit}</span>}
-      </div>
-      <svg width="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ display: 'block' }}>
-        <polygon points={fill} fill={color} fillOpacity={fillOpacity} />
-        <polyline points={line} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" />
-      </svg>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--muted-3)', marginTop: 2 }}>
-        <span>Min: {min.toFixed(1)} {unit}</span>
-        <span>Max: {max.toFixed(1)} {unit}</span>
-      </div>
-    </div>
-  );
+/** Ce qui touche a la frequence ou a la tension : un reglage plus recent rend l'ancien inannulable. */
+const TUNING_TYPES = new Set(['control-frequency', 'control-voltage', 'control-mode', 'oc-apply', 'oc-revert']);
+
+function appCardStyle(radius = 24, padding = '20px 22px'): React.CSSProperties {
+  return { ...baseCardStyle(radius, padding), marginBottom: 14 };
 }
 
-function HealthGauge({ score }: { score: number }) {
-  const color = score >= 80 ? 'var(--success)' : score >= 60 ? 'var(--accent-strong)' : score >= 40 ? 'var(--gold)' : 'var(--danger)';
-  const label = score >= 80 ? 'Excellent' : score >= 60 ? 'Bon' : score >= 40 ? 'Moyen' : 'Faible';
-  const circumference = 2 * Math.PI * 40;
-  const offset = circumference - (score / 100) * circumference;
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-      <svg width="100" height="100" viewBox="0 0 100 100">
-        <circle cx="50" cy="50" r="40" fill="none" stroke="var(--hairline)" strokeWidth="6" />
-        <circle cx="50" cy="50" r="40" fill="none" stroke={color} strokeWidth="6"
-          strokeDasharray={circumference} strokeDashoffset={offset}
-          strokeLinecap="round" transform="rotate(-90 50 50)"
-          style={{ transition: 'stroke-dashoffset 0.8s ease' }} />
-        <text x="50" y="46" textAnchor="middle" fill={color} fontSize="22" fontWeight="700">{score}</text>
-        <text x="50" y="62" textAnchor="middle" fill="var(--muted-2)" fontSize="9">{label}</text>
-      </svg>
-    </div>
-  );
-}
+const cardStyle: React.CSSProperties = appCardStyle(26, '20px 22px');
+const labelStyle: React.CSSProperties = { fontSize: 12.5, color: 'var(--muted)', marginBottom: 4 };
+const valueStyle: React.CSSProperties = { fontSize: 14.5, color: 'var(--foreground)', fontWeight: 500 };
 
 function fmtUptime(elapsed: number) {
   if (!elapsed) return '—';
@@ -202,13 +162,39 @@ function fmtWhen(ts: number | null | undefined) {
   return new Date(ts).toLocaleString();
 }
 
+/** Derniere valeur mesuree d'une serie, ou null. */
+function lastOf(values: (number | null)[] | undefined): number | null {
+  if (!values) return null;
+  for (let i = values.length - 1; i >= 0; i -= 1) if (values[i] != null) return values[i];
+  return null;
+}
+
+/**
+ * La page attend l'identifiant de l'URL (absent au premier rendu d'une page
+ * statique) : la fiche elle-meme le recoit toujours renseigne.
+ */
 export default function MinerDetailPage() {
   const router = useRouter();
   const t = useT();
-  const { id } = router.query;
+  const id = typeof router.query.id === 'string' ? router.query.id : null;
+  if (!id) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 py-24 text-slate-400" role="status">
+        <RefreshCw className="w-5 h-5 animate-spin text-btc-500" />
+        <span className="text-[13.5px]">{t('Connexion au mineur…', 'Reaching the miner…')}</span>
+      </div>
+    );
+  }
+  return <MinerDetail key={id} id={id} />;
+}
+
+function MinerDetail({ id }: { id: string }) {
+  const router = useRouter();
+  const t = useT();
+  const { lang } = useLang();
   const [data, setData] = useState<StatusData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'status' | 'charts' | 'timeline' | 'settings'>('status');
+  const [tab, setTab] = useState<Tab>('overview');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -216,14 +202,19 @@ export default function MinerDetailPage() {
   const [removeConfirm, setRemoveConfirm] = useState(false);
   const { toast } = useToast();
   const [removing, setRemoving] = useState(false);
-  const [settingsForm, setSettingsForm] = useState({ name: '', port: '4028' });
+  const [settingsForm, setSettingsForm] = useState({ name: '', group: '', port: '4028' });
+  const [savingSettings, setSavingSettings] = useState(false);
+  // Le formulaire se remplit une fois, avec la premiere source arrivee
+  // (configuration ou statut) ; ensuite il appartient a l'utilisateur.
+  const formFilled = useRef(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [miners, setMiners] = useState<ConfigMiner[]>([]);
   const [configLoaded, setConfigLoaded] = useState(false);
-  const [history, setHistory] = useState<HistoryData | null>(null);
-  const [historyRange, setHistoryRange] = useState<string>('24h');
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const [range, setRange] = useState<HistoryRange>('24h');
   const [events, setEvents] = useState<MinerEvent[]>([]);
   const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsVersion, setEventsVersion] = useState(0);
+  const [energy, setEnergy] = useState<EnergyReport | null>(null);
   const [fanMode, setFanMode] = useState<'low' | 'medium' | 'high' | null>(null);
   const [fanLoading, setFanLoading] = useState(false);
   const [fanFeedback, setFanFeedback] = useState<string | null>(null);
@@ -233,18 +224,31 @@ export default function MinerDetailPage() {
   const [autoMode, setAutoMode] = useState(false);
   const [autoLoading, setAutoLoading] = useState(false);
   const [autoFeedback, setAutoFeedback] = useState<string | null>(null);
+  // Heure courante des « il y a 5 min » du journal : relue toutes les 30 s,
+  // jamais pendant le rendu.
+  const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!id) return;
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0);
+    const timer = setInterval(tick, 30_000);
+    return () => { clearTimeout(first); clearInterval(timer); };
+  }, []);
+
+  useEffect(() => {
     const fetchStatus = async () => {
       try {
-        const res = await fetch(`/api/miner/status?minerId=${encodeURIComponent(id as string)}`);
+        const res = await fetch(`/api/miner/status?minerId=${encodeURIComponent(id)}`);
         // Une reponse en erreur termine aussi le chargement : sans ca, un
         // mineur inconnu laissait la page vide indefiniment.
         if (!res.ok) { setLoading(false); return; }
-        const json = await res.json();
+        const json: StatusData = await res.json();
         setData(json);
         setLoading(false);
+        if (!formFilled.current && json.miner?.name) {
+          formFilled.current = true;
+          setSettingsForm({ name: json.miner.name, group: json.miner.group || '', port: String(json.miner.port || 4028) });
+        }
       } catch { setLoading(false); }
     };
     const loadConfig = async () => {
@@ -254,99 +258,71 @@ export default function MinerDetailPage() {
       const json = await res.json();
       setMiners(json.miners || []);
       const m = (json.miners || []).find((mn: ConfigMiner) => mn.id === id);
-      if (m) setSettingsForm({ name: m.name, port: String(m.port || 4028) });
+      if (m && !formFilled.current) {
+        formFilled.current = true;
+        setSettingsForm({ name: m.name, group: m.group || '', port: String(m.port || 4028) });
+      }
     };
     fetchStatus();
     loadConfig();
-    const t = setInterval(fetchStatus, 6000);
-    return () => clearInterval(t);
+    const timer = setInterval(fetchStatus, 6000);
+    return () => clearInterval(timer);
   }, [id]);
 
-  // Fetch telemetry history for charts
+  // La flotte (deja chargee par le tableau de bord) : groupe, veille,
+  // frequence et tension actuelles, disponibilite et sante sur 24 h.
+  const fetchFleet = useCallback(async () => {
+    const res = await fetch('/api/miner/fleet');
+    if (!res.ok) throw new Error('Flotte indisponible');
+    return await res.json() as { fleet?: FleetEntry[] };
+  }, []);
+  const { data: fleetData } = useSmartPolling(fetchFleet, { intervalMs: 30_000, cacheKey: 'fleet' });
+  const fleetEntry = fleetData?.fleet?.find((m) => m.id === id);
+
+  // Courbes de ce seul mineur, detail compris.
+  const { history, stale: historyStale, refetch: refetchHistory } = useFleetHistory(range, HISTORY_POINTS, id);
+
+  // Cout reel de son electricite (60 s).
   useEffect(() => {
-    if (!id) return;
-    setHistoryLoading(true);
-    (async () => {
+    let cancelled = false;
+    const load = async () => {
       try {
-        const res = await fetch(`/api/miner/history?minerId=${encodeURIComponent(id as string)}&range=${historyRange}`);
+        const res = await fetch('/api/miner/energy');
         if (!res.ok) return;
-        const json = await res.json();
-        setHistory(json);
+        const json = await res.json() as EnergyReport;
+        if (!cancelled) setEnergy(json);
       } catch { /* ignore */ }
-      finally { setHistoryLoading(false); }
-    })();
-  }, [id, historyRange]);
+    };
+    void load();
+    const timer = setInterval(load, 60_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
-    if (!id || tab !== 'timeline') return;
+    if (tab !== 'journal') return;
 
     let active = true;
     const loadEvents = async () => {
       setEventsLoading(true);
       try {
-        const res = await fetch(`/api/miner/events?minerId=${encodeURIComponent(id as string)}&limit=100`);
+        const res = await fetch(`/api/miner/events?minerId=${encodeURIComponent(id)}&limit=100`);
         if (!res.ok) return;
         const json = await res.json();
-        if (active) {
-          setEvents(json.events || []);
-        }
+        if (active) setEvents(json.events || []);
       } catch {
         /* ignore */
       } finally {
-        if (active) {
-          setEventsLoading(false);
-        }
+        if (active) setEventsLoading(false);
       }
     };
 
     loadEvents();
-    const t = setInterval(loadEvents, 15000);
+    const timer = setInterval(loadEvents, 15000);
     return () => {
       active = false;
-      clearInterval(t);
+      clearInterval(timer);
     };
-  }, [id, tab]);
-
-  const healthScore = useMemo(() => {
-    if (!history?.points?.length) return 0;
-    const pts = history.points;
-    const aliveCount = pts.filter((p) => p.poolAlive).length;
-    const uptimeRatio = aliveCount / pts.length;
-    const uptimeScore = uptimeRatio * 30;
-    const hashrates = pts.map((p) => p.hashrateTHs).filter((h) => h > 0);
-    let stabilityScore = 25;
-    if (hashrates.length >= 2) {
-      const mean = hashrates.reduce((a, b) => a + b, 0) / hashrates.length;
-      if (mean > 0) {
-        const variance = hashrates.reduce((sum, h) => sum + (h - mean) ** 2, 0) / hashrates.length;
-        const cv = Math.sqrt(variance) / mean;
-        stabilityScore = Math.max(0, 25 * (1 - cv / 0.5));
-      }
-    } else if (hashrates.length === 0) stabilityScore = 0;
-    const temps = pts.map((p) => p.tempAvg).filter((t) => t > 0);
-    let tempScore = 20;
-    if (temps.length > 0) {
-      const maxT = Math.max(...temps);
-      const avgT = temps.reduce((a, b) => a + b, 0) / temps.length;
-      if (maxT >= 95) tempScore = 0;
-      else if (avgT >= 90) tempScore = 4;
-      else if (avgT >= 85) tempScore = 10;
-      else if (avgT >= 80) tempScore = 15;
-    }
-    const totalA = pts.reduce((s, p) => s + p.accepted, 0);
-    const totalR = pts.reduce((s, p) => s + p.rejected, 0);
-    const totalS = pts.reduce((s, p) => s + p.stale, 0);
-    const totalShares = totalA + totalR + totalS;
-    let rejectScore = 15;
-    if (totalShares > 0) rejectScore = Math.max(0, 15 * (1 - (totalR + totalS) / totalShares / 0.05));
-    const totalHw = pts.reduce((s, p) => s + p.hardwareErrors, 0);
-    let hwScore = 10;
-    if (totalHw > 100) hwScore = 0;
-    else if (totalHw > 50) hwScore = 3;
-    else if (totalHw > 10) hwScore = 6;
-    else if (totalHw > 0) hwScore = 8;
-    return Math.round(Math.min(100, Math.max(0, uptimeScore + stabilityScore + tempScore + rejectScore + hwScore)));
-  }, [history]);
+  }, [id, tab, eventsVersion]);
 
   const miner = data?.miner || miners.find((m) => m.id === id);
   const summary = data?.summary;
@@ -524,26 +500,51 @@ export default function MinerDetailPage() {
     }
   };
 
+  // Nom, groupe et port de ce seul mineur : la configuration des autres
+  // n'est ni relue ni reecrite.
   const saveSettings = async () => {
+    if (savingSettings) return;
+    setSavingSettings(true);
     try {
-      const res = await fetch('/api/miner/config');
-      if (!res.ok) return;
-      const json = await res.json();
-      const updated = (json.miners || []).map((m: ConfigMiner) =>
-        m.id === id ? { ...m, name: settingsForm.name, port: parseInt(settingsForm.port) || 4028 } : m
-      );
-      const saveRes = await fetch('/api/miner/config', {
+      const res = await fetch('/api/miner/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ miners: updated }),
+        body: JSON.stringify({
+          minerId: id,
+          name: settingsForm.name,
+          group: settingsForm.group,
+          port: Number(settingsForm.port) || 4028,
+        }),
       });
-      if (!saveRes.ok) throw new Error('save failed');
-      setMiners(updated);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'save failed');
+      const saved = json.miner as { name: string; group: string | null; port: number };
+      setMiners((list) => list.map((m) => (m.id === id ? { ...m, name: saved.name, group: saved.group || undefined, port: saved.port } : m)));
+      setData((d) => (d ? { ...d, miner: { ...d.miner, name: saved.name, group: saved.group || undefined, port: saved.port } } : d));
+      setSettingsForm({ name: saved.name, group: saved.group || '', port: String(saved.port) });
       toast('success', t('Réglages du mineur enregistrés', 'Miner settings saved'));
-    } catch {
-      toast('error', t('Échec de l’enregistrement', 'Save failed'));
+    } catch (e) {
+      const msg = e instanceof Error && e.message !== 'save failed' ? e.message : '';
+      toast('error', msg || t('Échec de l’enregistrement', 'Save failed'));
+    } finally {
+      setSavingSettings(false);
     }
   };
+
+  // Groupes deja utilises dans la flotte, proposes a la saisie.
+  const knownGroups = [...new Set([...miners, ...(fleetData?.fleet ?? [])].map((m) => m.group).filter((g): g is string => Boolean(g)))]
+    .sort((a, b) => a.localeCompare(b));
+
+  // Courbes de ce mineur (la reponse ne contient que lui).
+  const curves = history?.miners.find((m) => m.id === id) ?? null;
+  const detail = curves?.detail;
+  const expectedNow = lastOf(detail?.expectedTHs);
+  const vrNow = lastOf(detail?.vrTemp);
+  const markers: ChartMarker[] = useMemo(() => (history?.events ?? []).map((event) => ({
+    ts: event.ts,
+    label: `${clockLabel(event.ts, lang)} · ${historyEventLabel(event, t)}`,
+    title: `${clockLabel(event.ts, lang, range === '7d' || range === '30d')} · ${historyEventLabel(event, t)}`,
+  })), [history, lang, range, t]);
 
   if ((loading || !configLoaded) && !data) {
     return (
@@ -577,14 +578,53 @@ export default function MinerDetailPage() {
   };
 
   const eventLabel = (event: MinerEvent) => {
+    if (event.type === 'oc-apply' || event.type === 'oc-revert') return t('Réglage', 'Tuning');
+    if (event.type === 'rename') return t('Identité', 'Identity');
     if (event.category === 'alert') return t('Alerte', 'Alert');
     if (event.category === 'maintenance') return t('Maintenance', 'Maintenance');
     if (event.category === 'action') return t('Action', 'Action');
     return t('Système', 'System');
   };
 
+  /** Les evenements que l'application ecrit elle-meme, dits dans la langue de l'interface. */
+  const describeEvent = (event: MinerEvent): string => {
+    const m = event.metadata || {};
+    if (event.type === 'oc-apply' && m.toFreq) {
+      return t(
+        `Fréquence et tension : ${m.fromFreq} MHz / ${m.fromVolt} mV → ${m.toFreq} MHz / ${m.toVolt} mV`,
+        `Frequency and voltage: ${m.fromFreq} MHz / ${m.fromVolt} mV → ${m.toFreq} MHz / ${m.toVolt} mV`,
+      );
+    }
+    if (event.type === 'oc-revert' && m.freq) {
+      return t(`Réglage annulé : retour à ${m.freq} MHz / ${m.volt} mV`, `Tuning undone: back to ${m.freq} MHz / ${m.volt} mV`);
+    }
+    if (event.type === 'rename' && 'newName' in m) {
+      const parts: string[] = [];
+      if (m.oldName !== m.newName) parts.push(t(`Renommé « ${m.oldName} » → « ${m.newName} »`, `Renamed “${m.oldName}” → “${m.newName}”`));
+      if ((m.oldGroup ?? null) !== (m.newGroup ?? null)) {
+        parts.push(m.newGroup
+          ? t(`Rangé dans le groupe « ${m.newGroup} »`, `Moved to group “${m.newGroup}”`)
+          : t(`Sorti du groupe « ${m.oldGroup} »`, `Removed from group “${m.oldGroup}”`));
+      }
+      if (m.oldPort !== m.newPort) parts.push(t(`Port ${m.oldPort} → ${m.newPort}`, `Port ${m.oldPort} → ${m.newPort}`));
+      if (parts.length) return parts.join(' · ');
+    }
+    return event.message;
+  };
+
+  /** Un reglage d'overclock se defait tant qu'aucun autre n'est passe depuis. */
+  const undoStateOf = (event: MinerEvent): 'undoable' | 'undone' | 'replaced' | null => {
+    const batch = event.metadata?.batch;
+    if (event.type !== 'oc-apply' || typeof batch !== 'string') return null;
+    if (events.some((e) => e.type === 'oc-revert' && e.metadata?.revertOf === batch)) return 'undone';
+    if (events.some((e) => e.ts > event.ts && TUNING_TYPES.has(e.type))) return 'replaced';
+    return 'undoable';
+  };
+
   const formatEventTime = (ts: number) => {
-    const diffMs = Date.now() - ts;
+    // Avant le premier releve de l'heure : la date seule, sans « il y a ».
+    if (now === null) return new Date(ts).toLocaleString();
+    const diffMs = now - ts;
     if (diffMs < 60_000) return t('à l’instant', 'just now');
     if (diffMs < 3_600_000) return t(`il y a ${Math.floor(diffMs / 60_000)} min`, `${Math.floor(diffMs / 60_000)} min ago`);
     if (diffMs < 86_400_000) return t(`il y a ${Math.floor(diffMs / 3_600_000)} h`, `${Math.floor(diffMs / 3_600_000)} h ago`);
@@ -601,22 +641,37 @@ export default function MinerDetailPage() {
   // conso mesurée : powerW ne contient plus d'estimation.
   const hashrateTHs = summary?.['MHS 1m'] ? summary['MHS 1m'] / 1_000_000 : 0;
   const efficiencyJth = isOnline && hashrateTHs > 0 && powerW > 0 ? powerW / hashrateTHs : null;
+  // Ce que le mineur produit, rapporte a ce que sa frequence promet.
+  const yieldPct = isOnline && hashrateTHs > 0 && expectedNow ? (hashrateTHs / expectedNow) * 100 : null;
+  const powerMode = fleetEntry?.powerMode ?? 'mining';
+  const tunable = Boolean(fleetEntry?.capabilities?.includes('frequency') && fleetEntry.capabilities.includes('voltage'));
+  const minerEnergy = energy?.miners[id];
 
   // L'état en une phrase, du plus grave au plus rassurant.
   const status: { tone: 'ok' | 'warn' | 'bad'; text: string } = !isOnline
-    ? { tone: 'bad', text: t('Hors ligne : le mineur ne répond plus. Vérifie son alimentation et son câble réseau.', 'Offline: the miner no longer answers. Check its power supply and network cable.') }
-    : tempAvg >= 90
-      ? { tone: 'bad', text: t(`Il chauffe trop (${tempAvg.toFixed(0)} °C) : vérifie la ventilation et la poussière, ou baisse son palier dans Overclock.`, `It is running too hot (${tempAvg.toFixed(0)} °C): check airflow and dust, or lower its tier in Overclock.`) }
-      : tempAvg >= 80
-        ? { tone: 'warn', text: t(`Un peu chaud (${tempAvg.toFixed(0)} °C), mais il tourne. À surveiller.`, `A bit warm (${tempAvg.toFixed(0)} °C), but running. Keep an eye on it.`) }
-        : Number(rejPct) >= 5
-          ? { tone: 'warn', text: t(`Beaucoup de partages rejetés (${rejPct} %) : la connexion au pool est peut-être instable.`, `Many rejected shares (${rejPct}%): the pool connection may be unstable.`) }
-          : { tone: 'ok', text: elapsed > 0 ? t(`Tourne normalement depuis ${fmtUptime(elapsed)}.`, `Running normally for ${fmtUptime(elapsed)}.`) : t('Tourne normalement.', 'Running normally.') };
+    ? (powerMode === 'stopped'
+      ? { tone: 'warn', text: t('Arrêté par un créneau programmé : il reprendra seul.', 'Stopped by a schedule: it will resume on its own.') }
+      : { tone: 'bad', text: t('Hors ligne : le mineur ne répond plus. Vérifie son alimentation et son câble réseau.', 'Offline: the miner no longer answers. Check its power supply and network cable.') })
+    : powerMode === 'idle'
+      ? { tone: 'warn', text: t('En veille : il ne mine pas, comme demandé (créneau, Tempo ou commande).', 'Idle: it is not mining, as requested (schedule, Tempo or command).') }
+      : tempAvg >= 90
+        ? { tone: 'bad', text: t(`Il chauffe trop (${tempAvg.toFixed(0)} °C) : vérifie la ventilation et la poussière, ou baisse son palier dans Overclock.`, `It is running too hot (${tempAvg.toFixed(0)} °C): check airflow and dust, or lower its tier in Overclock.`) }
+        : tempAvg >= 80
+          ? { tone: 'warn', text: t(`Un peu chaud (${tempAvg.toFixed(0)} °C), mais il tourne. À surveiller.`, `A bit warm (${tempAvg.toFixed(0)} °C), but running. Keep an eye on it.`) }
+          : Number(rejPct) >= 5
+            ? { tone: 'warn', text: t(`Beaucoup de partages rejetés (${rejPct} %) : la connexion au pool est peut-être instable.`, `Many rejected shares (${rejPct}%): the pool connection may be unstable.`) }
+            : yieldPct !== null && yieldPct < 85
+              ? { tone: 'warn', text: t(`Il produit ${yieldPct.toFixed(0)} % de ce que sa fréquence promet : refroidissement, alimentation ou réglage trop poussé.`, `It delivers ${yieldPct.toFixed(0)}% of what its frequency promises: cooling, power supply or tuning pushed too far.`) }
+              : { tone: 'ok', text: elapsed > 0 ? t(`Tourne normalement depuis ${fmtUptime(elapsed)}.`, `Running normally for ${fmtUptime(elapsed)}.`) : t('Tourne normalement.', 'Running normally.') };
+
+  const tempTone = tempLevel(tempAvg);
+  const uptime = fleetEntry?.stats?.uptimeRatio;
+  const health = fleetEntry?.stats?.healthScore;
 
   return (
     <>
       <Head><title>{miner?.name || id} | FindMyMiners</title></Head>
-      <div className="grid gap-4">
+      <div className="space-y-6">
         <Link href="/dashboard" className="focus-ring inline-flex items-center gap-1.5 text-[12.5px] text-slate-500 hover:text-slate-200 transition-colors w-fit">
           <ArrowLeft className="w-3.5 h-3.5" /> {t('Tableau de bord', 'Dashboard')}
         </Link>
@@ -627,17 +682,31 @@ export default function MinerDetailPage() {
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11.5px] font-semibold border ${
-                  isOnline ? 'bg-emerald-400/10 border-emerald-400/25 text-emerald-400' : 'bg-rose-400/10 border-rose-400/25 text-rose-400'
+                  !isOnline ? 'bg-rose-400/10 border-rose-400/25 text-rose-400'
+                    : powerMode !== 'mining' ? 'bg-slate-400/10 border-slate-400/25 text-slate-300'
+                      : 'bg-emerald-400/10 border-emerald-400/25 text-emerald-400'
                 }`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                  {isOnline ? t('En ligne', 'Online') : t('Hors ligne', 'Offline')}
+                  <span className={`w-1.5 h-1.5 rounded-full ${!isOnline ? 'bg-rose-400' : powerMode !== 'mining' ? 'bg-slate-400' : 'bg-emerald-400'}`} />
+                  {!isOnline ? t('Hors ligne', 'Offline') : powerMode === 'idle' ? t('En veille', 'Idle') : powerMode === 'stopped' ? t('Arrêté', 'Stopped') : t('En ligne', 'Online')}
                 </span>
-                <h2 className="text-[22px] font-semibold tracking-tight text-slate-100 truncate">{miner?.name || String(id)}</h2>
+                <h2 className="text-[22px] font-semibold tracking-tight text-slate-100 truncate">{miner?.name || id}</h2>
+                {(miner?.group || fleetEntry?.group) && (
+                  <span className="inline-flex items-center h-6 px-2.5 rounded-full text-[11.5px] border border-white/10 text-slate-300">{miner?.group || fleetEntry?.group}</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setTab('settings'); requestAnimationFrame(() => nameInputRef.current?.focus()); }}
+                  className="focus-ring inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-200 transition-colors"
+                  title={t('Changer son nom ou son groupe', 'Change its name or group')}
+                >
+                  <Pencil className="w-3.5 h-3.5" /> {t('Renommer', 'Rename')}
+                </button>
               </div>
               <div className="mt-1 text-[12.5px] text-slate-500">
                 {data?.model || miner?.model || t('Modèle inconnu', 'Unknown model')}
                 {miner?.ip && <> · <span className="font-mono">{miner.ip}</span></>}
                 {hardware?.MAC && <> · <span className="font-mono">{hardware.MAC}</span></>}
+                {data?.firmware && data.firmware !== 'demo' && <> · {data.firmware}</>}
               </div>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -701,59 +770,144 @@ export default function MinerDetailPage() {
             }`} />
             {status.text}
           </p>
+        </section>
 
-          <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 stagger">
-            <div className="miner-tile">
-              <div className="kicker-sm">
+        {/* Chiffres clés : le hashrate en grand, quatre repères autour. */}
+        <div className="@container">
+          <section className="grid grid-cols-1 @md:grid-cols-2 @4xl:grid-cols-4 @6xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))] gap-4 stagger" aria-label={t('Indicateurs du mineur', 'Miner figures')}>
+            <div className="kpi-card kpi-hero nova-glass p-5 flex flex-col @md:col-span-2 @4xl:col-span-4 @6xl:col-span-1">
+              <div className="kicker">
                 Hashrate
                 <Hint>{t('Sa puissance de calcul. Les partages sont les preuves de travail qu’il envoie au pool ; quelques rejets sont normaux, au-delà de 5 % quelque chose cloche.', 'Its computing power. Shares are the proofs of work it sends to the pool; a few rejects are normal, above 5% something is off.')}</Hint>
               </div>
-              <div className="miner-tile-value">{hrParts ? <>{hrParts[0]} <span className="miner-tile-unit">{hrParts[1]}</span></> : '—'}</div>
-              <div className="miner-tile-sub">
-                {accepted > 0 ? t(`${accepted.toLocaleString()} partages acceptés`, `${accepted.toLocaleString()} shares accepted`) : '—'}
+              <div className="num-hero mt-4 flex items-baseline gap-1.5">
+                {isOnline && hrParts ? <>{hrParts[0]}<span className="num-hero-unit">{hrParts[1]}</span></> : '—'}
+              </div>
+              {yieldPct !== null && expectedNow !== null && (
+                <div className={`mt-2 text-[12px] ${yieldPct < 85 ? 'text-amber-400' : 'text-slate-400'}`}>
+                  {t(`${yieldPct.toFixed(0)} % de l’attendu (${fmtHash(expectedNow)})`, `${yieldPct.toFixed(0)}% of expected (${fmtHash(expectedNow)})`)}
+                </div>
+              )}
+              <div className="mt-1 text-[12px] text-slate-500">
+                {accepted > 0 ? t(`${accepted} partages acceptés`, `${accepted} shares accepted`) : '—'}
                 {(rejected + stale) > 0 && <span className={Number(rejPct) >= 5 ? 'text-amber-400' : ''}> · {rejPct} % {t('rejetés', 'rejected')}</span>}
               </div>
             </div>
-            <div className="miner-tile">
-              <div className="kicker-sm">{t('Température', 'Temperature')}</div>
-              <div className={`miner-tile-value ${tempAvg >= 90 ? 'text-rose-400' : tempAvg >= 80 ? 'text-amber-400' : ''}`}>
-                {tempAvg > 0 ? <>{tempAvg.toFixed(0)} <span className="miner-tile-unit">°C</span></> : '—'}
+
+            <div className="kpi-card nova-glass p-5 flex flex-col">
+              <div className="kicker">{t('Température', 'Temperature')}</div>
+              <div className={`num-hero mt-4 flex items-baseline gap-1.5 ${isOnline && tempTone === 'crit' ? 'text-rose-400' : isOnline && tempTone === 'warn' ? 'text-amber-400' : ''}`}>
+                {isOnline && tempAvg > 0 ? <>{tempAvg.toFixed(0)}<span className="num-hero-unit">°C</span></> : '—'}
               </div>
-              <div className="miner-tile-sub">
-                {chipTemps.length ? t(`puces jusqu’à ${Math.max(...chipTemps).toFixed(0)} °C`, `chips up to ${Math.max(...chipTemps).toFixed(0)} °C`) : t('moyenne des capteurs', 'sensor average')}
+              <div className="mt-2 text-[12px] text-slate-400">
+                {chipTemps.length
+                  ? t(`puces jusqu’à ${Math.max(...chipTemps).toFixed(0)} °C`, `chips up to ${Math.max(...chipTemps).toFixed(0)} °C`)
+                  : vrNow !== null
+                    ? t(`régulateur ${vrNow.toFixed(0)} °C`, `voltage regulator ${vrNow.toFixed(0)} °C`)
+                    : t('moyenne des capteurs', 'sensor average')}
               </div>
             </div>
-            <div className="miner-tile">
-              <div className="kicker-sm">{t('Consommation', 'Power')}</div>
-              <div className="miner-tile-value">{powerW > 0 ? <>{powerW.toFixed(0)} <span className="miner-tile-unit">W</span></> : '—'}</div>
-              <div className="miner-tile-sub">
+
+            <div className="kpi-card nova-glass p-5 flex flex-col">
+              <div className="kicker">{t('Consommation', 'Power')}</div>
+              <div className="num-hero mt-4 flex items-baseline gap-1.5">
+                {isOnline && powerW > 0 ? <>{powerW.toFixed(0)}<span className="num-hero-unit">W</span></> : '—'}
+              </div>
+              <div className="mt-2 text-[12px] text-slate-400">
                 {efficiencyJth !== null ? `${efficiencyJth.toFixed(1)} J/TH` : hardware?.MPO ? `${t('limite', 'limit')} ${hardware.MPO} W` : '—'}
               </div>
             </div>
-            <div className="miner-tile">
-              <div className="kicker-sm">{t('Ventilation', 'Fan')}</div>
-              <div className="miner-tile-value">{fanPct > 0 ? <>{fanPct} <span className="miner-tile-unit">%</span></> : '—'}</div>
-              <div className="miner-tile-sub">
-                {fanRpm > 0 ? `${fanRpm.toLocaleString()} rpm · ` : ''}
+
+            <div className="kpi-card nova-glass p-5 flex flex-col">
+              <div className="kicker">
+                {t('Électricité', 'Electricity')}
+                <Hint>{t('Ce que son électricité a réellement coûté, chaque heure comptée à son prix (heures creuses, couleur Tempo), d’après ton tarif dans Réglages.', 'What its electricity actually cost, each hour at its own price (off-peak hours, Tempo colour), based on your tariff in Settings.')}</Hint>
+              </div>
+              <div className="num-hero mt-4 flex items-baseline gap-1.5">
+                {minerEnergy && minerEnergy.month.kwh > 0 ? fmtEur(minerEnergy.today.eur) : '—'}
+              </div>
+              <div className="mt-2 text-[12px] text-slate-400">
+                {minerEnergy && minerEnergy.month.kwh > 0
+                  ? t(`aujourd’hui · ${fmtEur(minerEnergy.month.eur)} ce mois (${minerEnergy.month.kwh.toFixed(minerEnergy.month.kwh >= 100 ? 0 : 1)} kWh)`, `today · ${fmtEur(minerEnergy.month.eur)} this month (${minerEnergy.month.kwh.toFixed(minerEnergy.month.kwh >= 100 ? 0 : 1)} kWh)`)
+                  : t('pas encore de consommation mesurée', 'no measured consumption yet')}
+              </div>
+            </div>
+
+            <div className="kpi-card nova-glass p-5 flex flex-col">
+              <div className="kicker">{t('Ventilation', 'Fan')}</div>
+              <div className="num-hero mt-4 flex items-baseline gap-1.5">
+                {isOnline && fanPct > 0 ? <>{fanPct}<span className="num-hero-unit">%</span></> : '—'}
+              </div>
+              <div className="mt-2 text-[12px] text-slate-400">
+                {fanRpm > 0 ? `${fanRpm} rpm · ` : ''}
                 {autoMode ? t('automatique', 'automatic') : t('manuelle', 'manual')}
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
 
         <PageTabs
           layoutId="miner-tabs"
           active={tab}
           onChange={setTab}
           tabs={[
-            { id: 'status', label: t('Pilotage', 'Controls') },
-            { id: 'charts', label: t('Graphiques', 'Charts') },
-            { id: 'timeline', label: t('Historique', 'History') },
+            { id: 'overview', label: t('Vue d’ensemble', 'Overview') },
+            { id: 'controls', label: t('Pilotage', 'Controls') },
+            { id: 'journal', label: t('Journal', 'Log') },
             { id: 'settings', label: t('Réglages', 'Settings') },
           ]}
         />
 
-        {tab === 'status' && (
+        {tab === 'overview' && (
+          <div className="space-y-4">
+            {/* Barre de lecture : la periode des courbes, la disponibilite et la sante. */}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+              <div className="flex items-center gap-2">
+                <span className="kicker-sm">{t('Période', 'Period')}</span>
+                <div className="flex items-center rounded border border-white/10 overflow-hidden" role="group" aria-label={t('Période des courbes', 'Chart period')}>
+                  {RANGES.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => setRange(option.id)}
+                      aria-pressed={range === option.id}
+                      className={`focus-ring px-3 py-1.5 text-[12px] font-mono transition-colors ${
+                        range === option.id
+                          ? 'bg-btc-500/15 text-btc-400 font-semibold'
+                          : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.03]'
+                      }`}
+                    >
+                      {t(option.fr, option.en)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {uptime != null && (
+                <span className="text-[12px] text-slate-400">
+                  {t('Disponible', 'Available')} <span className={`font-mono font-semibold ${uptime >= 0.95 ? 'text-slate-100' : 'text-amber-400'}`}>{(uptime * 100).toFixed(1)} %</span> {t('sur 24 h', 'over 24 h')}
+                </span>
+              )}
+              {health != null && health > 0 && (
+                <span className="inline-flex items-center gap-1 text-[12px] text-slate-400">
+                  {t('Santé', 'Health')} <span className={`font-mono font-semibold ${health >= 80 ? 'text-slate-100' : health >= 60 ? 'text-amber-400' : 'text-rose-400'}`}>{health}/100</span>
+                  <Hint>{t('Disponibilité, régularité du hashrate, température, rejets et erreurs matérielles sur 24 h, en une note.', 'Uptime, hashrate stability, temperature, rejects and hardware errors over 24 h, in one score.')}</Hint>
+                </span>
+              )}
+            </div>
+
+            <MinerCharts
+              history={history}
+              stale={historyStale}
+              curves={curves}
+              markers={markers}
+              range={range}
+              energy={minerEnergy}
+              tunable={tunable}
+            />
+          </div>
+        )}
+
+        {tab === 'controls' && (
           <div style={cardStyle}>
             <h3 className="text-[15px] font-semibold text-slate-100">{t('Réglages rapides', 'Quick controls')}</h3>
             <p className="mt-1 text-[12.5px] text-slate-500">
@@ -763,6 +917,21 @@ export default function MinerDetailPage() {
                   ? t('Ce mineur se règle depuis la page Overclock (fréquence, tension) ou sa propre interface web.', 'This miner is tuned from the Overclock page (frequency, voltage) or its own web interface.')
                   : t('Disponibles dès que le mineur sera de nouveau en ligne.', 'Available as soon as the miner is back online.')}
             </p>
+
+            {/* Fréquence et tension : se règlent (et s'annulent) depuis Overclock. */}
+            {tunable && (
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-white/10 bg-white/[0.02] px-4 py-3 text-[13px] text-slate-300">
+                <span>
+                  {t('Réglage actuel', 'Current tuning')} :{' '}
+                  <span className="font-mono text-slate-100">
+                    {fleetEntry?.frequencyMHz ? `${fleetEntry.frequencyMHz} MHz` : '—'} / {fleetEntry?.coreVoltageMV ? `${fleetEntry.coreVoltageMV} mV` : '—'}
+                  </span>
+                </span>
+                <Link href="/overclock" className="focus-ring ml-auto text-[12.5px] text-btc-400 hover:text-white transition-colors">
+                  {t('Régler dans Overclock', 'Tune in Overclock')} →
+                </Link>
+              </div>
+            )}
 
             {/* Fan Control */}
             {isOnline && data?.source === 'cgminer' && (
@@ -927,21 +1096,19 @@ export default function MinerDetailPage() {
 
             {/* ASIC chip temps */}
             {chipTemps.length > 0 && (
-              <>
-                <div style={{ borderTop: '1px solid var(--hairline)', paddingTop: 16 }}>
-                  <div style={{ ...labelStyle, marginBottom: 10 }}>{t(`Températures des puces (${chipTemps.length} puces)`, `Chip temperatures (${chipTemps.length} chips)`)}</div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                    {chipTemps.map((t, i) => (
-                      <span key={i} style={{
-                        fontSize: 12.5, fontWeight: 500,
-                        color: t > 94 ? 'var(--danger)' : t > 88 ? 'var(--accent-strong)' : 'var(--muted-2)',
-                      }}>
-                        {t}°
-                      </span>
-                    ))}
-                  </div>
+              <div style={{ borderTop: '1px solid var(--hairline)', marginTop: 18, paddingTop: 16 }}>
+                <div style={{ ...labelStyle, marginBottom: 10 }}>{t(`Températures des puces (${chipTemps.length} puces)`, `Chip temperatures (${chipTemps.length} chips)`)}</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                  {chipTemps.map((chip, i) => (
+                    <span key={i} style={{
+                      fontSize: 12.5, fontWeight: 500,
+                      color: chip > 94 ? 'var(--danger)' : chip > 88 ? 'var(--accent-strong)' : 'var(--muted-2)',
+                    }}>
+                      {chip}°
+                    </span>
+                  ))}
                 </div>
-              </>
+              </div>
             )}
 
             <div style={{ borderTop: '1px solid var(--hairline)', marginTop: 18, paddingTop: 16 }}>
@@ -1025,7 +1192,7 @@ export default function MinerDetailPage() {
           </div>
         )}
 
-        {tab === 'status' && (
+        {tab === 'controls' && (
           /* Advanced stats */
           <div style={{ border: '1px solid var(--hairline)', borderRadius: 10, overflow: 'hidden' }}>
             <button
@@ -1065,167 +1232,468 @@ export default function MinerDetailPage() {
           </div>
         )}
 
-        {/* Charts tab */}
-        {tab === 'charts' && (
-          <>
-            {/* Range selector + Health score */}
-            <div style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                {RANGES.map((r) => (
-                  <button key={r} onClick={() => setHistoryRange(r)}
-                    style={{
-                      padding: '5px 12px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 500,
-                      background: historyRange === r ? 'var(--accent)' : 'var(--hairline)',
-                      color: historyRange === r ? '#fff' : 'var(--muted-2)',
-                      transition: 'background 0.15s',
-                    }}>
-                    {r}
-                  </button>
-                ))}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                {history?.stats && (
-                  <span style={{
-                    fontSize: 12, color: 'var(--muted-3)',
-                  }}>
-                    Uptime: <span style={{ color: (history.stats.uptimeRatio * 100) >= 95 ? 'var(--success)' : 'var(--accent-strong)', fontWeight: 600 }}>
-                      {(history.stats.uptimeRatio * 100).toFixed(1)}%
-                    </span>
-                  </span>
-                )}
-                <HealthGauge score={healthScore} />
-              </div>
-            </div>
-
-            {historyLoading && !history ? (
-              <div style={{ ...cardStyle, display: 'flex', justifyContent: 'center', padding: 40 }}>
-                <div style={{ width: 24, height: 24, borderRadius: '50%', border: '2px solid var(--hairline)', borderTopColor: 'var(--accent)', animation: 'spin 0.8s linear infinite' }} />
-              </div>
-            ) : history?.points?.length ? (
-              <>
-                {/* Sparkline charts */}
-                <div style={{ ...cardStyle }}>
-                  <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
-                    <Sparkline
-                      data={history.points.map((p) => p.hashrateTHs)}
-                      label="Hashrate" unit="TH/s" color="var(--accent)"
-                      currentValue={history.points[history.points.length - 1]?.hashrateTHs.toFixed(2)}
-                    />
-                    <Sparkline
-                      data={history.points.map((p) => p.tempAvg)}
-                      label={t('Température', 'Temperature')} unit="°C" color="var(--accent-strong)"
-                      currentValue={history.points[history.points.length - 1]?.tempAvg.toFixed(0)}
-                    />
-                    <Sparkline
-                      data={history.points.map((p) => p.powerW)}
-                      label={t('Conso', 'Power')} unit="W" color="var(--info)"
-                      currentValue={history.points[history.points.length - 1]?.powerW.toFixed(0)}
-                    />
-                  </div>
-                </div>
-
-                {/* Stats summary */}
-                <div style={cardStyle}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
-                    {[
-                      { label: t('Hashrate moyen', 'Avg hashrate'), value: `${history.stats.avgHashrate.toFixed(2)} TH/s` },
-                      { label: t('Temp moyenne', 'Avg temp'), value: `${history.stats.avgTemp.toFixed(1)}°C` },
-                      { label: t('Conso moyenne', 'Avg power'), value: `${history.stats.avgPower.toFixed(0)} W` },
-                      { label: t('Rejetés', 'Rejected'), value: `${history.stats.rejectedTotal.toLocaleString()} (${history.stats.acceptedTotal + history.stats.rejectedTotal > 0 ? ((history.stats.rejectedTotal / (history.stats.acceptedTotal + history.stats.rejectedTotal)) * 100).toFixed(2) : '0'}%)` },
-                    ].map(({ label, value }) => (
-                      <div key={label}>
-                        <div style={labelStyle}>{label}</div>
-                        <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-strong)' }}>{value}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div style={{ ...cardStyle, textAlign: 'center', padding: 40, color: 'var(--muted-3)' }}>
-                {t('Aucune donnée de télémétrie sur cette plage.', 'No telemetry data for this range.')}
-              </div>
-            )}
-          </>
-        )}
-
-        {tab === 'timeline' && (
-          <div style={cardStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+        {tab === 'journal' && (
+          <section className="nova-glass p-5">
+            <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
               <div>
-                <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-strong)', margin: 0 }}>{t('Historique des événements', 'Event history')}</h3>
-                <p style={{ fontSize: 12.5, color: 'var(--muted-2)', margin: '6px 0 0' }}>{t('Transitions système, alertes, actions manuelles et maintenance auto.', 'System transitions, alerts, manual actions and auto maintenance.')}</p>
+                <div className="kicker">{t('Journal', 'Log')}</div>
+                <h2 className="panel-title">{t('Ce qui lui est arrivé', 'What happened to it')}</h2>
+                <p className="mt-1 text-[12.5px] text-slate-500">{t('Alertes, réglages, redémarrages et maintenance automatique. Un réglage d’overclock s’annule d’ici tant qu’aucun autre n’est passé depuis.', 'Alerts, tunings, reboots and automatic maintenance. An overclock tuning can be undone from here as long as no other one came after it.')}</p>
               </div>
-              <span style={{ fontSize: 12, color: 'var(--muted-3)' }}>{t(`${events.length} événements`, `${events.length} events`)}</span>
+              <span className="text-[12px] text-slate-500">{t(`${events.length} événements`, `${events.length} events`)}</span>
             </div>
 
             {eventsLoading && events.length === 0 ? (
-              <div style={{ display: 'flex', justifyContent: 'center', padding: 32 }}>
-                <div style={{ width: 24, height: 24, borderRadius: '50%', border: '2px solid var(--hairline)', borderTopColor: 'var(--accent)', animation: 'spin 0.8s linear infinite' }} />
+              <div className="flex justify-center py-8">
+                <RefreshCw className="w-5 h-5 animate-spin text-slate-500" />
               </div>
             ) : events.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: 40, color: 'var(--muted-3)' }}>{t('Aucun événement enregistré pour ce mineur.', 'No event recorded for this miner.')}</div>
+              <div className="text-center py-10 text-[13px] text-slate-500">{t('Aucun événement enregistré pour ce mineur.', 'No event recorded for this miner.')}</div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <ol className="divide-y divide-white/[0.06]">
                 {events.map((event, index) => {
                   const colors = eventColor(event.severity);
+                  const undo = undoStateOf(event);
+                  const batch = event.metadata?.batch;
                   return (
-                    <div key={`${event.ts}-${event.type}-${index}`} style={{
-                      display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 14px', borderRadius: 10,
-                      background: 'var(--background-elevated)', border: '1px solid var(--hairline)',
-                    }}>
-                      <div style={{ width: 10, height: 10, borderRadius: '50%', marginTop: 6, flexShrink: 0, background: colors.color }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
-                          <span style={{
-                            fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 9999,
-                            background: colors.bg, border: `1px solid ${colors.border}`, color: colors.color,
-                          }}>
+                    <li key={`${event.ts}-${event.type}-${index}`} className="flex items-start gap-3 py-3">
+                      <span className="mt-1.5 w-2 h-2 shrink-0 rounded-full" style={{ background: colors.color }} aria-hidden="true" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-0.5">
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border" style={{ background: colors.bg, borderColor: colors.border, color: colors.color }}>
                             {eventLabel(event)}
                           </span>
-                          <span style={{ fontSize: 11.5, color: 'var(--muted-3)' }}>{formatEventTime(event.ts)}</span>
+                          <span className="text-[11.5px] text-slate-500" title={new Date(event.ts).toLocaleString()}>{formatEventTime(event.ts)}</span>
                         </div>
-                        <div style={{ fontSize: 13.5, color: 'var(--foreground)', lineHeight: 1.45 }}>{event.message}</div>
+                        <div className="text-[13.5px] text-slate-200 leading-snug break-words">{describeEvent(event)}</div>
                       </div>
-                    </div>
+                      {undo === 'undoable' && typeof batch === 'string' && (
+                        <UndoTuningButton
+                          batch={batch}
+                          minerIds={[id]}
+                          className="shrink-0 mt-0.5"
+                          onDone={() => { setEventsVersion((v) => v + 1); void refetchHistory(); }}
+                        />
+                      )}
+                      {undo === 'undone' && <span className="shrink-0 mt-0.5 text-[12px] text-slate-500">{t('Annulé', 'Undone')}</span>}
+                      {undo === 'replaced' && <span className="shrink-0 mt-0.5 text-[12px] text-slate-600">{t('Remplacé depuis', 'Replaced since')}</span>}
+                    </li>
                   );
                 })}
-              </div>
+              </ol>
             )}
-          </div>
+          </section>
         )}
 
         {tab === 'settings' && (
           <SettingSection
             icon={Settings2}
             title={t('Réglages du mineur', 'Miner settings')}
-            description={t('Le nom affiché partout dans l’application, et le port utilisé pour lui parler (4028 pour la plupart des ASIC).', 'The name shown everywhere in the app, and the port used to talk to it (4028 for most ASICs).')}
+            description={t('Le nom affiché partout dans l’application, son groupe (pour filtrer la flotte : garage, bureau…) et le port utilisé pour lui parler (4028 pour la plupart des ASIC).', 'The name shown everywhere in the app, its group (to filter the fleet: garage, office…) and the port used to talk to it (4028 for most ASICs).')}
           >
             <form
               className="grid gap-4"
               onSubmit={(event) => { event.preventDefault(); void saveSettings(); }}
             >
-              {[
-                { label: t('Nom', 'Name'), key: 'name' as const, placeholder: t('Nom du mineur', 'Miner name') },
-                { label: 'Port', key: 'port' as const, placeholder: '4028' },
-              ].map(({ label, key, placeholder }) => (
-                <label key={key} className="grid gap-1.5">
-                  <span className="text-[12.5px] text-slate-400">{label}</span>
-                  <input
-                    value={settingsForm[key]}
-                    onChange={(e) => setSettingsForm((f) => ({ ...f, [key]: e.target.value }))}
-                    placeholder={placeholder}
-                    className="ui-input w-full max-w-sm"
-                  />
-                </label>
-              ))}
+              <label className="grid gap-1.5">
+                <span className="text-[12.5px] text-slate-400">{t('Nom', 'Name')}</span>
+                <input
+                  ref={nameInputRef}
+                  value={settingsForm.name}
+                  onChange={(e) => setSettingsForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder={t('Nom du mineur', 'Miner name')}
+                  maxLength={40}
+                  required
+                  className="ui-input w-full max-w-sm"
+                />
+              </label>
+              <label className="grid gap-1.5">
+                <span className="text-[12.5px] text-slate-400">{t('Groupe', 'Group')}</span>
+                <input
+                  value={settingsForm.group}
+                  onChange={(e) => setSettingsForm((f) => ({ ...f, group: e.target.value }))}
+                  placeholder={t('Aucun (par exemple « Garage »)', 'None (for example “Garage”)')}
+                  maxLength={32}
+                  list="miner-groups"
+                  className="ui-input w-full max-w-sm"
+                />
+                <datalist id="miner-groups">
+                  {knownGroups.map((g) => <option key={g} value={g} />)}
+                </datalist>
+                <span className="text-[11.5px] text-slate-500">
+                  {t('Laisse vide pour le sortir de son groupe.', 'Leave empty to remove it from its group.')}
+                </span>
+              </label>
+              <label className="grid gap-1.5">
+                <span className="text-[12.5px] text-slate-400">Port</span>
+                <input
+                  value={settingsForm.port}
+                  onChange={(e) => setSettingsForm((f) => ({ ...f, port: e.target.value }))}
+                  placeholder="4028"
+                  inputMode="numeric"
+                  className="ui-input w-full max-w-sm"
+                />
+              </label>
               <div>
-                <button type="submit" className="btn-primary focus-ring">{t('Enregistrer', 'Save')}</button>
+                <button type="submit" disabled={savingSettings} className="btn-primary focus-ring disabled:opacity-50">
+                  {savingSettings ? t('Enregistrement…', 'Saving…') : t('Enregistrer', 'Save')}
+                </button>
               </div>
             </form>
           </SettingSection>
         )}
       </div>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Courbes du mineur                                                 */
+/* ------------------------------------------------------------------ */
+
+type Curves = FleetHistory['miners'][number];
+
+/** Cadre d'une courbe : squelette au premier chargement, message sans donnees. */
+function ChartPanel({
+  kicker,
+  title,
+  unit,
+  legend,
+  history,
+  stale,
+  emptyText,
+  children,
+}: {
+  kicker: string;
+  title: string;
+  unit?: string;
+  legend?: Array<{ label: string; lead: boolean }>;
+  history: FleetHistory | null;
+  stale: boolean;
+  emptyText: string;
+  children: (history: FleetHistory) => React.ReactNode;
+}) {
+  const content = history ? children(history) : null;
+  return (
+    <section className="nova-glass p-5 min-w-0">
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mb-3">
+        <div>
+          <div className="kicker">{kicker}</div>
+          <h2 className="panel-title">{title}</h2>
+        </div>
+        {unit && <span className="text-[12px] text-slate-500 pb-0.5">{unit}</span>}
+        {legend && content && (
+          <div className="ml-auto flex flex-wrap gap-x-4 gap-y-1 pb-0.5 text-[12px] text-slate-400">
+            {legend.map((item) => (
+              <span key={item.label} className="inline-flex items-center gap-1.5">
+                <span className={`w-4 h-0.5 rounded-full ${item.lead ? '' : 'bg-slate-600'}`} style={item.lead ? { background: 'var(--info)' } : undefined} aria-hidden="true" />
+                {item.label}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      {!history ? (
+        <div className="nova-shimmer rounded bg-white/[0.02]" style={{ height: 210 }} />
+      ) : content ? (
+        <div className={`transition-opacity ${stale ? 'opacity-50' : ''}`}>{content}</div>
+      ) : (
+        <div className="flex items-center justify-center text-xs text-slate-500 text-center px-6" style={{ height: 210 }}>{emptyText}</div>
+      )}
+    </section>
+  );
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div>
+      <div className="kicker-sm">{label}</div>
+      <div className="num-sub mt-1">{value}</div>
+      {sub && <div className="text-[11px] text-slate-500">{sub}</div>}
+    </div>
+  );
+}
+
+function MinerCharts({
+  history,
+  stale,
+  curves,
+  markers,
+  range,
+  energy,
+  tunable,
+}: {
+  history: FleetHistory | null;
+  stale: boolean;
+  curves: Curves | null;
+  markers: ChartMarker[];
+  range: HistoryRange;
+  energy?: { today: EnergyTotals; month: EnergyTotals };
+  tunable: boolean;
+}) {
+  const t = useT();
+  const { lang } = useLang();
+  const rangeText = t(RANGES.find((r) => r.id === range)?.fr ?? range, RANGES.find((r) => r.id === range)?.en ?? range);
+  const detail = curves?.detail;
+  const noData = t('Pas de mesure', 'No data');
+
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      {/* Hashrate, et ce que la frequence promet. */}
+      <ChartPanel
+        kicker={`Hashrate · ${rangeText}`}
+        title={t('Ce qu’il produit', 'What it produces')}
+        unit="TH/s"
+        legend={detail && present(detail.expectedTHs).length
+          ? [{ label: t('Mesuré', 'Measured'), lead: true }, { label: t('Attendu (fréquence × cœurs)', 'Expected (frequency × cores)'), lead: false }]
+          : undefined}
+        history={history}
+        stale={stale}
+        emptyText={t('Pas encore de mesure sur cette période.', 'No reading over this period yet.')}
+      >
+        {(h) => {
+          if (!curves || !present(curves.hashrate).length) return null;
+          const expected = detail?.expectedTHs ?? [];
+          const all = [...present(curves.hashrate), ...present(expected)];
+          const scale = niceScale(Math.max(...all));
+          const last = lastOf(curves.hashrate);
+          const mean = meanOf(curves.hashrate);
+          const meanExpected = meanOf(expected);
+          const measuredHours = (present(curves.hashrate).length * h.bucketMs) / 3_600_000;
+          return (
+            <>
+              <TimeChart
+                buckets={h.buckets}
+                bucketMs={h.bucketMs}
+                series={[
+                  ...(present(expected).length ? [{ id: 'expected', values: expected }] : []),
+                  { id: 'hashrate', values: curves.hashrate, emphasis: true },
+                ]}
+                area
+                yMax={scale.top}
+                yTicks={scale.ticks}
+                markers={markers}
+                height={210}
+                endLabel={last != null ? fmtHash(last) : undefined}
+                columnTitle={(i) => {
+                  const hr = curves.hashrate[i];
+                  const exp = expected[i];
+                  return `${bucketLabel(h, i, lang)}\n${hr == null ? noData : `${fmtHash(hr)}${exp ? ` · ${t('attendu', 'expected')} ${fmtHash(exp)}` : ''}`}`;
+                }}
+                gapLabel={noData}
+                ariaLabel={t(`Hashrate sur ${rangeText}`, `Hashrate over ${rangeText}`)}
+                lang={lang}
+              />
+              <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
+                <Stat label={t('Moyenne', 'Average')} value={mean != null ? fmtHash(mean) : '—'} />
+                <Stat
+                  label={t('Rendement', 'Yield')}
+                  value={mean != null && meanExpected ? `${((mean / meanExpected) * 100).toFixed(0)} %` : '—'}
+                  sub={meanExpected ? t(`de ${fmtHash(meanExpected)} attendus`, `of ${fmtHash(meanExpected)} expected`) : t('attendu inconnu', 'expected unknown')}
+                />
+                <Stat label={t('Mesuré', 'Measured')} value={`${measuredHours.toFixed(measuredHours >= 10 ? 0 : 1)} h`} sub={t(`sur ${rangeText}`, `of ${rangeText}`)} />
+              </div>
+            </>
+          );
+        }}
+      </ChartPanel>
+
+      {/* Temperatures : puce, et regulateur quand le mineur le publie. */}
+      <ChartPanel
+        kicker={`${t('Chaleur', 'Heat')} · ${rangeText}`}
+        title={t('Températures', 'Temperatures')}
+        unit="°C"
+        legend={detail && present(detail.vrTemp).length
+          ? [{ label: t('Puce', 'Chip'), lead: true }, { label: t('Régulateur de tension', 'Voltage regulator'), lead: false }]
+          : undefined}
+        history={history}
+        stale={stale}
+        emptyText={t('Pas encore de mesure de température.', 'No temperature reading yet.')}
+      >
+        {(h) => {
+          if (!curves || !present(curves.temp).length) return null;
+          const vr = detail?.vrTemp ?? [];
+          const all = [...present(curves.temp), ...present(vr)];
+          const yMin = Math.min(30, Math.floor((Math.min(...all) - 5) / 10) * 10);
+          const yMax = Math.max(TEMP_CRIT_C + 10, Math.ceil((Math.max(...all) + 5) / 10) * 10);
+          const ticks = Array.from({ length: (yMax - yMin) / 10 + 1 }, (_, i) => yMin + i * 10);
+          const last = lastOf(curves.temp);
+          const peak = Math.max(...present(curves.temp));
+          const vrPeak = present(vr).length ? Math.max(...present(vr)) : null;
+          return (
+            <>
+              <TimeChart
+                buckets={h.buckets}
+                bucketMs={h.bucketMs}
+                series={[
+                  ...(present(vr).length ? [{ id: 'vr', values: vr }] : []),
+                  { id: 'temp', values: curves.temp, emphasis: true },
+                ]}
+                yMin={yMin}
+                yMax={yMax}
+                yTicks={ticks}
+                thresholds={[
+                  { value: TEMP_WARN_C, label: t(`${TEMP_WARN_C} °C · attention`, `${TEMP_WARN_C} °C · watch`), tone: 'warning' },
+                  { value: TEMP_CRIT_C, label: t(`${TEMP_CRIT_C} °C · critique`, `${TEMP_CRIT_C} °C · critical`), tone: 'danger' },
+                ]}
+                markers={markers}
+                height={210}
+                endLabel={last != null ? `${last.toFixed(0)} °C` : undefined}
+                columnTitle={(i) => {
+                  const temp = curves.temp[i];
+                  const reg = vr[i];
+                  return `${bucketLabel(h, i, lang)}\n${temp == null ? noData : `${t('puce', 'chip')} ${temp.toFixed(0)} °C${reg ? ` · ${t('régulateur', 'regulator')} ${reg.toFixed(0)} °C` : ''}`}`;
+                }}
+                gapLabel={noData}
+                ariaLabel={t(`Températures sur ${rangeText}`, `Temperatures over ${rangeText}`)}
+                lang={lang}
+              />
+              <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
+                <Stat label={t('Moyenne', 'Average')} value={`${(meanOf(curves.temp) ?? 0).toFixed(0)} °C`} />
+                <Stat label={t('Pic', 'Peak')} value={`${peak.toFixed(0)} °C`} sub={tempLevel(peak) === 'ok' ? t('sous le seuil d’attention', 'under the watch threshold') : tempLevel(peak) === 'warn' ? t('à surveiller', 'to watch') : t('critique', 'critical')} />
+                <Stat label={t('Régulateur', 'Regulator')} value={vrPeak != null ? `${vrPeak.toFixed(0)} °C` : '—'} sub={vrPeak != null ? t('pic', 'peak') : t('non publié', 'not reported')} />
+              </div>
+            </>
+          );
+        }}
+      </ChartPanel>
+
+      {/* Consommation et ce qu'elle coute. */}
+      <ChartPanel
+        kicker={`${t('Énergie', 'Energy')} · ${rangeText}`}
+        title={t('Consommation', 'Power draw')}
+        unit="W"
+        history={history}
+        stale={stale}
+        emptyText={t('Ce mineur ne publie pas sa consommation.', 'This miner does not report its power draw.')}
+      >
+        {(h) => {
+          if (!curves || !present(curves.power).length) return null;
+          const values = present(curves.power);
+          const scale = niceScale(Math.max(...values));
+          const last = lastOf(curves.power);
+          const kwh = values.reduce((sum, w) => sum + w * (h.bucketMs / 3_600_000), 0) / 1000;
+          return (
+            <>
+              <TimeChart
+                buckets={h.buckets}
+                bucketMs={h.bucketMs}
+                series={[{ id: 'power', values: curves.power, emphasis: true }]}
+                area
+                yMax={scale.top}
+                yTicks={scale.ticks}
+                markers={markers}
+                height={210}
+                endLabel={last != null ? `${Math.round(last)} W` : undefined}
+                columnTitle={(i) => {
+                  const w = curves.power[i];
+                  const hr = curves.hashrate[i];
+                  return `${bucketLabel(h, i, lang)}\n${w == null ? noData : `${Math.round(w)} W${hr ? ` · ${(w / hr).toFixed(1)} J/TH` : ''}`}`;
+                }}
+                gapLabel={noData}
+                ariaLabel={t(`Consommation sur ${rangeText}`, `Power draw over ${rangeText}`)}
+                lang={lang}
+              />
+              <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
+                <Stat label={t('Moyenne', 'Average')} value={`${Math.round(meanOf(curves.power) ?? 0)} W`} />
+                <Stat label={t('Énergie', 'Energy')} value={`${kwh.toFixed(kwh >= 10 ? 1 : 2)} kWh`} sub={t(`sur ${rangeText}`, `over ${rangeText}`)} />
+                <Stat
+                  label={t('Coût réel', 'Actual cost')}
+                  value={energy && energy.month.kwh > 0 ? fmtEur(energy.today.eur) : '—'}
+                  sub={energy && energy.month.kwh > 0 ? t(`aujourd’hui · ${fmtEur(energy.month.eur)} ce mois`, `today · ${fmtEur(energy.month.eur)} this month`) : undefined}
+                />
+              </div>
+            </>
+          );
+        }}
+      </ChartPanel>
+
+      {/* Ventilateur. */}
+      <ChartPanel
+        kicker={`${t('Refroidissement', 'Cooling')} · ${rangeText}`}
+        title={t('Ventilateur', 'Fan')}
+        unit="rpm"
+        history={history}
+        stale={stale}
+        emptyText={t('Pas encore de mesure du ventilateur : elles s’enregistrent depuis cette version.', 'No fan reading yet: they are recorded since this version.')}
+      >
+        {(h) => {
+          const fan = detail?.fanRpm;
+          if (!fan || !present(fan).length) return null;
+          const scale = niceScale(Math.max(...present(fan)));
+          const last = lastOf(fan);
+          return (
+            <>
+              <TimeChart
+                buckets={h.buckets}
+                bucketMs={h.bucketMs}
+                series={[{ id: 'fan', values: fan, emphasis: true }]}
+                yMax={scale.top}
+                yTicks={scale.ticks}
+                markers={markers}
+                height={210}
+                endLabel={last != null ? `${Math.round(last)} rpm` : undefined}
+                columnTitle={(i) => `${bucketLabel(h, i, lang)}\n${fan[i] == null ? noData : `${Math.round(fan[i] as number)} rpm`}`}
+                gapLabel={noData}
+                ariaLabel={t(`Vitesse du ventilateur sur ${rangeText}`, `Fan speed over ${rangeText}`)}
+                lang={lang}
+              />
+              <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
+                <Stat label={t('Moyenne', 'Average')} value={`${Math.round(meanOf(fan) ?? 0)} rpm`} />
+                <Stat label={t('Minimum', 'Minimum')} value={`${Math.round(Math.min(...present(fan)))} rpm`} />
+                <Stat label={t('Maximum', 'Maximum')} value={`${Math.round(Math.max(...present(fan)))} rpm`} />
+              </div>
+            </>
+          );
+        }}
+      </ChartPanel>
+
+      {/* Frequence (et tension en infobulle) : ce qu'un reglage a change. */}
+      {tunable && (
+        <ChartPanel
+          kicker={`${t('Réglage', 'Tuning')} · ${rangeText}`}
+          title={t('Fréquence', 'Frequency')}
+          unit="MHz"
+          history={history}
+          stale={stale}
+          emptyText={t('Pas encore de mesure de fréquence : elles s’enregistrent depuis cette version.', 'No frequency reading yet: they are recorded since this version.')}
+        >
+          {(h) => {
+            const freq = detail?.frequencyMHz;
+            const volt = detail?.coreVoltageMV ?? [];
+            if (!freq || !present(freq).length) return null;
+            const values = present(freq);
+            const low = Math.min(...values);
+            const scale = niceScale(Math.max(...values), Math.max(0, Math.floor((low * 0.8) / 50) * 50));
+            const last = lastOf(freq);
+            const lastVolt = lastOf(volt);
+            return (
+              <>
+                <TimeChart
+                  buckets={h.buckets}
+                  bucketMs={h.bucketMs}
+                  series={[{ id: 'freq', values: freq, emphasis: true }]}
+                  yMin={scale.ticks[0]}
+                  yMax={scale.top}
+                  yTicks={scale.ticks}
+                  markers={markers}
+                  height={210}
+                  endLabel={last != null ? `${Math.round(last)} MHz` : undefined}
+                  columnTitle={(i) => `${bucketLabel(h, i, lang)}\n${freq[i] == null ? noData : `${Math.round(freq[i] as number)} MHz${volt[i] ? ` · ${Math.round(volt[i] as number)} mV` : ''}`}`}
+                  gapLabel={noData}
+                  ariaLabel={t(`Fréquence sur ${rangeText}`, `Frequency over ${rangeText}`)}
+                  lang={lang}
+                />
+                <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
+                  <Stat label={t('Actuelle', 'Current')} value={last != null ? `${Math.round(last)} MHz` : '—'} sub={lastVolt != null ? `${Math.round(lastVolt)} mV` : undefined} />
+                  <Stat label={t('Plus basse', 'Lowest')} value={`${Math.round(low)} MHz`} />
+                  <Stat label={t('Réglages', 'Tunings')} value={String(markers.length)} sub={t(`sur ${rangeText}`, `over ${rangeText}`)} />
+                </div>
+              </>
+            );
+          }}
+        </ChartPanel>
+      )}
+    </div>
   );
 }

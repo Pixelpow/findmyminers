@@ -16,6 +16,7 @@ export const DEMO_FLEET = {
     {
       id: 'demo-rack-04a-01',
       name: 'RACK-04A-01',
+      group: 'Garage',
       ip: '192.168.1.101',
       port: 4028,
       model: 'Antminer S19 XP',
@@ -48,6 +49,7 @@ export const DEMO_FLEET = {
     {
       id: 'demo-rack-04a-02',
       name: 'RACK-04A-02',
+      group: 'Garage',
       ip: '192.168.1.102',
       port: 4028,
       model: 'Antminer S19 XP',
@@ -80,6 +82,7 @@ export const DEMO_FLEET = {
     {
       id: 'demo-rack-04b-12',
       name: 'RACK-04B-12',
+      group: 'Atelier',
       ip: '192.168.1.112',
       port: 4028,
       model: 'Whatsminer M50S',
@@ -112,6 +115,7 @@ export const DEMO_FLEET = {
     {
       id: 'demo-rack-04c-05',
       name: 'RACK-04C-05',
+      group: 'Atelier',
       ip: '192.168.1.105',
       port: 4028,
       model: 'Antminer S19j Pro',
@@ -144,6 +148,7 @@ export const DEMO_FLEET = {
     {
       id: 'demo-rack-04c-06',
       name: 'RACK-04C-06',
+      group: 'Atelier',
       ip: '192.168.1.106',
       port: 4028,
       model: 'Antminer S19j Pro',
@@ -243,6 +248,37 @@ export const DEMO_ALERTS = {
 };
 
 /**
+ * Journal fictif d'un mineur de démo (/api/miner/events) : un réglage
+ * annulable sur les trois premiers mineurs en ligne, une panne sur le mineur
+ * hors ligne. `reverted` : le réglage de démonstration a été annulé.
+ */
+export function demoMinerEvents(minerId: string, reverted: boolean) {
+  const m = DEMO_FLEET.fleet.find((entry) => entry.id === minerId);
+  if (!m) return [];
+  const now = Date.now();
+  const base = { minerId: m.id, minerName: m.name };
+  const events: Array<Record<string, unknown>> = [
+    { ...base, ts: now - 26 * 3_600_000, type: 'control-reboot', category: 'action', severity: 'warning', message: 'Reboot requested.' },
+  ];
+  const tuned = DEMO_FLEET.fleet.filter((entry) => entry.online).slice(0, 3).some((entry) => entry.id === minerId);
+  if (tuned) {
+    const at = now - 2 * 3_600_000 - 10 * 60_000;
+    events.push(
+      { ...base, ts: at - 2_000, type: 'control-voltage', category: 'action', severity: 'info', message: 'Core voltage set to 1100 mV.', metadata: { value: '1100' } },
+      { ...base, ts: at - 1_000, type: 'control-frequency', category: 'action', severity: 'info', message: 'Frequency set to 485 MHz.', metadata: { value: '485' } },
+      { ...base, ts: at, type: 'oc-apply', category: 'action', severity: 'info', message: 'Tuning Eco: 525 MHz / 1150 mV → 485 MHz / 1100 mV', metadata: { batch: 'demo', fromFreq: 525, fromVolt: 1150, toFreq: 485, toVolt: 1100 } },
+    );
+    if (reverted) {
+      events.push({ ...base, ts: now - 60_000, type: 'oc-revert', category: 'action', severity: 'info', message: 'Tuning reverted: back to 525 MHz / 1150 mV', metadata: { revertOf: 'demo', freq: 525, volt: 1150 } });
+    }
+  }
+  if (!m.online) {
+    events.push({ ...base, ts: now - 2 * 3_600_000 - 40 * 60_000, type: 'alert-offline', category: 'alert', severity: 'critical', message: `🔌 ${m.name} ne répond plus. Vérifie son alimentation, son câble ou son Wi-Fi.` });
+  }
+  return events.sort((a, b) => Number(b.ts) - Number(a.ts));
+}
+
+/**
  * Statut détaillé d'un mineur de démo, au format de /api/miner/status, pour
  * que la fiche mineur s'ouvre aussi en DEMO_MODE (captures, vidéos).
  * Renvoie null pour un identifiant inconnu.
@@ -251,7 +287,7 @@ export function demoMinerStatus(minerId: string) {
   const m = DEMO_FLEET.fleet.find((entry) => entry.id === minerId);
   if (!m) return null;
   const latest = m.latest;
-  const miner = { id: m.id, name: m.name, ip: m.ip, port: m.port, model: m.model, enabled: true };
+  const miner = { id: m.id, name: m.name, group: m.group, ip: m.ip, port: m.port, model: m.model, enabled: true };
   if (!m.online || !latest) {
     return { miner, model: m.model, offline: true, source: 'cgminer', summary: null, devs: [], pools: [], hardware: {}, maintenanceInsights: [], diffRecords: null };
   }
