@@ -38,7 +38,7 @@ import type { MinerNode } from '@/server/miner-config';
 import type { PollResult } from '@/server/drivers/types';
 import { applyOverclock } from '@/server/overclock-apply';
 import { appendMinerEvent } from '@/server/event-history';
-import { isMinerActionSupported } from '@/server/miner-actions';
+import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { CHIP_MAX_VOLTAGE } from '@/lib/overclock';
 import {
   AUTOTUNE_TIMING,
@@ -107,6 +107,16 @@ export type AutotuneJob = {
   /** `isOriginal` : le reglage de depart reste le meilleur. */
   best?: AutotunePoint & { applyVoltageMV: number; isOriginal?: boolean };
   offlineSince?: number;
+  /**
+   * Horodatage de la derniere mesure prise en compte. La boucle serveur et le
+   * navigateur peuvent livrer leurs polls dans le desordre : une mesure plus
+   * ancienne faisait croire a un redemarrage (uptime qui recule).
+   */
+  lastSampleTs?: number;
+  /** Des puces ont decroche (hashrate effondre) : redemarrer avant de mesurer encore. */
+  needsReboot?: boolean;
+  /** Le point en cours a redemarre le mineur : stabilisation plus longue. */
+  rebooting?: boolean;
   restoreFailed?: boolean;
   loggedEnd?: boolean;
 };
@@ -128,6 +138,12 @@ const MIN_SAMPLES = 8;
 const OFFLINE_LIMIT_MS = 3 * 60_000;
 const OFFLINE_LIMIT_REBOOT_MS = 5 * 60_000;
 const STABLE_RATIO = 0.94;
+/**
+ * En dessous, des puces ont decroche (vu sur un NerdQAxe++ a 1000 mV : 54 %
+ * du hashrate attendu). Elles ne reviennent que lentement, meme tension
+ * remontee, et fausseraient les points suivants : le mineur redemarre.
+ */
+const SEVERE_RATIO = 0.85;
 const ERROR_FLOOR_PCT = 5;
 const ERROR_MARGIN_PCT = 3;
 /** Marge ajoutee a la tension du point retenu, pour la duree. */
@@ -310,7 +326,11 @@ async function tryPoint(job: AutotuneJob, miner: MinerNode, point: TunePoint, no
     stopWith(job, 'failed', Date.now(),
       `Réglage refusé à ${point.freqMHz} MHz / ${point.coreVoltageMV} mV : ${outcome.error || 'erreur inconnue'}.`,
       `Setting refused at ${point.freqMHz} MHz / ${point.coreVoltageMV} mV: ${outcome.error || 'unknown error'}.`);
+    return;
   }
+  // Apres un point effondre : redemarrage avec le nouveau reglage, et une
+  // stabilisation plus longue.
+  job.rebooting = await rebootIfNeeded(job, miner);
 }
 
 /** Fin de la recherche : le meilleur point est retenu, le depart sera remis. */
@@ -340,6 +360,11 @@ async function afterPoint(job: AutotuneJob, miner: MinerNode, spec: MinerModelSp
     job.reason = `Arrêt à ${point.freqMHz} MHz : ${point.powerW} W, limite ${job.powerLimitW} W.`;
     job.reasonEn = `Stopped at ${point.freqMHz} MHz: ${point.powerW} W, limit ${job.powerLimitW} W.`;
   }
+  // Hashrate effondre : des puces ont decroche. Le firmware ThorOS redemarre
+  // deja a chaque reglage ; ailleurs, on redemarre le mineur avant la suite.
+  if (point.status === 'unstable' && point.ratio !== undefined && point.ratio < SEVERE_RATIO && !spec.rebootsOnChange) {
+    job.needsReboot = true;
+  }
   const next = nextPoint(spec, job.goal, point);
   if (!next) {
     finishSearch(job, spec, now);
@@ -348,9 +373,23 @@ async function afterPoint(job: AutotuneJob, miner: MinerNode, spec: MinerModelSp
   await tryPoint(job, miner, next, now);
 }
 
+/** Redemarre le mineur si des puces ont decroche ; le reglage envoye est garde (NVS). */
+async function rebootIfNeeded(job: AutotuneJob, miner: MinerNode): Promise<boolean> {
+  if (!job.needsReboot) return false;
+  try {
+    await executeMinerAction({ miner, orgId: job.orgId, action: 'reboot', quiet: true });
+    job.needsReboot = false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function restore(job: AutotuneJob, miner: MinerNode, now: number): Promise<void> {
   if (job.original) {
     const outcome = await applyOverclock({ miner, orgId: job.orgId, custom: job.original, quiet: true });
+    // Rendu avec des puces decrochees, il garderait un hashrate amoindri.
+    if (outcome.ok) await rebootIfNeeded(job, miner);
     if (!outcome.ok) {
       if (now - job.phaseSince < RESTORE_GIVE_UP_MS) return; // nouvel essai au prochain poll
       job.state = 'failed';
@@ -397,7 +436,7 @@ async function advance(job: AutotuneJob, miner: MinerNode, live: PollResult | nu
 
   if (!live) {
     job.offlineSince ??= now;
-    const limit = spec.rebootsOnChange ? OFFLINE_LIMIT_REBOOT_MS : OFFLINE_LIMIT_MS;
+    const limit = spec.rebootsOnChange || job.rebooting ? OFFLINE_LIMIT_REBOOT_MS : OFFLINE_LIMIT_MS;
     if (now - job.offlineSince > limit) {
       stopWith(job, 'failed', now,
         'Le mineur ne répond plus : test arrêté, retour au réglage de départ dès son retour.',
@@ -407,6 +446,10 @@ async function advance(job: AutotuneJob, miner: MinerNode, live: PollResult | nu
   }
   job.offlineSince = undefined;
   const sample = toSample(live);
+  // Une mesure plus ancienne que la derniere vue (polls livres dans le
+  // desordre) est ignoree : elle ferait croire a un redemarrage.
+  if (job.lastSampleTs && sample.ts <= job.lastSampleTs) return;
+  job.lastSampleTs = sample.ts;
 
   if (job.state === 'baseline') {
     if (!job.original) {
@@ -448,7 +491,7 @@ async function advance(job: AutotuneJob, miner: MinerNode, live: PollResult | nu
   }
 
   if (job.state === 'settling') {
-    const settleMs = spec.rebootsOnChange ? SETTLE_REBOOT_MS : SETTLE_MS;
+    const settleMs = spec.rebootsOnChange || job.rebooting ? SETTLE_REBOOT_MS : SETTLE_MS;
     if (now - job.phaseSince < settleMs) return;
     // Le firmware doit avoir pris la nouvelle frequence : sinon il ne
     // l'applique pas a chaud, et tout le test mesurerait l'ancien reglage.
@@ -461,6 +504,7 @@ async function advance(job: AutotuneJob, miner: MinerNode, live: PollResult | nu
     job.state = 'measuring';
     job.phaseSince = now;
     job.samples = [];
+    job.rebooting = false;
   }
 
   // Un redemarrage pendant la mesure : le point n'est pas tenu.
@@ -618,7 +662,7 @@ function phaseEnd(job: AutotuneJob): number | undefined {
   const spec = MINER_MODELS[job.modelId];
   switch (job.state) {
     case 'baseline': return job.phaseSince + BASELINE_MS;
-    case 'settling': return job.phaseSince + (spec.rebootsOnChange ? SETTLE_REBOOT_MS : SETTLE_MS);
+    case 'settling': return job.phaseSince + (spec.rebootsOnChange || job.rebooting ? SETTLE_REBOOT_MS : SETTLE_MS);
     case 'measuring': return job.phaseSince + MEASURE_MS;
     default: return undefined;
   }

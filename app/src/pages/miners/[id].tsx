@@ -11,6 +11,7 @@ import { Hint, SettingSection } from '@/components/ui';
 import { useToast } from '@/components/ToastProvider';
 import { useSmartPolling } from '@/lib/use-smart-polling';
 import { TimeChart, niceScale, type ChartMarker } from '@/components/charts';
+import { CoinLogo, COIN_NAMES, coinOfPool } from '@/components/CoinLogo';
 import {
   bucketLabel,
   clockLabel,
@@ -337,6 +338,9 @@ function MinerDetail({ id }: { id: string }) {
   const hardware = data?.hardware;
   const pools = data?.pools || [];
   const activePool = pools.find((p) => p['Stratum Active']) || pools[0];
+  // Monnaie minée (logo dans l'en-tête), d'après l'adresse du pool actif.
+  const activePoolUrl = typeof activePool?.URL === 'string' ? activePool.URL : '';
+  const activeCoin = coinOfPool(activePoolUrl);
   const elapsed = summary?.Elapsed || 0;
   const hrParts = summary?.['MHS 1m'] ? fmtHash(summary['MHS 1m'] / 1_000_000).split(' ') : null;
   const accepted = summary?.Accepted ?? 0;
@@ -747,6 +751,13 @@ function MinerDetail({ id }: { id: string }) {
                 <h2 className="text-[22px] font-semibold tracking-tight text-slate-100 truncate">{miner?.name || id}</h2>
                 {(miner?.group || fleetEntry?.group) && (
                   <span className="inline-flex items-center h-6 px-2.5 rounded-full text-[11.5px] border border-white/10 text-slate-300">{miner?.group || fleetEntry?.group}</span>
+                )}
+                {/* La monnaie minée, avec son vrai logo, d'après le pool actif. */}
+                {isOnline && activePoolUrl && activeCoin !== 'other' && (
+                  <span className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11.5px] border border-white/10 text-slate-300" title={activePoolUrl}>
+                    <CoinLogo coin={activeCoin} size={14} />
+                    {t(...COIN_NAMES[activeCoin])}
+                  </span>
                 )}
                 <button
                   type="button"

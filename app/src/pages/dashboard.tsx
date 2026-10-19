@@ -47,6 +47,7 @@ import {
 } from '@/lib/use-fleet-history';
 import { TEMP_CRIT_C, TEMP_WARN_C, tempLevel } from '@/lib/temperature';
 import { AvailabilityBar, computeAvailability } from '@/components/availability';
+import { CoinLogo, COIN_NAMES, coinOfPool, type Coin } from '@/components/CoinLogo';
 import { UndoTuningButton } from '@/components/undo-tuning';
 import { analyseChips, ERROR_RATE_ALERT_PCT, ERROR_RATE_WARN_PCT, type ChipReport } from '@/lib/chip-health';
 
@@ -115,22 +116,8 @@ type ProfitPayload = {
   config?: { elecCostEurKwh?: number; poolFeePct?: number; showProfitability?: boolean };
 };
 
-/** Monnaie minee par un pool, d'apres son adresse : la loterie en depend. */
-type Coin = 'BTC' | 'BCH' | 'other';
-
-function coinOfPool(url?: string): Coin {
-  const host = (url || '').toLowerCase();
-  if (/bch|bitcoincash|bitcoin-cash/.test(host)) return 'BCH';
-  // eCash, DigiByte, Litecoin… : difficulte inconnue ici, pas comptee.
-  if (/xec|ecash|dgb|digibyte|ltc|litecoin|doge/.test(host)) return 'other';
-  return 'BTC';
-}
-
-const COIN_LABELS: Record<Coin, [string, string]> = {
-  BTC: ['Bitcoin', 'Bitcoin'],
-  BCH: ['Bitcoin Cash', 'Bitcoin Cash'],
-  other: ['Autre monnaie', 'Other coin'],
-};
+// Monnaie minee par un pool (la loterie en depend) et son logo : components/CoinLogo.
+const COIN_LABELS = COIN_NAMES;
 
 /** Cout reel de l'electricite (/api/miner/energy). */
 type EnergyTotals = { kwh: number; eur: number; estimatedKwh: number };
@@ -1599,7 +1586,10 @@ export default function DashboardPage() {
                     <span>{power > 0 ? `${power.toFixed(0)} W` : '—'}</span>
                     {efficiency !== null && <span>{efficiency.toFixed(1)} J/TH</span>}
                     {diff > 0 && <span className="text-gold-400 font-semibold">{formatDiff(diff)}</span>}
-                    <span className="truncate">{miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}</span>
+                    <span className="inline-flex items-center gap-1 min-w-0">
+                      {miner.poolUrl && <CoinLogo coin={coinOfPool(miner.poolUrl)} size={13} />}
+                      <span className="truncate">{miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}</span>
+                    </span>
                   </div>
 
                   <div className="mt-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
@@ -1776,7 +1766,11 @@ export default function DashboardPage() {
                             {showModel && <span>{miner.model}</span>}
                             {showModel && <span aria-hidden="true">·</span>}
                             {poolAlive ? (
-                              <span>{miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}</span>
+                              <span className="inline-flex items-center gap-1">
+                                {/* Le vrai logo de la monnaie minée : Bitcoin ou Bitcoin Cash. */}
+                                {miner.poolUrl && <CoinLogo coin={coinOfPool(miner.poolUrl)} size={13} />}
+                                {miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}
+                              </span>
                             ) : (
                               <span className="text-rose-400">{t('pool injoignable', 'pool unreachable')}</span>
                             )}
@@ -2136,7 +2130,8 @@ export default function DashboardPage() {
               {/* Sous le titre plutôt qu'à sa droite, où la colonne étroite
                   la coupait en trois lignes. */}
               {lottery && (
-                <div className="mt-1 text-[11px] text-slate-500 font-mono">
+                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 font-mono">
+                  <CoinLogo coin={lottery.coin} size={13} />
                   {t(COIN_LABELS[lottery.coin][0], COIN_LABELS[lottery.coin][1])} · {lottery.ths.toFixed(1)} TH/s · {t(`${lottery.miners} mineur${lottery.miners > 1 ? 's' : ''}`, `${lottery.miners} miner${lottery.miners > 1 ? 's' : ''}`)}
                 </div>
               )}
@@ -2151,11 +2146,12 @@ export default function DashboardPage() {
                     onClick={() => setLotteryCoin(l.coin)}
                     aria-pressed={lottery?.coin === l.coin}
                     disabled={!l.odds}
-                    className={`focus-ring px-2.5 py-1 rounded border text-[12px] transition-colors disabled:opacity-50 ${
+                    className={`focus-ring inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[12px] transition-colors disabled:opacity-50 ${
                       lottery?.coin === l.coin ? 'bg-btc-500/15 border-btc-500/30 text-btc-400' : 'border-white/10 text-slate-400 hover:text-slate-200'
                     }`}
                     title={l.odds ? undefined : t('Difficulté de ce réseau inconnue : pas de calcul', 'This network’s difficulty is unknown: no estimate')}
                   >
+                    <CoinLogo coin={l.coin} size={14} />
                     {t(COIN_LABELS[l.coin][0], COIN_LABELS[l.coin][1])} · {l.ths.toFixed(1)} TH/s
                   </button>
                 ))}

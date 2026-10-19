@@ -219,12 +219,15 @@ export const AUTOTUNE_TIMING = { baselineMin: 4, settleMin: 1.5, settleRebootMin
 export function autotuneSearchPlan(spec: MinerModelSpec, goal: AutotuneGoal): { start: TunePoint; maxFreq: number } {
   const { freqMin, freqMax, voltMin, voltStep } = spec.search;
   const stock = spec.stock;
+  // Jamais plus de 100 mV sous l'usine : a 1000 mV, un NerdQAxe++ a vu ses
+  // puces decrocher (54 % du hashrate attendu) et mettre trois points a revenir.
+  const lowVolt = Math.max(voltMin, stock.coreVoltageMV - 100);
   switch (goal) {
     // Efficacite : on ne depasse pas l'usine, on cherche la tension la plus basse.
     case 'efficiency':
-      return { start: { freqMHz: Math.max(freqMin, stock.freqMHz - 100), coreVoltageMV: voltMin }, maxFreq: stock.freqMHz };
+      return { start: { freqMHz: Math.max(freqMin, stock.freqMHz - 100), coreVoltageMV: lowVolt }, maxFreq: stock.freqMHz };
     case 'balanced':
-      return { start: { freqMHz: Math.max(freqMin, stock.freqMHz - 75), coreVoltageMV: voltMin }, maxFreq: Math.min(freqMax, stock.freqMHz + 50) };
+      return { start: { freqMHz: Math.max(freqMin, stock.freqMHz - 75), coreVoltageMV: lowVolt }, maxFreq: Math.min(freqMax, stock.freqMHz + 50) };
     // Hashrate : on part de l'usine, un peu sous sa tension, et on monte.
     case 'hashrate':
       return { start: { freqMHz: stock.freqMHz, coreVoltageMV: Math.max(voltMin, stock.coreVoltageMV - 2 * voltStep) }, maxFreq: freqMax };
