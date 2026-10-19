@@ -9,7 +9,8 @@
  *   - elle se rappelle a intervalle long tant qu'elle dure ;
  *   - un message « resolu » part quand elle cesse.
  *
- * Les messages suivent la langue choisie dans l'interface (alerts.language).
+ * Les messages suivent la langue choisie dans l'interface (alerts.language),
+ * et a defaut celle du systeme (miner-config).
  */
 import type { AlertSettings, DashboardConfig, MinerNode } from '@/server/miner-config';
 import { average, readRecentTelemetry, type MinerSnapshot } from '@/server/telemetry-store';

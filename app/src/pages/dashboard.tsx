@@ -607,9 +607,23 @@ function AttentionBanner({
               <Cpu className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
               <span>
                 {t(
-                  `${chips.map((m) => `${nameOf(m.id, m.name)} (${m.trouble.label[0]})`).join(', ')} : puces en difficulté. Le détail de chaque puce est sur la fiche du mineur ; baisser le réglage d’un cran dans Overclock, ou vérifier l’alimentation et le refroidissement, règle en général le problème.`,
-                  `${chips.map((m) => `${nameOf(m.id, m.name)} (${m.trouble.label[1]})`).join(', ')}: chips in trouble. Each chip's details are on the miner page; one tuning step down in Overclock, or checking the power supply and cooling, usually fixes it.`,
+                  `${chips.map((m) => `${nameOf(m.id, m.name)} (${m.trouble.label[0]})`).join(', ')} : puces en difficulté. Baisser le réglage d’un cran, ou vérifier l’alimentation et le refroidissement, règle en général le problème. `,
+                  `${chips.map((m) => `${nameOf(m.id, m.name)} (${m.trouble.label[1]})`).join(', ')}: chips in trouble. One tuning step down, or checking the power supply and cooling, usually fixes it. `,
                 )}
+                {/* Un lien par mineur : le reglage pour les erreurs et la chaleur,
+                    la fiche pour une puce qui faiblit. Rien ne s'applique sans
+                    confirmation sur la page d'arrivee. */}
+                {chips.map((m) => (
+                  <Link
+                    key={m.id}
+                    href={m.trouble.kind === 'weak' ? `/miners/${encodeURIComponent(m.id)}` : `/overclock?miner=${encodeURIComponent(m.id)}`}
+                    className="focus-ring mr-3 whitespace-nowrap underline underline-offset-2 text-slate-200 hover:text-white"
+                  >
+                    {m.trouble.kind === 'weak'
+                      ? t(`Voir les puces${chips.length > 1 ? ` de ${nameOf(m.id, m.name)}` : ''}`, `See the chips${chips.length > 1 ? ` of ${nameOf(m.id, m.name)}` : ''}`)
+                      : t(`Baisser d’un cran${chips.length > 1 ? ` ${nameOf(m.id, m.name)}` : ''}`, `Step down${chips.length > 1 ? ` ${nameOf(m.id, m.name)}` : ''}`)} →
+                  </Link>
+                ))}
               </span>
             </p>
           )}
@@ -1034,10 +1048,22 @@ export default function DashboardPage() {
       entry.miners += 1;
       byCoin.set(coin, entry);
     }
+    // Record de chaque monnaie : la meilleure part jamais trouvee par ses
+    // mineurs. A la difficulte du reseau, c'etait un bloc.
+    const recordOf = new Map<Coin, { diff: number; minerId: string; minerName: string }>();
+    for (const m of fleet) {
+      const diff = m.latest?.bestShare || 0;
+      if (diff <= 0 || !m.poolUrl) continue;
+      const coin = coinOfPool(m.poolUrl);
+      const current = recordOf.get(coin);
+      if (!current || diff > current.diff) recordOf.set(coin, { diff, minerId: m.id, minerName: m.name });
+    }
     return [...byCoin.entries()]
       .map(([coin, { ths, miners }]) => {
         const difficulty = difficultyOf[coin];
-        if (!(difficulty > 1)) return { coin, ths, miners, odds: null };
+        if (!(difficulty > 1)) return { coin, ths, miners, odds: null, record: null };
+        const best = recordOf.get(coin);
+        const record = best ? { ...best, difficulty, pct: best.diff / difficulty } : null;
         const lambdaPerSec = (ths * 1e12) / (difficulty * 2 ** 32);
         const horizons = [
           { labelFr: '24 heures', labelEn: '24 hours', seconds: 86_400 },
@@ -1046,7 +1072,7 @@ export default function DashboardPage() {
           { labelFr: '5 ans', labelEn: '5 years', seconds: 5 * 365.25 * 86_400 },
           { labelFr: '10 ans', labelEn: '10 years', seconds: 10 * 365.25 * 86_400 },
         ].map((h) => ({ ...h, p: 1 - Math.exp(-lambdaPerSec * h.seconds) }));
-        return { coin, ths, miners, odds: { horizons, expectedYears: 1 / (lambdaPerSec * 365.25 * 86_400) } };
+        return { coin, ths, miners, odds: { horizons, expectedYears: 1 / (lambdaPerSec * 365.25 * 86_400) }, record };
       })
       .sort((a, b) => b.ths - a.ths);
   }, [fleet, profit?.crypto?.difficulty, profit?.crypto?.bchDifficulty]);
@@ -1111,10 +1137,19 @@ export default function DashboardPage() {
         return sortDir === 'asc' ? cmp : -cmp;
       });
     }
-    return [...list].sort((a, b) => {
-      if (a.online !== b.online) return a.online ? 1 : -1;
-      return (a.stats?.healthScore ?? 100) - (b.stats?.healthScore ?? 100);
-    });
+    // Par defaut, la gravite d'abord : en panne, puis critique (chaleur ou
+    // puces), puis a surveiller, puis le reste ; a gravite egale, la sante.
+    const severity = (m: FleetMiner) => {
+      if (!m.online) return 0;
+      const level = tempLevel(temp(m));
+      const chips = chipTrouble(m);
+      if (level === 'crit' || chips?.level === 'high') return 1;
+      if (level === 'warn' || chips) return 2;
+      return 3;
+    };
+    return [...list].sort((a, b) => severity(a) - severity(b)
+      || (a.stats?.healthScore ?? 100) - (b.stats?.healthScore ?? 100)
+      || a.name.localeCompare(b.name));
   }, [fleet, filter, activeGroup, search, sortKey, sortDir]);
 
   // Bilan du groupe choisi : ce qu'il produit et consomme, mineurs en ligne seulement.
@@ -2156,6 +2191,33 @@ export default function DashboardPage() {
                       : `≈ ${Math.max(1, Math.round(blockOdds.expectedYears * 12))} ${t('mois', 'months')}`}
                   </span>
                 </div>
+                {/* Le record face a un bloc : la jauge la plus parlante en solo. */}
+                {lottery?.record && (() => {
+                  const { diff, difficulty, pct, minerId, minerName } = lottery.record;
+                  const pctText = pct >= 1 ? t('un bloc !', 'a block!') : `${(pct * 100).toFixed(pct < 0.01 ? 3 : 1)} %`;
+                  const coin = t(COIN_LABELS[lottery.coin][0], COIN_LABELS[lottery.coin][1]);
+                  return (
+                    <div className="mt-3 pt-3 border-t border-white/5">
+                      <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                        <span className="text-slate-400 font-sans">{t('Meilleure part face à un bloc', 'Best share vs a block')}</span>
+                        <span className="font-mono font-semibold text-slate-100">{pctText}</span>
+                      </div>
+                      <div
+                        className="mt-1.5 h-1.5 bg-white/10 rounded-full overflow-hidden"
+                        role="img"
+                        aria-label={t(`Meilleure part à ${pctText} de la difficulté d’un bloc`, `Best share at ${pctText} of a block’s difficulty`)}
+                      >
+                        <div className="h-full bg-btc-500 rounded-full" style={{ width: `${Math.min(100, pct * 100)}%`, minWidth: 2 }} />
+                      </div>
+                      <p className="mt-1.5 mb-0 text-[11px] text-slate-500 font-sans">
+                        {t(
+                          `${formatDiff(diff)} par ${nameOf(minerId, minerName)}, contre ${formatDiff(difficulty)} pour un bloc ${coin}. À 100 %, c’était un bloc.`,
+                          `${formatDiff(diff)} by ${nameOf(minerId, minerName)}, against ${formatDiff(difficulty)} for a ${coin} block. At 100%, it would have been a block.`,
+                        )}
+                      </p>
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>

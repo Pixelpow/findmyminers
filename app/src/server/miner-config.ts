@@ -134,6 +134,19 @@ function configFileForOrg(orgId: string) {
   return path.join(DATA_DIR, `dashboard-config-${orgId}.json`);
 }
 
+/**
+ * Langue du systeme qui fait tourner l'application : celle des alertes tant
+ * qu'aucune n'a ete choisie. Avant, l'anglais par defaut envoyait des messages
+ * en anglais a un utilisateur dont toute l'interface est en francais.
+ */
+const SYSTEM_LANGUAGE: 'fr' | 'en' = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('fr') ? 'fr' : 'en';
+  } catch {
+    return 'en';
+  }
+})();
+
 const defaultConfig: DashboardConfig = {
   selectedMinerId: '',
   miners: [],
@@ -149,6 +162,7 @@ const defaultConfig: DashboardConfig = {
     reportHourLocal: 9,
     autoMaintenanceEnabled: false,
     maintenanceTempC: 92,
+    language: SYSTEM_LANGUAGE,
   },
   profitability: {
     elecCostEurKwh: Number(process.env.ELEC_COST_EUR_KWH ?? 0.25),

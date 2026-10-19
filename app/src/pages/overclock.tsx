@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useRouter } from 'next/router';
 import Head from 'next/head';
 import {
   Gauge,
@@ -19,6 +20,7 @@ import { useToast } from '@/components/ToastProvider';
 import { UndoTuningButton } from '@/components/undo-tuning';
 import { useT } from '@/lib/i18n';
 import { fmtHash } from '@/lib/format';
+import { distinctNames } from '@/lib/use-fleet-history';
 import {
   TIER_ORDER,
   TIER_META,
@@ -40,6 +42,7 @@ import {
 type FleetMiner = {
   id: string;
   name: string;
+  ip?: string;
   model?: string;
   chipType?: string;
   online: boolean;
@@ -81,6 +84,9 @@ export default function OverclockPage() {
   );
 
   const miners = useMemo(() => (fleetData?.fleet || []).filter((m) => ocSupport(m) !== 'none'), [fleetData]);
+  // Cinq « Bitaxe » ne se distinguent pas : « Bitaxe .71 », comme au tableau de bord.
+  const names = useMemo(() => distinctNames(fleetData?.fleet || []), [fleetData]);
+  const nameOf = (m: FleetMiner) => names.get(m.id) ?? m.name;
 
   // ---- Application rapide -------------------------------------------------
   const [selectedTier, setSelectedTier] = useState<OcTier>('balanced');
@@ -195,10 +201,26 @@ export default function OverclockPage() {
   const manualRange = CHIP_FREQ_RANGE[manualChip];
   const manualMaxV = CHIP_MAX_VOLTAGE[manualChip];
 
+  // Arrivée depuis « À traiter » (?miner=…) : ce mineur est choisi d'office
+  // et la page descend jusqu'au réglage manuel. Rien ne s'applique sans clic.
+  const router = useRouter();
+  const requestedMiner = router.isReady && typeof router.query.miner === 'string' ? router.query.miner : '';
+
   // Initialise les curseurs sur les valeurs actuelles du mineur sélectionné.
   useEffect(() => {
-    if (!manualId && freqVoltMiners.length > 0) setManualId(freqVoltMiners[0].id);
-  }, [freqVoltMiners, manualId]);
+    if (!router.isReady || manualId || freqVoltMiners.length === 0) return;
+    const wanted = freqVoltMiners.find((m) => m.id === requestedMiner);
+    setManualId((wanted ?? freqVoltMiners[0]).id);
+  }, [freqVoltMiners, manualId, requestedMiner, router.isReady]);
+
+  // Une fois ce mineur choisi, la page descend jusqu'a son reglage. Saut
+  // immediat, la page posee : un defilement anime lance pendant
+  // l'hydratation etait annule en route.
+  useEffect(() => {
+    if (!requestedMiner || manualId !== requestedMiner) return;
+    const timer = setTimeout(() => document.getElementById('reglage-manuel')?.scrollIntoView({ block: 'start' }), 300);
+    return () => clearTimeout(timer);
+  }, [requestedMiner, manualId]);
   useEffect(() => {
     if (manualMiner) {
       setManualFreq(manualMiner.frequencyMHz || resolveProfile(manualChip, 'balanced').freqMHz);
@@ -369,7 +391,7 @@ export default function OverclockPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className={`w-1.5 h-1.5 rounded-full ${m.online ? 'bg-emerald-500 dot-glow-emerald' : 'bg-slate-600'}`} />
-                        <span className="text-[13px] font-medium text-slate-200 truncate">{m.name}</span>
+                        <span className="text-[13px] font-medium text-slate-200 truncate">{nameOf(m)}</span>
                       </div>
                       <span className="text-[11px] text-slate-500">{m.model || m.protocol}</span>
                     </div>
@@ -483,11 +505,19 @@ export default function OverclockPage() {
           </section>
 
           {/* Réglage manuel expert */}
-          <section className="nova-glass rounded-2xl p-6">
+          <section id="reglage-manuel" className="nova-glass rounded-2xl p-6 scroll-mt-20">
             <div className="flex items-center gap-2 mb-4">
               <Wand2 className="w-[18px] h-[18px] text-btc-500" />
               <h3 className="text-sm font-semibold text-slate-200">{t('Régler une seule machine à la main', 'Tune one machine by hand')}</h3>
             </div>
+            {requestedMiner && requestedMiner === manualId && (
+              <p className="mb-4 rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2 text-[12.5px] text-amber-200">
+                {t(
+                  'Ses puces font trop d’erreurs : baisse la fréquence d’un cran (25 MHz environ), ou monte un peu la tension, puis applique. Le changement s’annule d’un clic depuis sa fiche.',
+                  'Its chips make too many errors: lower the frequency one step (about 25 MHz), or raise the voltage a little, then apply. The change can be undone in one click from its page.',
+                )}
+              </p>
+            )}
             {freqVoltMiners.length === 0 ? (
               <div className="text-sm text-slate-500 py-8 text-center border border-dashed border-white/10 rounded-xl">
                 {t('Aucun mineur AxeOS (freq/voltage) en ligne. Le réglage manuel n’est disponible que pour les Bitaxe.', 'No AxeOS miner (freq/voltage) online. Manual tuning is only available for Bitaxe devices.')}
@@ -498,7 +528,7 @@ export default function OverclockPage() {
                   <label className="block text-[12px] text-slate-400 mb-1.5">{t('Mineur', 'Miner')}</label>
                   <select value={manualId} onChange={(e) => setManualId(e.target.value)} className="focus-ring w-full bg-obsidian-950 border border-white/10 rounded-lg py-2 px-3 text-sm text-slate-200">
                     {freqVoltMiners.map((m) => (
-                      <option key={m.id} value={m.id} style={{ background: 'var(--background-elevated)' }}>{m.name} · {detectChipFamily({ chipType: m.chipType, model: m.model })}</option>
+                      <option key={m.id} value={m.id} style={{ background: 'var(--background-elevated)' }}>{nameOf(m)} · {detectChipFamily({ chipType: m.chipType, model: m.model })}</option>
                     ))}
                   </select>
                 </div>
