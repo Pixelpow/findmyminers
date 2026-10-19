@@ -23,6 +23,9 @@ import {
 } from '@/lib/use-fleet-history';
 import { TEMP_CRIT_C, TEMP_WARN_C, tempLevel } from '@/lib/temperature';
 import { UndoTuningButton } from '@/components/undo-tuning';
+import { buildJournal, type JournalEntry } from '@/lib/miner-journal';
+import { ChipPanel } from '@/components/ChipPanel';
+import type { ChipReport } from '@/lib/chip-health';
 
 type MaintenanceInsight = {
   id: string;
@@ -108,6 +111,8 @@ type FleetEntry = {
   frequencyMHz?: number;
   coreVoltageMV?: number;
   stats?: { uptimeRatio?: number; healthScore?: number } | null;
+  /** Detail par puce de la derniere mesure (lib/chip-health). */
+  chips?: ChipReport | null;
 };
 
 type EnergyTotals = { kwh: number; eur: number; estimatedKwh: number };
@@ -323,6 +328,8 @@ function MinerDetail({ id }: { id: string }) {
       clearInterval(timer);
     };
   }, [id, tab, eventsVersion]);
+
+  const journal = useMemo(() => buildJournal(events), [events]);
 
   const miner = data?.miner || miners.find((m) => m.id === id);
   const summary = data?.summary;
@@ -610,6 +617,53 @@ function MinerDetail({ id }: { id: string }) {
       if (parts.length) return parts.join(' · ');
     }
     return event.message;
+  };
+
+  /** Duree lisible d'une panne : « 45 min », « 8 h 50 », « 2 j 3 h ». */
+  const lastedLabel = (ms: number) => {
+    const minutes = Math.max(1, Math.round(ms / 60_000));
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} h ${String(minutes % 60).padStart(2, '0')}`;
+    return t(`${Math.floor(hours / 24)} j ${hours % 24} h`, `${Math.floor(hours / 24)} d ${hours % 24} h`);
+  };
+
+  /** Une ligne du journal, dans la langue de l'interface pour ce que l'application ecrit. */
+  const describeEntry = (entry: JournalEntry<MinerEvent>): string => {
+    const { event, tuning } = entry;
+    if (tuning) {
+      if (tuning.frequencyMHz && tuning.coreVoltageMV) {
+        return t(`Fréquence et tension : ${tuning.frequencyMHz} MHz / ${tuning.coreVoltageMV} mV`, `Frequency and voltage: ${tuning.frequencyMHz} MHz / ${tuning.coreVoltageMV} mV`);
+      }
+      return tuning.frequencyMHz
+        ? t(`Fréquence réglée sur ${tuning.frequencyMHz} MHz`, `Frequency set to ${tuning.frequencyMHz} MHz`)
+        : t(`Tension réglée sur ${tuning.coreVoltageMV} mV`, `Core voltage set to ${tuning.coreVoltageMV} mV`);
+    }
+    switch (event.type) {
+      case 'alert-offline': {
+        const group = /(\d+) (?:mineurs|miners)/.exec(event.message);
+        return group
+          ? t(`Ne répond plus (panne groupée de ${group[1]} mineurs).`, `Not responding (group outage of ${group[1]} miners).`)
+          : t('Ne répond plus. Vérifie son alimentation, son câble ou son Wi-Fi.', 'Not responding. Check its power, cable or Wi-Fi.');
+      }
+      case 'alert-offline-resolved':
+        return entry.lastedMs
+          ? t(`De nouveau en ligne, après ${lastedLabel(entry.lastedMs)} de panne.`, `Back online after a ${lastedLabel(entry.lastedMs)} outage.`)
+          : t('De nouveau en ligne.', 'Back online.');
+      case 'control-reboot':
+        return t('Redémarrage demandé.', 'Reboot requested.');
+      case 'power-schedule':
+        return event.message === 'Scheduled resume'
+          ? t('Reprise programmée : fin de la veille.', 'Scheduled resume: idle is over.')
+          : t('Mise en veille programmée.', 'Scheduled idle.');
+      case 'power':
+        if (event.message === 'Resumed by user') return t('Minage repris à la main.', 'Mining resumed by hand.');
+        if (event.message === 'Set idle by user') return t('Mis en veille à la main.', 'Set idle by hand.');
+        if (event.message === 'Stopped by user') return t('Arrêté à la main.', 'Stopped by hand.');
+        return event.message;
+      default:
+        return describeEvent(event);
+    }
   };
 
   /** Un reglage d'overclock se defait tant qu'aucun autre n'est passe depuis. */
@@ -904,6 +958,8 @@ function MinerDetail({ id }: { id: string }) {
               energy={minerEnergy}
               tunable={tunable}
             />
+
+            <ChipPanel report={fleetEntry?.chips} online={isOnline && Boolean(fleetEntry?.online)} />
           </div>
         )}
 
@@ -1240,21 +1296,23 @@ function MinerDetail({ id }: { id: string }) {
                 <h2 className="panel-title">{t('Ce qui lui est arrivé', 'What happened to it')}</h2>
                 <p className="mt-1 text-[12.5px] text-slate-500">{t('Alertes, réglages, redémarrages et maintenance automatique. Un réglage d’overclock s’annule d’ici tant qu’aucun autre n’est passé depuis.', 'Alerts, tunings, reboots and automatic maintenance. An overclock tuning can be undone from here as long as no other one came after it.')}</p>
               </div>
-              <span className="text-[12px] text-slate-500">{t(`${events.length} événements`, `${events.length} events`)}</span>
+              <span className="text-[12px] text-slate-500">{t(`${journal.length} événements`, `${journal.length} events`)}</span>
             </div>
 
             {eventsLoading && events.length === 0 ? (
               <div className="flex justify-center py-8">
                 <RefreshCw className="w-5 h-5 animate-spin text-slate-500" />
               </div>
-            ) : events.length === 0 ? (
+            ) : journal.length === 0 ? (
               <div className="text-center py-10 text-[13px] text-slate-500">{t('Aucun événement enregistré pour ce mineur.', 'No event recorded for this miner.')}</div>
             ) : (
               <ol className="divide-y divide-white/[0.06]">
-                {events.map((event, index) => {
+                {journal.map((entry, index) => {
+                  const { event } = entry;
                   const colors = eventColor(event.severity);
                   const undo = undoStateOf(event);
                   const batch = event.metadata?.batch;
+                  const sinceDay = new Date(entry.since).toDateString() !== new Date(event.ts).toDateString();
                   return (
                     <li key={`${event.ts}-${event.type}-${index}`} className="flex items-start gap-3 py-3">
                       <span className="mt-1.5 w-2 h-2 shrink-0 rounded-full" style={{ background: colors.color }} aria-hidden="true" />
@@ -1265,7 +1323,15 @@ function MinerDetail({ id }: { id: string }) {
                           </span>
                           <span className="text-[11.5px] text-slate-500" title={new Date(event.ts).toLocaleString()}>{formatEventTime(event.ts)}</span>
                         </div>
-                        <div className="text-[13.5px] text-slate-200 leading-snug break-words">{describeEvent(event)}</div>
+                        <div className="text-[13.5px] text-slate-200 leading-snug break-words">{describeEntry(entry)}</div>
+                        {entry.reminders > 0 && (
+                          <div className="mt-0.5 text-[11.5px] text-slate-500">
+                            {t(
+                              `Signalé ${sinceDay ? 'le' : 'à'} ${clockLabel(entry.since, lang, sinceDay)}, puis rappelé ${entry.reminders} fois`,
+                              `Reported ${sinceDay ? 'on' : 'at'} ${clockLabel(entry.since, lang, sinceDay)}, then reminded ${entry.reminders} time${entry.reminders > 1 ? 's' : ''}`,
+                            )}
+                          </div>
+                        )}
                       </div>
                       {undo === 'undoable' && typeof batch === 'string' && (
                         <UndoTuningButton

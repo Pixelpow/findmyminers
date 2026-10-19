@@ -13,12 +13,13 @@
  */
 import type { AlertSettings, DashboardConfig, MinerNode } from '@/server/miner-config';
 import { average, readRecentTelemetry, type MinerSnapshot } from '@/server/telemetry-store';
-import { appendAlertEvent, markAlertsResolved, type AlertEvent } from '@/server/alert-history';
+import { appendAlertEvent, lastAlertAt, markAlertsResolved, type AlertEvent } from '@/server/alert-history';
 import { appendMinerEvent, type MinerEventSeverity } from '@/server/event-history';
 import { sendPushNotificationToOrg } from '@/server/push-notifications';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { cgminerQuery } from '@/server/drivers/transport';
 import type { MinerPowerMode } from '@/server/miner-power';
+import { analyseChips, ERROR_RATE_ALERT_PCT, type ChipReport } from '@/lib/chip-health';
 
 /** Ce dont l'evaluation a besoin pour un mineur, tel que le poll le decrit. */
 export type FleetMinerView = {
@@ -30,6 +31,8 @@ export type FleetMinerView = {
   latest: MinerSnapshot | null;
   uptimeSeconds?: number;
   stats?: { avgHashrate24h: number; avgTemp24h: number; uptimeRatio: number };
+  /** Detail par puce de la mesure en cours (lib/chip-health). */
+  chips?: ChipReport | null;
 };
 
 const tr = (settings: AlertSettings, fr: string, en: string) => (settings.language === 'fr' ? fr : en);
@@ -129,7 +132,7 @@ export async function testAlertChannels(
 /*  Etat des alertes                                                  */
 /* ------------------------------------------------------------------ */
 
-type AlertKind = 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'offline';
+type AlertKind = 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'offline' | 'chip-errors' | 'chip-weak' | 'chip-hot';
 
 /** Mesures consecutives (une toutes les 20 s) avant de declencher. */
 const CONFIRM_AFTER: Record<AlertKind, number> = {
@@ -138,6 +141,11 @@ const CONFIRM_AFTER: Record<AlertKind, number> = {
   'pool-down': 3,
   anomaly: 6,
   offline: 3,
+  // Deja une moyenne sur 15 minutes.
+  'chip-errors': 3,
+  // Cinq minutes : une mesure de domaine isolee peut flancher.
+  'chip-weak': 15,
+  'chip-hot': 3,
 };
 
 /** Rappel tant que le probleme dure. */
@@ -147,6 +155,9 @@ const REMIND_EVERY_MS: Record<AlertKind, number> = {
   'pool-down': 30 * 60 * 1000,
   anomaly: 6 * 60 * 60 * 1000,
   offline: 60 * 60 * 1000,
+  'chip-errors': 6 * 60 * 60 * 1000,
+  'chip-weak': 6 * 60 * 60 * 1000,
+  'chip-hot': 30 * 60 * 1000,
 };
 
 type AlertState = {
@@ -549,6 +560,8 @@ async function evaluateMiner(orgId: string, settings: AlertSettings, node: Miner
     await markAlertsResolved(orgId, view.id, 'anomaly');
   }
 
+  await evaluateChips(orgId, settings, view, mining);
+
   // Maintenance automatique (ASIC cgminer) : ventilation a fond et cible
   // a 80 °C quand le seuil de maintenance est franchi.
   const hot = s.tempAvg >= settings.maintenanceTempC || s.tempMax >= settings.maintenanceTempC + 2;
@@ -575,6 +588,109 @@ async function evaluateMiner(orgId: string, settings: AlertSettings, node: Miner
   }
 }
 
+/**
+ * Taux d'erreurs des 15 dernieres minutes, par mineur : le firmware le mesure
+ * sur quelques secondes, une valeur seule ne dit rien.
+ */
+const errorRateSamples = new Map<string, Array<{ ts: number; pct: number }>>();
+const ERROR_WINDOW_MS = 15 * 60 * 1000;
+/** Au moins 7 minutes de mesures avant de conclure. */
+const ERROR_MIN_SAMPLES = 20;
+
+/**
+ * Les puces, quand le firmware en publie le detail : trop d'erreurs, une puce
+ * ou un domaine qui faiblit, une puce qui chauffe plus que ses voisines.
+ * Seulement en minage, et pas dans les 5 minutes d'un demarrage, le temps
+ * que les compteurs des puces se calent.
+ */
+async function evaluateChips(orgId: string, settings: AlertSettings, view: FleetMinerView, mining: boolean): Promise<void> {
+  const settled = (view.uptimeSeconds ?? Infinity) > 300;
+  const analysis = mining && settled ? analyseChips(view.chips, settings.thermalThresholdC) : null;
+  if (!analysis) return;
+  const key = (kind: AlertKind) => `${orgId}:${view.id}:${kind}`;
+  const name = view.name;
+  const many = analysis.chips.length > 1;
+  const chipName = (index: number) => (many ? tr(settings, `la puce ${index + 1}`, `chip ${index + 1}`) : tr(settings, 'la puce', 'the chip'));
+
+  // 1. Erreurs : moyenne glissante, declenche a 10 %, se resout sous 7 %.
+  const sampleKey = `${orgId}:${view.id}`;
+  const samples = (errorRateSamples.get(sampleKey) ?? []).filter((sample) => Date.now() - sample.ts <= ERROR_WINDOW_MS);
+  if (analysis.errorRatePct !== undefined) samples.push({ ts: Date.now(), pct: analysis.errorRatePct });
+  errorRateSamples.set(sampleKey, samples);
+  if (samples.length >= ERROR_MIN_SAMPLES) {
+    const meanPct = average(samples.map((sample) => sample.pct));
+    const active = states.get(key('chip-errors'))?.active ?? false;
+    const errorStep = track(key('chip-errors'), 'chip-errors', meanPct >= (active ? ERROR_RATE_ALERT_PCT * 0.7 : ERROR_RATE_ALERT_PCT));
+    if (errorStep === 'raise' || errorStep === 'remind') {
+      const worst = analysis.worstErrorChip;
+      const culprit = worst !== undefined
+        ? tr(settings,
+          ` La puce ${worst + 1} en fait ${Math.round((analysis.chips[worst].errorShare ?? 0) * 100)} %.`,
+          ` Chip ${worst + 1} makes ${Math.round((analysis.chips[worst].errorShare ?? 0) * 100)}% of them.`)
+        : '';
+      await notify({
+        orgId, settings, miner: view, type: 'chip-errors', severity: 'warning',
+        message: tr(settings,
+          `🔧 ${name} : ${meanPct.toFixed(1)} % d'erreurs sur ses puces en moyenne depuis 15 min.${culprit} Fréquence poussée, tension trop basse, alimentation faible ou chauffe : baisse le réglage d'un cran et vérifie l'alimentation.`,
+          `🔧 ${name}: ${meanPct.toFixed(1)}% chip errors on average over 15 min.${culprit} Aggressive frequency, low voltage, weak power supply or heat: step the tuning down and check the power supply.`),
+      });
+    } else if (errorStep === 'resolve') {
+      await notifyResolved(orgId, settings, view, 'chip-errors', tr(settings,
+        `✅ ${name} : erreurs des puces revenues à ${meanPct.toFixed(1)} %.`,
+        `✅ ${name}: chip errors back to ${meanPct.toFixed(1)}%.`));
+    }
+  }
+
+  // 2. Puce ou domaine qui faiblit : une partie de la puce ne travaille plus.
+  if (analysis.chips.some((chip) => chip.ratio !== undefined || chip.domains.length)) {
+    const weak = [
+      ...analysis.chips.filter((chip) => chip.weak).map((chip) => tr(settings,
+        `${chipName(chip.index)} ne produit que ${Math.round((chip.ratio ?? 0) * 100)} % de ce qu'elle devrait`,
+        `${chipName(chip.index)} delivers only ${Math.round((chip.ratio ?? 0) * 100)}% of what it should`)),
+      ...analysis.chips.flatMap((chip) => chip.weakDomains.map((domain) => tr(settings,
+        `le domaine ${domain + 1}${many ? ` de la puce ${chip.index + 1}` : ''} tourne à ${Math.round(chip.domains[domain].ratio * 100)} % de ses voisins`,
+        `domain ${domain + 1}${many ? ` of chip ${chip.index + 1}` : ''} runs at ${Math.round(chip.domains[domain].ratio * 100)}% of its neighbours`))),
+    ];
+    const weakStep = track(key('chip-weak'), 'chip-weak', weak.length > 0);
+    if (weakStep === 'raise' || weakStep === 'remind') {
+      await notify({
+        orgId, settings, miner: view, type: 'chip-weak', severity: 'warning',
+        message: tr(settings,
+          `🧩 ${name} : ${weak.join(' ; ')}. Réglage instable, soudure ou refroidissement : un redémarrage suffit parfois.`,
+          `🧩 ${name}: ${weak.join('; ')}. Unstable tuning, solder joint or cooling: a reboot sometimes fixes it.`),
+      });
+    } else if (weakStep === 'resolve') {
+      await notifyResolved(orgId, settings, view, 'chip-weak', tr(settings,
+        `✅ ${name} : toutes ses puces produisent de nouveau normalement.`,
+        `✅ ${name}: all its chips are producing normally again.`));
+    }
+  }
+
+  // 3. Puce chaude : au-dessus du seuil, ou nettement plus chaude que ses voisines.
+  const temps = analysis.chips.filter((chip) => chip.tempC !== undefined);
+  if (temps.length) {
+    const hot = analysis.chips.filter((chip) => chip.hot);
+    const hotStep = track(key('chip-hot'), 'chip-hot', hot.length > 0);
+    if (hotStep === 'raise' || hotStep === 'remind') {
+      const others = temps.filter((chip) => !chip.hot).map((chip) => chip.tempC as number);
+      const neighbours = others.length ? tr(settings, `, ses voisines à ${Math.round(average(others))} °C`, `, its neighbours at ${Math.round(average(others))} °C`) : '';
+      const list = hot.map((chip) => `${chipName(chip.index)} ${tr(settings, 'à', 'at')} ${(chip.tempC as number).toFixed(1)} °C`).join(', ');
+      const critical = hot.some((chip) => (chip.tempC as number) >= settings.thermalThresholdC);
+      await notify({
+        orgId, settings, miner: view, type: 'chip-hot', severity: critical ? 'critical' : 'warning',
+        message: tr(settings,
+          `🌡️ ${name} : ${list}${neighbours}. Vérifie son radiateur, la pâte thermique et la ventilation.`,
+          `🌡️ ${name}: ${list}${neighbours}. Check its heatsink, thermal paste and airflow.`),
+        push: critical ? tr(settings, `${name} : puce trop chaude`, `${name}: chip too hot`) : undefined,
+      });
+    } else if (hotStep === 'resolve') {
+      await notifyResolved(orgId, settings, view, 'chip-hot', tr(settings,
+        `✅ ${name} : températures des puces revenues à la normale.`,
+        `✅ ${name}: chip temperatures back to normal.`));
+    }
+  }
+}
+
 /** Jour (AAAA-M-J local) du dernier rapport envoye, par organisation. */
 const dailyReportSentOn = new Map<string, string>();
 
@@ -585,6 +701,10 @@ async function maybeSendFleetDailyReport(orgId: string, settings: AlertSettings,
   const today = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
   if (dailyReportSentOn.get(orgId) === today) return;
   dailyReportSentOn.set(orgId, today);
+  // Le drapeau vit en memoire : apres un redemarrage dans l'heure du rapport,
+  // l'historique dit s'il est deja parti aujourd'hui (il partait deux fois).
+  const last = await lastAlertAt(orgId, 'daily-report').catch(() => null);
+  if (last != null && new Date(last).toDateString() === now.toDateString()) return;
 
   const online = fleet.filter((miner) => miner.online).length;
   const totalTHs = fleet.reduce((sum, miner) => sum + (miner.stats?.avgHashrate24h || 0), 0);

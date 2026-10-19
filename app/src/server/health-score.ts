@@ -10,12 +10,14 @@ import type { MinerSnapshot } from './telemetry-store';
  *   - Rejection rate (15 pts)    — low rejected / total shares = high score
  *   - Hardware errors (10 pts)   — 0 errors = full marks
  */
-export function computeHealthScore(snapshots: MinerSnapshot[]): number {
+export function computeHealthScore(snapshots: MinerSnapshot[], measuredUptime?: number): number {
   if (!snapshots.length) return 0;
 
   // ── Uptime (30 pts) ──
+  // La disponibilite mesuree sur la periode compte les pannes (aucun point
+  // pendant qu'il ne repond pas) ; a defaut, la part des points « pool OK ».
   const aliveCount = snapshots.filter((s) => s.poolAlive).length;
-  const uptimeRatio = aliveCount / snapshots.length;
+  const uptimeRatio = typeof measuredUptime === 'number' ? measuredUptime : aliveCount / snapshots.length;
   const uptimeScore = uptimeRatio * 30;
 
   // ── Hashrate stability (25 pts) ──

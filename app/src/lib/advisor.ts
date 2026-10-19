@@ -1,3 +1,5 @@
+import { TEMP_CRIT_C } from '@/lib/temperature';
+
 export type AdvisorFleetMiner = {
   id: string;
   name: string;
@@ -66,7 +68,8 @@ export function buildFleetRecommendations(
   const hottestMiner = fleet
     .filter((miner) => miner.online && (miner.latest?.tempAvg || 0) > 0)
     .sort((left, right) => (right.latest?.tempAvg || 0) - (left.latest?.tempAvg || 0))[0];
-  if (hottestMiner && (hottestMiner.latest?.tempAvg || 0) >= 90) {
+  // Meme seuil critique que le reste de l'application (lib/temperature).
+  if (hottestMiner && (hottestMiner.latest?.tempAvg || 0) >= TEMP_CRIT_C) {
     items.push({
       id: `thermal-${hottestMiner.id}`,
       severity: 'critical',

@@ -84,6 +84,11 @@ const KNOWN_SOLO_POOLS: Array<{
   { name: 'Solopool.org', url: 'stratum+tcp://btc.solopool.org:8005', coin: 'BTC', region: 'Monde', fees: '1–2 %', note: 'Pool solo multi-coins — vérifie le port exact sur leur page d’aide', noteEn: 'Multi-coin solo pool — check the exact port on their help page' },
 ];
 
+/** Catalogue tel qu'il s'enregistre (sans la latence mesuree), pour comparer. */
+function catalogKey(list: Pool[]): string {
+  return JSON.stringify(list.map(({ ping: _ping, ...pool }) => pool));
+}
+
 /** Devine la monnaie d'un pool enregistré à partir de son URL ou de son nom. */
 function guessCoin(pool: Pool): 'BTC' | 'BCH' {
   const haystack = `${pool.url} ${pool.name}`.toLowerCase();
@@ -126,6 +131,9 @@ export default function PoolsPage() {
   const t = useT();
   const [pools, setPools] = useState<Pool[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  // Catalogue tel que le serveur le connait : on ne renvoie que ce qui a
+  // change. Ouvrir la page ne doit rien ecrire.
+  const savedCatalog = useRef<string | null>(null);
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -242,11 +250,15 @@ export default function PoolsPage() {
         const res = await fetch('/api/miner/config');
         const config = res.ok ? await res.json() as { poolCatalog?: Pool[] } : null;
         if (cancelled) return;
+        if (config) savedCatalog.current = catalogKey(config.poolCatalog ?? []);
         if (Array.isArray(config?.poolCatalog) && config.poolCatalog.length) setPools(config.poolCatalog);
         else if (local?.length) setPools(local);
       } catch {
         if (!cancelled && local?.length) setPools(local);
       }
+      // Etat du serveur inconnu (hors ligne) : rien n'est envoye tant que
+      // l'utilisateur ne modifie pas le catalogue.
+      if (savedCatalog.current === null) savedCatalog.current = catalogKey(local ?? []);
       if (!cancelled) setHydrated(true);
     })();
     return () => { cancelled = true; };
@@ -255,15 +267,18 @@ export default function PoolsPage() {
   useEffect(() => {
     if (!hydrated) return;
     try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(pools)); } catch { /* ignore */ }
+    // Rien n'a change par rapport au serveur (ouverture de la page, mesure
+    // de latence) : aucune ecriture.
+    const key = catalogKey(pools);
+    if (key === savedCatalog.current) return;
     // Enregistrement groupe : une frappe dans le formulaire ne declenche pas
     // une ecriture par caractere. La latence mesuree n'est pas conservee.
     const timer = setTimeout(() => {
-      const poolCatalog = pools.map(({ ping: _ping, ...pool }) => pool);
       void fetch('/api/miner/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ poolCatalog }),
-      }).catch(() => {});
+        body: JSON.stringify({ poolCatalog: JSON.parse(key) }),
+      }).then((res) => { if (res.ok) savedCatalog.current = key; }).catch(() => {});
     }, 800);
     return () => clearTimeout(timer);
   }, [pools, hydrated]);

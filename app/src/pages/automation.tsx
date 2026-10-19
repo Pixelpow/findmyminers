@@ -64,6 +64,8 @@ export default function AutomationPage() {
   const [saved, setSaved] = useState<AutomationForm>(EMPTY_FORM);
   const [form, setForm] = useState<AutomationForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  // Tarif d'electricite choisi : « arret les jours rouges » compte sur la veille Tempo.
+  const [tariffId, setTariffId] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -81,6 +83,7 @@ export default function AutomationPage() {
         };
         setSaved(loaded);
         setForm(loaded);
+        setTariffId(typeof config.profitability?.tariffId === 'string' ? config.profitability.tariffId : null);
       } catch { /* ignore */ }
     })();
   }, []);
@@ -258,6 +261,25 @@ export default function AutomationPage() {
           )}
           aside={<Switch checked={form.tempoEnabled} onChange={(v) => patch({ tempoEnabled: v })} label={t('Veille Tempo', 'Tempo idle')} />}
         >
+          {/* Le tarif choisi suppose deja l'arret les jours rouges : sans cette
+              veille, son prix moyen est faux et l'hiver coute cher. */}
+          {tariffId === 'edf-tempo-pause-rouge' && !(form.tempoEnabled && form.tempoColours.includes('rouge')) && (
+            <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2.5 text-[12.5px] text-amber-200">
+              <span className="flex-1 min-w-[14rem]">
+                {t(
+                  'Ton tarif est « Tempo — arrêt les jours rouges » : il compte sur cette veille. Sans elle, de novembre à mars, la flotte mine au prix rouge (jusqu’à €0.73/kWh en heures pleines).',
+                  'Your tariff is “Tempo — paused on red days”: it relies on this idle. Without it, from November to March the fleet mines at the red price (up to €0.73/kWh at peak hours).',
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={() => patch({ tempoEnabled: true, tempoColours: form.tempoColours.includes('rouge') ? form.tempoColours : [...form.tempoColours, 'rouge'] })}
+                className="focus-ring px-3 py-1.5 rounded border border-amber-500/40 text-amber-200 hover:bg-amber-500/10 transition-colors"
+              >
+                {t('Activer pour les jours rouges', 'Turn on for red days')}
+              </button>
+            </div>
+          )}
           <div className={`transition-opacity ${form.tempoEnabled ? '' : 'opacity-50'}`}>
             <div className="text-[12.5px] text-slate-400 mb-2">{t('Mettre en veille les jours :', 'Idle on these days:')}</div>
             <div className="flex gap-2 flex-wrap">

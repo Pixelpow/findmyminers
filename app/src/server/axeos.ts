@@ -16,6 +16,7 @@ import { normaliseName } from './drivers/device-names';
 // Transport partage : echeance globale comprise (voir httpGetJson).
 import { httpGetJson } from './drivers/transport';
 import type { MinerSnapshot } from './telemetry-store';
+import type { ChipReading, ChipReport } from '@/lib/chip-health';
 
 /* ---------- types ---------- */
 
@@ -30,9 +31,65 @@ export type AxeOsResult = {
   uptime: number;
   frequencyMHz: number;
   coreVoltageMV: number;
+  /** Meilleur diff depuis le demarrage, si le firmware le publie. */
+  sessionBestDiff?: number;
+  /** Detail par puce et erreurs (voir lib/chip-health). */
+  chips?: ChipReport;
   /** raw /api/system/info response */
   raw: { info: any };
 };
+
+const finite = (value: unknown): number | undefined => {
+  const numeric = Number(value);
+  return value !== null && value !== '' && Number.isFinite(numeric) ? numeric : undefined;
+};
+
+/**
+ * Detail par puce : `hashrateMonitor` (AxeOS v2.12+ et derives), `asicTemps`
+ * (firmware NerdQAxe, 0 tant qu'il ne la mesure pas), taux d'erreurs et
+ * raisons des rejets. Rien d'utile : pas de rapport.
+ */
+function chipReport(info: Record<string, any>): ChipReport | undefined {
+  const monitor: Array<Record<string, unknown>> = Array.isArray(info.hashrateMonitor?.asics) ? info.hashrateMonitor.asics : [];
+  const temps: unknown[] = Array.isArray(info.asicTemps) ? info.asicTemps : [];
+  const chips: ChipReading[] = Array.from({ length: Math.max(monitor.length, temps.length) }, (_, i) => {
+    const asic = monitor[i] || {};
+    const chip: ChipReading = {};
+    const hashrate = finite(asic.total);
+    if (hashrate !== undefined) chip.hashrateGHs = Math.round(hashrate * 10) / 10;
+    if (Array.isArray(asic.domains)) chip.domainsGHs = asic.domains.map((value) => Math.round((finite(value) ?? 0) * 10) / 10);
+    const errors = finite(asic.errorCount);
+    if (errors !== undefined) chip.errorCount = errors;
+    const temp = finite(temps[i]);
+    if (temp !== undefined && temp > 0) chip.tempC = temp;
+    return chip;
+  });
+  const measured = chips.some((chip) => Object.keys(chip).length > 0);
+  const errorRatePct = finite(info.errorPercentage);
+  const rejectReasons = Array.isArray(info.sharesRejectedReasons)
+    ? info.sharesRejectedReasons
+      .filter((reason: { message?: unknown; count?: unknown }) => typeof reason?.message === 'string' && finite(reason.count) !== undefined)
+      .map((reason: { message: string; count: unknown }) => ({ message: reason.message, count: finite(reason.count) as number }))
+    : [];
+  if (!measured && errorRatePct === undefined && !rejectReasons.length) return undefined;
+  const expected = finite(info.expectedHashrate);
+  return {
+    chips: measured ? chips : [],
+    expectedPerChipGHs: measured && expected && expected > 0 ? Math.round((expected / chips.length) * 10) / 10 : undefined,
+    errorRatePct: errorRatePct !== undefined ? Math.round(errorRatePct * 100) / 100 : undefined,
+    rejectReasons: rejectReasons.length ? rejectReasons : undefined,
+  };
+}
+
+/** Difficulte : nombre, ou texte abrege (« 70.5G ») selon le firmware. */
+function parseDiff(value: unknown): number {
+  const numeric = Number(value);
+  if (Number.isFinite(numeric)) return Math.max(0, numeric);
+  const match = /^\s*([\d.]+)\s*([kmgtp])\s*$/i.exec(String(value ?? ''));
+  if (!match) return 0;
+  const scale = { k: 1e3, m: 1e6, g: 1e9, t: 1e12, p: 1e15 }[match[2].toLowerCase() as 'k' | 'm' | 'g' | 't' | 'p'];
+  return (Number(match[1]) || 0) * scale;
+}
 
 /* ---------- mesures complementaires ---------- */
 
@@ -114,8 +171,10 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
     const rejected = Number(info.sharesRejected) || 0;
 
     /* --- best difficulty --- */
-    const bestDiff = Number(info.bestDiff || info.stratum?.totalBestDiff) || 0;
-    const bestSessionDiff = Number(info.bestSessionDiff || info.stratum?.pools?.[0]?.bestDiff) || 0;
+    const bestDiff = parseDiff(info.bestDiff || info.stratum?.totalBestDiff);
+    // Depuis le demarrage : absent des vieux firmwares, et alors on s'en passe.
+    const sessionField = info.bestSessionDiff ?? info.stratum?.pools?.[0]?.bestDiff;
+    const sessionBestDiff = sessionField == null || sessionField === '' ? undefined : parseDiff(sessionField);
 
     /* --- pool URL --- */
     const stratumURL = String(info.stratumURL || '').trim();
@@ -157,6 +216,8 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
       uptime,
       frequencyMHz,
       coreVoltageMV,
+      sessionBestDiff,
+      chips: chipReport(info),
       raw: { info },
     };
   } catch {

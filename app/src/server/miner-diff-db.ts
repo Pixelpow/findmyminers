@@ -9,7 +9,10 @@ export type DiffSampleInput = {
   accountKey: string;
   poolUrl?: string;
   source?: string;
+  /** Record a vie du mineur : records du mineur et de la flotte. */
   bestDiff: number;
+  /** Meilleur diff depuis le demarrage du mineur : records du compte (voir accountCredit). */
+  sessionBestDiff?: number;
   lastDiff: number;
   diffAccepted: number;
   diffRejected: number;
@@ -70,6 +73,8 @@ export type RecordDiffChanges = {
   newMinerBest: boolean;
   newGlobalBest: boolean;
   bestDiff: number;
+  /** Record du compte apres cet echantillon. */
+  accountBestDiff: number;
   minerId: string;
   minerName: string;
   accountKey: string;
@@ -249,6 +254,51 @@ type GlobalRow = {
   best_diff_at: number | null;
 };
 
+/**
+ * Ligne de compte « heritee » : une ligne vue plus tot porte exactement le meme
+ * record. C'est le record a vie du mineur, recopie a chaque changement de
+ * compte (ou d'identifiant) avant que l'on credite le diff de session ; deux
+ * parts n'ont jamais la meme difficulte. Le vrai record de ce compte est
+ * inconnu : on ne l'affiche pas.
+ */
+const INHERITED = `(r.best_diff > 0 AND EXISTS (
+  SELECT 1 FROM miner_diff_account_records o
+  WHERE o.org_id = r.org_id AND NOT (o.miner_id = r.miner_id AND o.account_key = r.account_key)
+    AND o.best_diff = r.best_diff AND COALESCE(o.best_diff_at, 0) < COALESCE(r.best_diff_at, 0)
+))`;
+
+/** Lignes de compte d'une organisation, records herites remis a zero. */
+const ACCOUNT_ROWS = `account_rows AS (
+  SELECT r.miner_id, r.miner_name, r.account_key, r.pool_url, r.source,
+         CASE WHEN ${INHERITED} THEN 0 ELSE r.best_diff END AS best_diff,
+         CASE WHEN ${INHERITED} THEN NULL ELSE r.best_diff_at END AS best_diff_at,
+         r.last_diff, r.last_diff_at, r.diff_accepted, r.diff_rejected, r.updated_at
+  FROM miner_diff_account_records r
+  WHERE r.org_id = ?
+)`;
+
+/**
+ * Dernier echantillon par mineur : son compte, son meilleur diff de session, et
+ * le plancher sous lequel ce diff appartient encore au compte precedent.
+ */
+const sessionTrack = new Map<string, { accountKey: string; session: number; floor: number }>();
+
+/**
+ * Ce qui revient au compte en cours. Avant, chaque nouveau compte heritait du
+ * record a vie du mineur, trouve ailleurs. Le diff de session repart de zero a
+ * chaque demarrage ; si le compte change sans redemarrage (pool de secours), la
+ * part deja trouvee reste a l'ancien compte : seul ce qui la depasse compte.
+ */
+function accountCredit(key: string, accountKey: string, session: number): number {
+  const previous = sessionTrack.get(key);
+  let floor = 0;
+  if (previous && session >= previous.session) {
+    floor = previous.accountKey === accountKey ? previous.floor : previous.session;
+  }
+  sessionTrack.set(key, { accountKey, session, floor });
+  return session > floor ? session : 0;
+}
+
 export function recordDiffSample(input: DiffSampleInput) {
   const database = getDb();
   const ts = input.ts ?? Date.now();
@@ -266,15 +316,34 @@ export function recordDiffSample(input: DiffSampleInput) {
   database.exec('BEGIN');
 
   try {
-    const existingAccount = database.prepare(
-      'SELECT best_diff, best_diff_at FROM miner_diff_account_records WHERE org_id = ? AND miner_id = ? AND account_key = ?'
-    ).get<AccountRow>(input.orgId, input.minerId, accountKey);
+    const existingAccount = database.prepare(`
+      SELECT r.best_diff, r.best_diff_at, ${INHERITED} AS inherited
+      FROM miner_diff_account_records r
+      WHERE r.org_id = ? AND r.miner_id = ? AND r.account_key = ?
+    `).get<AccountRow & { inherited: number }>(input.orgId, input.minerId, accountKey);
+    // Un record herite n'a jamais ete trouve sur ce compte : il ne compte pas.
+    const inherited = Boolean(existingAccount?.inherited);
+    const existingAccountBest = inherited ? 0 : existingAccount?.best_diff || 0;
 
-    const nextAccountBestDiff = Math.max(existingAccount?.best_diff || 0, bestDiff);
-    const nextAccountBestDiffAt = nextAccountBestDiff > (existingAccount?.best_diff || 0)
+    let accountBestDiff = accountCredit(
+      `${input.orgId}:${input.minerId}`,
+      accountKey,
+      Math.max(0, numberOrZero(input.sessionBestDiff ?? input.bestDiff)),
+    );
+    // La meme part deja creditee a un autre compte (l'application a redemarre
+    // entre les deux, ou le mineur a change d'identifiant) : pas a celui-ci.
+    if (accountBestDiff > existingAccountBest && database.prepare(
+      'SELECT 1 FROM miner_diff_account_records WHERE org_id = ? AND NOT (miner_id = ? AND account_key = ?) AND best_diff = ?'
+    ).get(input.orgId, input.minerId, accountKey, accountBestDiff)) {
+      accountBestDiff = 0;
+    }
+
+    const nextAccountBestDiff = Math.max(existingAccountBest, accountBestDiff);
+    const nextAccountBestDiffAt = nextAccountBestDiff > existingAccountBest
       ? ts
-      : (existingAccount?.best_diff_at ?? null);
-    newAccountBest = nextAccountBestDiff > (existingAccount?.best_diff || 0);
+      : (inherited ? null : existingAccount?.best_diff_at ?? null);
+    // Corriger un record herite n'est pas un exploit a annoncer.
+    newAccountBest = nextAccountBestDiff > existingAccountBest && !inherited;
 
     database.prepare(`
       INSERT INTO miner_diff_account_records (
@@ -408,6 +477,7 @@ export function recordDiffSample(input: DiffSampleInput) {
       newMinerBest,
       newGlobalBest,
       bestDiff,
+      accountBestDiff: nextAccountBestDiff,
       minerId: input.minerId,
       minerName: input.minerName,
       accountKey,
@@ -483,10 +553,11 @@ export function readMinerDiffSummary(orgId: string, minerId: string): MinerDiffS
   }>(orgId, minerId);
 
   const accountRows = database.prepare(`
+    WITH ${ACCOUNT_ROWS}
     SELECT account_key, pool_url, source, best_diff, best_diff_at, last_diff, last_diff_at,
            diff_accepted, diff_rejected, updated_at
-    FROM miner_diff_account_records
-    WHERE org_id = ? AND miner_id = ?
+    FROM account_rows
+    WHERE miner_id = ?
     ORDER BY best_diff DESC, updated_at DESC
   `).all<{
     account_key: string;
@@ -563,7 +634,8 @@ export function readHallOfFame(orgId: string, limit = 10): HallOfFameSummary {
   }));
 
   const topAccounts = database.prepare(`
-    WITH ranked_accounts AS (
+    WITH ${ACCOUNT_ROWS},
+    ranked_accounts AS (
       SELECT
         account_key,
         best_diff,
@@ -575,8 +647,7 @@ export function readHallOfFame(orgId: string, limit = 10): HallOfFameSummary {
         pool_url,
         ROW_NUMBER() OVER (PARTITION BY account_key ORDER BY best_diff DESC, updated_at ASC) AS row_num,
         COUNT(*) OVER (PARTITION BY account_key) AS miner_count
-      FROM miner_diff_account_records
-      WHERE org_id = ?
+      FROM account_rows
     )
     SELECT account_key, best_diff, best_diff_at, last_diff, updated_at, miner_count, miner_name, miner_id, pool_url
     FROM ranked_accounts
@@ -606,10 +677,10 @@ export function readHallOfFame(orgId: string, limit = 10): HallOfFameSummary {
   }));
 
   const recentAccountRecords = database.prepare(`
+    WITH ${ACCOUNT_ROWS}
     SELECT account_key, pool_url, source, best_diff, best_diff_at, last_diff, last_diff_at,
            diff_accepted, diff_rejected, updated_at
-    FROM miner_diff_account_records
-    WHERE org_id = ?
+    FROM account_rows
     ORDER BY updated_at DESC
     LIMIT ?
   `).all<{

@@ -77,6 +77,38 @@ async function fetchCryptoData(): Promise<{ priceEur: number; priceUsd: number; 
   }
 }
 
+/**
+ * Difficulte de Bitcoin Cash. Beaucoup de pools solo « bch » minent cette
+ * chaine, environ 280 fois plus facile que Bitcoin : la loterie solo doit la
+ * connaitre pour ne pas annoncer des chances fausses. Cache et echecs a part :
+ * une panne de cette API ne touche pas le cours ni la difficulte Bitcoin.
+ */
+let bchCache: { difficulty: number; fetchedAt: number } | null = null;
+let bchFailedAt = 0;
+let bchInFlight: Promise<number | null> | null = null;
+
+export async function getBchDifficulty(): Promise<number | null> {
+  if (bchCache && Date.now() - bchCache.fetchedAt < CACHE_TTL_MS) return bchCache.difficulty;
+  if (Date.now() - bchFailedAt < FAILURE_BACKOFF_MS) return bchCache?.difficulty ?? null;
+  if (!bchInFlight) {
+    bchInFlight = (async () => {
+      try {
+        const res = await fetchWithTimeout('https://api.blockchair.com/bitcoin-cash/stats');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json() as { data?: { difficulty?: number } };
+        const difficulty = Number(json?.data?.difficulty);
+        if (!(difficulty > 1)) throw new Error('difficulte illisible');
+        bchCache = { difficulty, fetchedAt: Date.now() };
+        return difficulty;
+      } catch {
+        bchFailedAt = Date.now();
+        return bchCache?.difficulty ?? null;
+      }
+    })().finally(() => { bchInFlight = null; });
+  }
+  return bchInFlight;
+}
+
 export type ProfitabilityInput = {
   hashrateTHs: number;
   powerW: number;

@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireAuth } from '@/server/saas-auth';
 import { readDashboardConfig } from '@/server/miner-config';
 import { readTelemetry, average, getPointsForRange } from '@/server/telemetry-store';
-import { computeProfitability, getCryptoData } from '@/server/profitability';
+import { computeProfitability, getBchDifficulty, getCryptoData } from '@/server/profitability';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
@@ -16,7 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const config = await readDashboardConfig(orgId);
-    const crypto = await getCryptoData();
+    const [crypto, bchDifficulty] = await Promise.all([getCryptoData(), getBchDifficulty()]);
     const enabledMiners = config.miners.filter((m) => m.enabled);
 
     const miners = await Promise.all(
@@ -62,6 +62,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         btcPriceEur: crypto.priceEur,
         btcPriceUsd: crypto.priceUsd,
         difficulty: crypto.difficulty,
+        // Pour la loterie des mineurs qui minent Bitcoin Cash (null : inconnue).
+        bchDifficulty,
       },
       config: {
         elecCostEurKwh: config.profitability.elecCostEurKwh,

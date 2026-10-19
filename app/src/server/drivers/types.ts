@@ -11,6 +11,7 @@
  * See `docs/DRIVERS.md` for a step-by-step guide.
  */
 import type { MinerSnapshot } from '@/server/telemetry-store';
+import type { ChipReport } from '@/lib/chip-health';
 
 /** Wire protocol used to reach a miner. */
 export type MinerProtocol = 'cgminer' | 'axeos' | 'whatsminer' | 'antminer' | 'thoros';
@@ -97,6 +98,14 @@ export type PollResult = {
   frequencyMHz?: number;
   coreVoltageMV?: number;
   uptime?: number;
+  /**
+   * Meilleur diff depuis le dernier demarrage, quand le pilote le distingue du
+   * record a vie (`snapshot.bestShare`). C'est lui qui revient au compte en
+   * cours : le record a vie a pu etre trouve sur un autre compte.
+   */
+  sessionBestDiff?: number;
+  /** Detail par puce et erreurs, quand le firmware les publie. */
+  chips?: ChipReport;
 };
 
 export interface MinerDriver {

@@ -89,6 +89,44 @@ const SLOT_CLASS: Record<Slot, string> = {
   nodata: 'bg-white/[0.06]',
 };
 
+/**
+ * Disponibilite d'un mineur dans une cellule du tableau : sa bande sur la
+ * periode, d'un seul trait, et la part du temps passee a miner. Une bande
+ * verte de bout en bout se lit d'un coup d'oeil, un trou rouge aussi ; la
+ * courbe de hashrate qu'elle remplace restait plate a cette taille.
+ */
+export function AvailabilityBar({ row, name, rangeText }: {
+  row: AvailabilityRow | undefined;
+  name: string;
+  /** Periode affichee, pour la description (« 12 h »). */
+  rangeText: string;
+}) {
+  const t = useT();
+  if (!row || row.miningRatio == null) return <span className="text-slate-500">—</span>;
+  // Tranches identiques consecutives regroupees : un trait net, sans
+  // soixante-douze elements par ligne.
+  const runs: Array<{ slot: Slot; length: number }> = [];
+  for (const slot of row.slots) {
+    const last = runs[runs.length - 1];
+    if (last?.slot === slot) last.length += 1;
+    else runs.push({ slot, length: 1 });
+  }
+  const percent = Math.round(row.miningRatio * 100);
+  const label = row.offlineSince != null
+    ? t(`${name} : ${percent} % du temps en minage sur ${rangeText}, hors ligne en ce moment`, `${name}: ${percent}% of the time mining over ${rangeText}, offline right now`)
+    : t(`${name} : ${percent} % du temps en minage sur ${rangeText}`, `${name}: ${percent}% of the time mining over ${rangeText}`);
+  return (
+    <span className="inline-flex items-center gap-2" role="img" aria-label={label} title={label}>
+      <span className="flex w-24 h-2.5 overflow-hidden rounded-sm bg-white/[0.06]" aria-hidden="true">
+        {runs.map((run, i) => (
+          <span key={i} className={SLOT_CLASS[run.slot]} style={{ flex: `${run.length} 1 0px` }} />
+        ))}
+      </span>
+      <span className="w-10 text-right text-slate-300" aria-hidden="true">{percent} %</span>
+    </span>
+  );
+}
+
 export function AvailabilityTimeline({
   history,
   nameOf,

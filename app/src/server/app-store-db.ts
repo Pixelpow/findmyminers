@@ -405,6 +405,15 @@ export function readPowerSamples(orgId: string, minerId: string, fromTs: number,
   return rows.map((row) => [row.ts, row.power_w]);
 }
 
+/** Date de la toute premiere mesure d'un mineur (encore conservee), ou null. */
+export function readFirstTelemetryTs(orgId: string, minerId: string): number | null {
+  importTelemetryIfNeeded(orgId, minerId);
+  const row = getDb().prepare(`
+    SELECT MIN(ts) AS first FROM telemetry_points WHERE org_id = ? AND miner_id = ?
+  `).get<{ first: number | null }>(orgId, minerId);
+  return row?.first ?? null;
+}
+
 /** Les `limit` derniers points d'un mineur, du plus ancien au plus recent. */
 export function readRecentTelemetryPoints(orgId: string, minerId: string, limit: number): MinerSnapshot[] {
   importTelemetryIfNeeded(orgId, minerId);
@@ -601,6 +610,13 @@ export function readAlertEventRows(orgId: string): AlertEvent[] {
     message: row.message,
     resolved: !!row.resolved,
   }));
+}
+
+/** Date du dernier envoi d'un type d'alerte, ou null. */
+export function readLastAlertEventTs(orgId: string, type: AlertEvent['type']): number | null {
+  importAlertsIfNeeded(orgId);
+  const row = getDb().prepare(`SELECT MAX(ts) AS last FROM alert_events WHERE org_id = ? AND type = ?`).get<{ last: number | null }>(orgId, type);
+  return row?.last ?? null;
 }
 
 export function appendAlertEventRow(orgId: string, event: AlertEvent) {

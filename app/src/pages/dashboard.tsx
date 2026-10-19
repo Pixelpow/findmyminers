@@ -19,10 +19,12 @@ import {
   PlugZap,
   Thermometer,
   ServerCrash,
+  CalendarX,
 } from 'lucide-react';
 import { buildFleetRecommendations } from '@/lib/advisor';
 import { TIER_META, type OcTier } from '@/lib/overclock';
-import { formatDiff, formatTime, fmtCompact, fmtEur, fmtHash } from '@/lib/format';
+import { formatDiff, formatTime, fmtCompact, fmtEur } from '@/lib/format';
+import { feedItems, feedText, isStale, PROBLEM_TYPES, type AlertEvent } from '@/lib/alert-feed';
 import { useSmartPolling, getPollCache, setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
 import { useT, useLang } from '@/lib/i18n';
@@ -42,7 +44,7 @@ import {
   type HistoryRange,
 } from '@/lib/use-fleet-history';
 import { TEMP_CRIT_C, TEMP_WARN_C, tempLevel } from '@/lib/temperature';
-import { AvailabilityTimeline } from '@/components/availability';
+import { AvailabilityBar, AvailabilityTimeline, computeAvailability } from '@/components/availability';
 import { UndoTuningButton } from '@/components/undo-tuning';
 
 type FleetMiner = {
@@ -96,86 +98,31 @@ type FleetData = {
 
 type ProfitPayload = {
   totals?: { dailyNetEur?: number; monthlyNetEur?: number; dailyElecCostEur?: number; dailyGrossEur?: number };
-  crypto?: { btcPriceEur?: number; btcPriceUsd?: number; difficulty?: number };
+  crypto?: { btcPriceEur?: number; btcPriceUsd?: number; difficulty?: number; bchDifficulty?: number | null };
   config?: { elecCostEurKwh?: number; poolFeePct?: number; showProfitability?: boolean };
 };
 
-type AlertEvent = {
-  ts: number;
-  type: string;
-  minerId: string;
-  minerName: string;
-  message: string;
-  /** Le probleme a cesse (mineur revenu, temperature redescendue…). */
-  resolved?: boolean;
-};
+/** Monnaie minee par un pool, d'apres son adresse : la loterie en depend. */
+type Coin = 'BTC' | 'BCH' | 'other';
 
-/** Alertes qui signalent un probleme a regler (et qui se resolvent). */
-const PROBLEM_TYPES = new Set(['offline', 'thermal', 'pool-down', 'hashrate-drop', 'anomaly']);
-
-/** Une ligne du fil : un envoi, ou plusieurs regroupes (mineurs tombes ensemble, rappels). */
-type FeedItem = {
-  key: string;
-  type: string;
-  /** Dernier envoi. */
-  ts: number;
-  /** Premier envoi dans la fenetre lue. */
-  since: number;
-  miners: Array<{ id: string; name: string }>;
-  message: string;
-  /** Nombre d'envois regroupes (alerte + rappels). */
-  sends: number;
-  resolved: boolean;
-};
-
-/**
- * Regroupe le journal pour le fil : les mineurs tombes dans la meme minute
- * forment une ligne, et les rappels horaires d'une meme panne s'y ajoutent au
- * lieu d'empiler des lignes identiques.
- */
-function feedItems(events: AlertEvent[], limit: number): FeedItem[] {
-  const sorted = [...events].sort((a, b) => b.ts - a.ts);
-  // 1. Envois simultanes du meme type.
-  const sends: Array<{ type: string; ts: number; events: AlertEvent[] }> = [];
-  for (const event of sorted) {
-    const send = sends.find((s) => s.type === event.type
-      && Math.abs(s.ts - event.ts) <= 120_000
-      && !s.events.some((e) => e.minerId === event.minerId));
-    if (send) send.events.push(event);
-    else sends.push({ type: event.type, ts: event.ts, events: [event] });
-  }
-  // 2. Memes mineurs, meme type : une seule ligne, rappels compris.
-  const items = new Map<string, FeedItem>();
-  for (const send of sends) {
-    const ids = [...new Set(send.events.map((e) => e.minerId))].sort();
-    const resolved = send.events.every((e) => e.resolved);
-    // Une panne en cours ne se fond pas dans une panne passee des memes mineurs.
-    const key = `${send.type}:${ids.join(',')}:${resolved ? 'resolved' : 'active'}`;
-    const item = items.get(key);
-    if (item) {
-      item.since = Math.min(item.since, send.ts);
-      item.sends += 1;
-      item.resolved = item.resolved && resolved;
-      continue;
-    }
-    items.set(key, {
-      key,
-      type: send.type,
-      ts: send.ts,
-      since: send.ts,
-      miners: send.events.map((e) => ({ id: e.minerId, name: e.minerName })),
-      message: send.events[0].message,
-      sends: 1,
-      resolved,
-    });
-  }
-  return [...items.values()].sort((a, b) => b.ts - a.ts).slice(0, limit);
+function coinOfPool(url?: string): Coin {
+  const host = (url || '').toLowerCase();
+  if (/bch|bitcoincash|bitcoin-cash/.test(host)) return 'BCH';
+  // eCash, DigiByte, Litecoin… : difficulte inconnue ici, pas comptee.
+  if (/xec|ecash|dgb|digibyte|ltc|litecoin|doge/.test(host)) return 'other';
+  return 'BTC';
 }
+
+const COIN_LABELS: Record<Coin, [string, string]> = {
+  BTC: ['Bitcoin', 'Bitcoin'],
+  BCH: ['Bitcoin Cash', 'Bitcoin Cash'],
+  other: ['Autre monnaie', 'Other coin'],
+};
 
 /** Cout reel de l'electricite (/api/miner/energy). */
 type EnergyTotals = { kwh: number; eur: number; estimatedKwh: number };
 type EnergyReport = {
-  tariff: { id: string; offer: string; offerEn: string; discountPct: number; offPeakAssumed: boolean };
+  tariff: { id: string; offer: string; offerEn: string; discountPct: number; offPeakAssumed: boolean; redDayIdleMissing?: boolean };
   today: EnergyTotals;
   month: EnergyTotals;
 };
@@ -186,6 +133,9 @@ const FEED_TONES: Record<string, { label: string; labelEn: string; chip: string;
   thermal: { label: 'THERMIQUE', labelEn: 'THERMAL', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
   'hashrate-drop': { label: 'HASHRATE', labelEn: 'HASHRATE', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
   anomaly: { label: 'ANOMALIE', labelEn: 'ANOMALY', chip: 'bg-btc-500/10 text-btc-500 border-btc-500/20', dot: 'bg-btc-500 dot-glow-btc' },
+  'chip-errors': { label: 'ERREURS PUCE', labelEn: 'CHIP ERRORS', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
+  'chip-weak': { label: 'PUCE FAIBLE', labelEn: 'WEAK CHIP', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
+  'chip-hot': { label: 'PUCE CHAUDE', labelEn: 'HOT CHIP', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   maintenance: { label: 'MAINTENANCE', labelEn: 'MAINTENANCE', chip: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-500 dot-glow-emerald' },
   'daily-report': { label: 'SYSTÈME', labelEn: 'SYSTEM', chip: 'bg-slate-500/10 text-slate-400 border-slate-500/20', dot: 'bg-slate-500' },
 };
@@ -227,6 +177,35 @@ type SortKey = 'name' | 'hashrate' | 'temp' | 'power' | 'efficiency' | 'health';
 
 /** Tranches d'historique demandees : une toutes les 10 min sur 12 h. */
 const HISTORY_POINTS = 72;
+
+/**
+ * Pastille d'etat d'une ligne du tableau. La sante y tient (un score de 95 a
+ * 100 sur toute la flotte ne meritait pas une colonne) : vert quand tout va
+ * bien, gris en veille, ambre a surveiller, rouge a traiter. L'orange de
+ * Bitcoin, avant, faisait lire une alerte sur une machine saine.
+ */
+function minerStatus(miner: FleetMiner, t: (fr: string, en: string) => string): { dot: string; label: string } {
+  if (!miner.online) return { dot: 'bg-slate-600', label: t('Hors ligne', 'Offline') };
+  const health = miner.stats?.healthScore || 0;
+  const level = tempLevel(miner.latest?.tempAvg || 0);
+  const withScore = (state: string) => (health > 0 ? `${state} · ${t('santé', 'health')} ${health}/100` : state);
+  if (level === 'crit') return { dot: 'bg-rose-500 dot-glow-rose', label: withScore(t('Température critique', 'Critical temperature')) };
+  // Une veille voulue n'est pas une panne, meme si le hashrate tombe a zero.
+  if (miner.powerMode === 'idle') return { dot: 'bg-slate-400', label: t('En veille', 'Idle') };
+  if (miner.powerMode === 'stopped') return { dot: 'bg-slate-400', label: t('Arrêté', 'Stopped') };
+  if (health > 0 && health < 70) return { dot: 'bg-rose-500 dot-glow-rose', label: withScore(t('À vérifier', 'Needs a check')) };
+  if (level === 'warn') return { dot: 'bg-amber-500 dot-glow-amber', label: withScore(t('Température à surveiller', 'Temperature to watch')) };
+  if (health > 0 && health < 90) return { dot: 'bg-amber-500 dot-glow-amber', label: withScore(t('À surveiller', 'To watch')) };
+  return { dot: 'bg-emerald-500 dot-glow-emerald', label: withScore(t('En bon état', 'Healthy')) };
+}
+
+/**
+ * Hashrate d'une ligne, toujours en TH/s : « 929.4 GH/s » a cote de
+ * « 3.79 TH/s » obligeait a convertir de tete pour comparer.
+ */
+function thsLabel(ths: number): string {
+  return ths > 0 && ths < 0.005 ? '< 0.01' : ths.toFixed(2);
+}
 
 /**
  * Mise en veille, arret et reprise.
@@ -477,17 +456,21 @@ function AttentionBanner({
   attention,
   nameOf,
   reference,
+  redDayIdle,
   onShow,
 }: {
   attention: Attention;
   nameOf: (id: string, fallback: string) => string;
   /** Derniere mesure : sert a dater sans lire l'horloge pendant le rendu. */
   reference: number;
+  /** Tarif « arret les jours rouges » sans la veille Tempo qui le realise. */
+  redDayIdle: boolean;
   onShow: () => void;
 }) {
   const t = useT();
   const { lang } = useLang();
   const { down, hot, poolDown } = attention;
+  const minersInvolved = down.length + hot.length + poolDown.length > 0;
   // Le jour s'ajoute quand la panne a commence un autre jour.
   const at = (ts: number) => clockLabel(ts, lang, new Date(ts).toDateString() !== new Date(reference || ts).toDateString());
   const list = (items: Array<{ id: string; name: string }>) => {
@@ -553,14 +536,30 @@ function AttentionBanner({
               </span>
             </p>
           )}
+          {redDayIdle && (
+            <p className={lineClass}>
+              <CalendarX className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
+              <span>
+                {t(
+                  'Ton tarif « Tempo — arrêt les jours rouges » suppose que la flotte s’arrête ces jours-là, mais la veille Tempo est désactivée : de novembre à mars, elle minerait au prix rouge (jusqu’à €0.73/kWh). ',
+                  'Your “Tempo — paused on red days” tariff assumes the fleet stops on those days, but Tempo idle is off: from November to March it would mine at the red price (up to €0.73/kWh). ',
+                )}
+                <Link href="/automation" className="focus-ring underline underline-offset-2 text-slate-200 hover:text-white">
+                  {t('L’activer dans Automatisation', 'Turn it on in Automation')} →
+                </Link>
+              </span>
+            </p>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onShow}
-          className="focus-ring self-center inline-flex items-center gap-1 px-3 py-1.5 rounded border border-white/10 text-[12.5px] text-slate-200 hover:bg-white/[0.05] transition-colors"
-        >
-          {t('Voir les mineurs concernés', 'Show affected miners')} →
-        </button>
+        {minersInvolved && (
+          <button
+            type="button"
+            onClick={onShow}
+            className="focus-ring self-center inline-flex items-center gap-1 px-3 py-1.5 rounded border border-white/10 text-[12.5px] text-slate-200 hover:bg-white/[0.05] transition-colors"
+          >
+            {t('Voir les mineurs concernés', 'Show affected miners')} →
+          </button>
+        )}
       </div>
     </section>
   );
@@ -603,9 +602,10 @@ export default function DashboardPage() {
 
   // cacheKey 'fleet' renders the last known data instantly when navigating
   // back to this tab; the poll then refreshes it in the background.
-  // 5 s : au-dela du cache serveur (4 s), chaque requete obtient une mesure
-  // fraiche sans faire interroger le materiel plus souvent que necessaire.
-  const { data: fleetData, refetch } = useSmartPolling(fetchFleet, { intervalMs: 5_000, cacheKey: 'fleet' });
+  // 15 s : chaque requete au-dela du cache serveur (4 s) interroge tous les
+  // mineurs. Toutes les 5 s, ils l'etaient sans repit pour des chiffres qui
+  // bougent a peine ; le bouton Rafraichir et la touche R restent immediats.
+  const { data: fleetData, refetch } = useSmartPolling(fetchFleet, { intervalMs: 15_000, cacheKey: 'fleet' });
   const loading = !fleetData;
   const { history, stale: historyStale, refetch: refetchHistory } = useFleetHistory(range, HISTORY_POINTS);
 
@@ -853,7 +853,9 @@ export default function DashboardPage() {
       && Math.max(...sinces) - Math.min(...sinces) <= 10 * 60_000;
     return { down, hot, poolDown, together, since: sinces.length ? Math.min(...sinces) : null };
   }, [fleet]);
-  const attentionCount = attention.down.length + attention.hot.length + attention.poolDown.length;
+  // Un reglage qui coutera cher : le tarif compte sur un arret que rien ne fera.
+  const redDayIdle = Boolean(energy?.tariff.redDayIdleMissing);
+  const attentionCount = attention.down.length + attention.hot.length + attention.poolDown.length + (redDayIdle ? 1 : 0);
 
   // Efficacité de la flotte entière, en joules par térahash.
   const fleetEfficiency = hashrateTHs > 0 && powerW > 0 ? powerW / hashrateTHs : null;
@@ -930,20 +932,43 @@ export default function DashboardPage() {
 
   // Probabilité de trouver au moins un bloc (processus de Poisson) :
   // λ = hashrate / (difficulté × 2^32) blocs/s, P(T) = 1 − e^(−λT).
-  const blockOdds = useMemo(() => {
-    const difficulty = profit?.crypto?.difficulty || 0;
-    if (hashrateTHs <= 0 || difficulty <= 0) return null;
-    const lambdaPerSec = (hashrateTHs * 1e12) / (difficulty * 2 ** 32);
-    const horizons = [
-      { labelFr: '24 heures', labelEn: '24 hours', seconds: 86_400 },
-      { labelFr: '30 jours', labelEn: '30 days', seconds: 30 * 86_400 },
-      { labelFr: '1 an', labelEn: '1 year', seconds: 365.25 * 86_400 },
-      { labelFr: '5 ans', labelEn: '5 years', seconds: 5 * 365.25 * 86_400 },
-      { labelFr: '10 ans', labelEn: '10 years', seconds: 10 * 365.25 * 86_400 },
-    ].map((h) => ({ ...h, p: 1 - Math.exp(-lambdaPerSec * h.seconds) }));
-    const expectedYears = 1 / (lambdaPerSec * 365.25 * 86_400);
-    return { horizons, expectedYears, maxP: horizons[horizons.length - 1].p };
-  }, [hashrateTHs, profit?.crypto?.difficulty]);
+  // Une loterie par monnaie : un mineur sur un pool Bitcoin Cash joue contre
+  // la difficulte de Bitcoin Cash, environ 280 fois plus basse que Bitcoin.
+  const lotteries = useMemo(() => {
+    const difficultyOf: Record<Coin, number> = {
+      BTC: profit?.crypto?.difficulty || 0,
+      BCH: profit?.crypto?.bchDifficulty || 0,
+      other: 0,
+    };
+    const byCoin = new Map<Coin, { ths: number; miners: number }>();
+    for (const m of fleet) {
+      const ths = m.online ? m.latest?.hashrateTHs || 0 : 0;
+      if (ths <= 0) continue;
+      const coin = coinOfPool(m.poolUrl);
+      const entry = byCoin.get(coin) ?? { ths: 0, miners: 0 };
+      entry.ths += ths;
+      entry.miners += 1;
+      byCoin.set(coin, entry);
+    }
+    return [...byCoin.entries()]
+      .map(([coin, { ths, miners }]) => {
+        const difficulty = difficultyOf[coin];
+        if (!(difficulty > 1)) return { coin, ths, miners, odds: null };
+        const lambdaPerSec = (ths * 1e12) / (difficulty * 2 ** 32);
+        const horizons = [
+          { labelFr: '24 heures', labelEn: '24 hours', seconds: 86_400 },
+          { labelFr: '30 jours', labelEn: '30 days', seconds: 30 * 86_400 },
+          { labelFr: '1 an', labelEn: '1 year', seconds: 365.25 * 86_400 },
+          { labelFr: '5 ans', labelEn: '5 years', seconds: 5 * 365.25 * 86_400 },
+          { labelFr: '10 ans', labelEn: '10 years', seconds: 10 * 365.25 * 86_400 },
+        ].map((h) => ({ ...h, p: 1 - Math.exp(-lambdaPerSec * h.seconds) }));
+        return { coin, ths, miners, odds: { horizons, expectedYears: 1 / (lambdaPerSec * 365.25 * 86_400) } };
+      })
+      .sort((a, b) => b.ths - a.ths);
+  }, [fleet, profit?.crypto?.difficulty, profit?.crypto?.bchDifficulty]);
+  const [lotteryCoin, setLotteryCoin] = useState<Coin | null>(null);
+  const lottery = lotteries.find((l) => l.coin === lotteryCoin) ?? lotteries.find((l) => l.odds) ?? null;
+  const blockOdds = lottery?.odds ?? null;
 
   const fmtOdds = (p: number) => {
     if (p >= 0.01) return `${(p * 100).toFixed(1)} %`;
@@ -1021,8 +1046,11 @@ export default function DashboardPage() {
     };
   }, [fleet, activeGroup]);
 
-  // Courbe de chaque mineur sur la periode, pour la colonne « Tendance ».
-  const trendById = useMemo(() => new Map((history?.miners ?? []).map((m) => [m.id, m.hashrate])), [history]);
+  // Disponibilite de chaque mineur sur la periode, pour la colonne « Dispo. ».
+  const availabilityById = useMemo(
+    () => new Map((history ? computeAvailability(history).rows : []).map((row) => [row.id, row])),
+    [history],
+  );
   const maxMinerHashrate = Math.max(0, ...fleet.filter((m) => m.online).map((m) => m.latest?.hashrateTHs || 0));
 
   const toggleSort = (key: SortKey) => {
@@ -1090,7 +1118,10 @@ export default function DashboardPage() {
         <title>{t('Tableau de bord', 'Dashboard')} · FindMyMiners</title>
       </Head>
 
-      <div className="space-y-6">
+      {/* En colonne flexible plutot qu'empile : sous md, la liste des mineurs
+          remonte juste apres les chiffres cles (order), au lieu d'arriver
+          apres quatre graphiques, a 2 500 px de defilement. */}
+      <div className="flex flex-col gap-6">
 
       {/* Premier lancement : trois etapes plutot qu'un tableau de zeros. */}
       {!loading && total === 0 && <GettingStarted />}
@@ -1145,6 +1176,7 @@ export default function DashboardPage() {
           attention={attention}
           nameOf={nameOf}
           reference={measuredAt}
+          redDayIdle={redDayIdle}
           onShow={() => {
             setFilter('issues');
             setGroupFilter(ALL_GROUPS);
@@ -1158,10 +1190,12 @@ export default function DashboardPage() {
           chacun comparé à sa moyenne sur la période. */}
       {/* La place disponible, pas la largeur de l'ecran, decide de la grille :
           sans barre laterale, les cinq reperes tiennent sur une ligne. */}
+      {/* Deux colonnes des le telephone : empiles, les quatre reperes
+          occupaient a eux seuls un ecran et demi. */}
       <div className="@container">
-      <section className="grid grid-cols-1 @md:grid-cols-2 @4xl:grid-cols-4 @6xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))] gap-4 stagger" aria-label={t('Indicateurs clés', 'Key figures')}>
+      <section className="grid grid-cols-2 @4xl:grid-cols-4 @6xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))] gap-3 @md:gap-4 stagger" aria-label={t('Indicateurs clés', 'Key figures')}>
 
-        <div className="kpi-card kpi-hero nova-glass p-5 flex flex-col @md:col-span-2 @4xl:col-span-4 @6xl:col-span-1">
+        <div className="kpi-card kpi-hero nova-glass p-5 flex flex-col col-span-2 @4xl:col-span-4 @6xl:col-span-1">
           <div className="kicker">
             {t('Hashrate de la flotte', 'Fleet hashrate')}
             <Hint>{t('La puissance de calcul de toute la flotte : combien d’essais par seconde pour trouver un bloc. 1 TH/s = mille milliards d’essais par seconde.', 'The computing power of your whole fleet: how many guesses per second at finding a block. 1 TH/s = a trillion guesses per second.')}</Hint>
@@ -1191,7 +1225,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <div className="kpi-card nova-glass p-5 flex flex-col">
+        <div className="kpi-card nova-glass p-4 @md:p-5 flex flex-col min-w-0">
           <div className="kicker">{t('En ligne', 'Online')}</div>
           <div className="num-hero mt-4 flex items-baseline gap-1.5">
             {loading ? '—' : online}
@@ -1216,7 +1250,7 @@ export default function DashboardPage() {
           </Link>
         </div>
 
-        <div className="kpi-card nova-glass p-5 flex flex-col">
+        <div className="kpi-card nova-glass p-4 @md:p-5 flex flex-col min-w-0">
           <div className="kicker">{t('Consommation', 'Power')}</div>
           <div className="num-hero mt-4 flex items-baseline gap-1.5">
             {loading ? '—' : <AnimatedNumber value={powerW} format={(n) => n.toFixed(0)} />}
@@ -1234,7 +1268,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <div className="kpi-card nova-glass p-5 flex flex-col">
+        <div className="kpi-card nova-glass p-4 @md:p-5 flex flex-col min-w-0">
           <div className="kicker">
             {t('Efficacité', 'Efficiency')}
             <Hint>{t('Joules par terahash : l’électricité dépensée pour chaque TH calculé. Plus c’est bas, mieux c’est — sous 20 J/TH, c’est excellent.', 'Joules per terahash: the electricity spent for each TH computed. Lower is better — under 20 J/TH is excellent.')}</Hint>
@@ -1249,7 +1283,7 @@ export default function DashboardPage() {
           <Delta value={efficiencyDelta} upIsGood={false} suffix={deltaSuffix} />
         </div>
 
-        <div className="kpi-card nova-glass p-5 flex flex-col">
+        <div className="kpi-card nova-glass p-4 @md:p-5 flex flex-col min-w-0">
           <div className="kicker">{t('Température max', 'Max temperature')}</div>
           <div className="num-hero mt-4 flex items-baseline gap-1.5">
             {maxTemp !== null ? maxTemp.toFixed(0) : '—'}
@@ -1272,13 +1306,18 @@ export default function DashboardPage() {
       {theme === 'mempool' && fleet.length > 0 && <FleetBlocks miners={fleet} />}
 
       {/* Hashrate de la flotte sur la période */}
-      <section className="nova-glass p-5" aria-label={t('Hashrate de la flotte', 'Fleet hashrate')}>
+      <section className="nova-glass p-5 max-md:order-1" aria-label={t('Hashrate de la flotte', 'Fleet hashrate')}>
         <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mb-3">
           <div>
             <div className="kicker">{t('Flotte', 'Fleet')} · {rangeText}</div>
             <h2 className="panel-title">{t('Hashrate de la flotte', 'Fleet hashrate')}</h2>
           </div>
-          <span className="text-[12px] text-slate-500 pb-0.5">{t('TH/s · somme des mineurs · survolez pour la valeur de chaque tranche', 'TH/s · sum of all miners · hover for each slice')}</span>
+          {/* Les valeurs par tranche sont des infobulles : rien ne s'ouvre au
+              doigt, la consigne ne s'affiche qu'avec une souris. */}
+          <span className="text-[12px] text-slate-500 pb-0.5">
+            {t('TH/s · somme des mineurs', 'TH/s · sum of all miners')}
+            <span className="[@media(hover:none)]:hidden">{t(' · survolez pour la valeur de chaque tranche', ' · hover for each slice')}</span>
+          </span>
           <span className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-slate-400 pb-0.5">
             <span className="w-3 h-3 rounded-sm bg-white/[0.06] border border-white/10" aria-hidden="true" />
             {t('Pas de mesure', 'No data')}
@@ -1314,7 +1353,7 @@ export default function DashboardPage() {
         </HistoryFrame>
       </section>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 max-md:order-1">
         {/* Températures : une courbe par mineur, une seule en couleur. */}
         <section className="nova-glass p-5" aria-label={t('Température des puces', 'Chip temperature')}>
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mb-3">
@@ -1467,13 +1506,16 @@ export default function DashboardPage() {
 
       {/* Disponibilite : qui tournait, et quand. */}
       {fleet.length > 0 && (
-        <section className="nova-glass p-5" aria-label={t('Disponibilité des mineurs', 'Miner availability')}>
+        <section className="nova-glass p-5 max-md:order-1" aria-label={t('Disponibilité des mineurs', 'Miner availability')}>
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mb-3">
             <div>
               <div className="kicker">{t('Disponibilité', 'Availability')} · {rangeText}</div>
               <h2 className="panel-title">{t('Qui tournait, et quand', 'Who was running, and when')}</h2>
             </div>
-            <span className="text-[12px] text-slate-500 pb-0.5">{t('une ligne par mineur · survolez une tranche pour son heure', 'one row per miner · hover a slice for its time')}</span>
+            <span className="text-[12px] text-slate-500 pb-0.5">
+              {t('une ligne par mineur', 'one row per miner')}
+              <span className="[@media(hover:none)]:hidden">{t(' · survolez une tranche pour son heure', ' · hover a slice for its time')}</span>
+            </span>
           </div>
           <HistoryFrame history={history} stale={historyStale} height={120} emptyText={t('Pas encore d’historique.', 'No history yet.')}>
             {(h) => (h.miners.length ? <AvailabilityTimeline history={h} nameOf={nameOf} /> : null)}
@@ -1567,7 +1609,7 @@ export default function DashboardPage() {
                   <span className="text-rose-400"> · {t(`${groupSummary.count - groupSummary.online} hors ligne`, `${groupSummary.count - groupSummary.online} offline`)}</span>
                 )}
               </span>
-              <span className="font-mono">{fmtHash(groupSummary.hashrate)}</span>
+              <span className="font-mono">{thsLabel(groupSummary.hashrate)} TH/s</span>
               <span className="font-mono">{Math.round(groupSummary.power)} W</span>
               <button
                 type="button"
@@ -1628,10 +1670,9 @@ export default function DashboardPage() {
               const temp = miner.latest?.tempAvg || 0;
               const hr = miner.latest?.hashrateTHs || 0;
               const power = miner.latest?.powerW || 0;
-              const health = miner.stats?.healthScore || 0;
               const efficiency = hr > 0 && power > 0 ? power / hr : null;
               const diff = miner.latest?.bestShare || 0;
-              const warn = miner.online && (tempLevel(temp) !== 'ok' || (health > 0 && health < 60));
+              const status = minerStatus(miner, t);
 
               return (
                 <div
@@ -1648,18 +1689,13 @@ export default function DashboardPage() {
                       onClick={(e) => e.stopPropagation()}
                       className="w-4 h-4 accent-btc-500 shrink-0"
                     />
-                    <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      !miner.online ? 'bg-slate-600'
-                      : health > 0 && health < 70 ? 'bg-rose-500'
-                      : warn || (health > 0 && health < 90) ? 'bg-amber-500'
-                      : 'bg-btc-500'
-                    }`} />
+                    <div role="img" aria-label={status.label} title={status.label} className={`w-1.5 h-1.5 rounded-full shrink-0 ${status.dot}`} />
                     <span className="font-sans font-medium text-slate-200 truncate">{nameOf(miner.id, miner.name)}</span>
                     {miner.group && !activeGroup && <span className="text-[11px] text-slate-500 truncate">{miner.group}</span>}
                     {!miner.online && (
                       <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20 shrink-0">{t('PANNE', 'DOWN')}</span>
                     )}
-                    <span className="ml-auto font-mono text-sm text-slate-100 shrink-0">{miner.online ? fmtHash(hr) : '—'}</span>
+                    <span className="ml-auto font-mono text-sm text-slate-100 shrink-0">{miner.online ? `${thsLabel(hr)} TH/s` : '—'}</span>
                   </div>
 
                   <div className="mt-2.5 flex items-center gap-4 font-mono text-[11px] text-slate-500 flex-wrap">
@@ -1674,8 +1710,8 @@ export default function DashboardPage() {
                     <PowerButton miner={miner} onChange={handlePower} />
                     <RebootButton miner={miner} onReboot={handleReboot} />
                     <DeleteButton miner={miner} onRemove={handleRemove} />
-                    <span className="ml-auto">
-                      <Sparkline values={trendById.get(miner.id) ?? miner.sparkline24h ?? []} width={96} height={22} />
+                    <span className="ml-auto font-mono text-[11px]">
+                      <AvailabilityBar row={availabilityById.get(miner.id)} name={nameOf(miner.id, miner.name)} rangeText={rangeText} />
                     </span>
                   </div>
                 </div>
@@ -1701,11 +1737,17 @@ export default function DashboardPage() {
                   {([
                     ['name', 'Mineur', 'Miner', ''],
                     ['hashrate', 'Hashrate', 'Hashrate', ''],
-                    [null, `Tendance ${rangeOption.fr}`, `Trend ${rangeOption.en}`, ''],
+                    [null, `Dispo. ${rangeOption.fr}`, `Avail. ${rangeOption.en}`, '', [
+                      `Part de la période (${rangeOption.fr}) passée à miner. En rouge, les moments où le mineur ne répondait plus ; en gris, la veille.`,
+                      `Share of the period (${rangeOption.en}) spent mining. Red: the miner was not responding; grey: idle.`,
+                    ]],
                     ['temp', 'Temp', 'Temp', 'text-right'],
                     ['efficiency', 'Conso · Effic.', 'Power · Effic.', 'text-right'],
-                    [null, 'Meilleur diff', 'Best diff', 'text-right'],
-                  ] as [SortKey | null, string, string, string][]).map(([key, fr, en, align]) => (
+                    [null, 'Meilleur diff', 'Best diff', 'text-right', [
+                      'Le share le plus difficile jamais trouvé par ce mineur. Si un jour il dépasse la difficulté du réseau, c’est un bloc.',
+                      'The hardest share this miner has ever found. If it ever beats the network difficulty, that’s a block.',
+                    ]],
+                  ] as [SortKey | null, string, string, string, [string, string]?][]).map(([key, fr, en, align, hint]) => (
                     <th key={en} className={`py-3.5 px-3 font-semibold ${align}`}>
                       {key ? (
                         <button
@@ -1719,9 +1761,7 @@ export default function DashboardPage() {
                             : <ChevronUp className="w-3 h-3 opacity-25" />}
                         </button>
                       ) : t(fr, en)}
-                      {en === 'Best diff' && (
-                        <Hint>{t('Le share le plus difficile jamais trouvé par ce mineur. Si un jour il dépasse la difficulté du réseau, c’est un bloc.', 'The hardest share this miner has ever found. If it ever beats the network difficulty, that’s a block.')}</Hint>
-                      )}
+                      {hint && <Hint>{t(hint[0], hint[1])}</Hint>}
                     </th>
                   ))}
                   <th className="py-3.5 px-3 font-semibold text-center w-10"><span className="sr-only">{t('Actions', 'Actions')}</span></th>
@@ -1802,8 +1842,8 @@ export default function DashboardPage() {
                     const hrTone = !miner.online ? 'text-slate-500' : warn ? 'text-amber-400' : 'text-slate-200';
                     // Barre : part du plus gros mineur, pour comparer d'un coup d'oeil.
                     const share = miner.online && maxMinerHashrate > 0 ? Math.max(2, Math.round((hr / maxMinerHashrate) * 100)) : 0;
-                    const trend = trendById.get(miner.id) ?? miner.sparkline24h ?? [];
                     const showModel = Boolean(miner.model && miner.model !== miner.name);
+                    const status = minerStatus(miner, t);
 
                     return (
                       <tr
@@ -1821,19 +1861,9 @@ export default function DashboardPage() {
                           />
                         </td>
                         <td className="py-3.5 px-3">
-                          {/* La sante tenait une colonne entiere pour un score
-                              qui vaut 95 a 100 sur toute la flotte. Elle tient
-                              desormais dans la couleur de la pastille, qui se
-                              lit sans bouger les yeux. */}
-                          <div
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              !miner.online ? 'bg-slate-600'
-                              : health > 0 && health < 70 ? 'bg-rose-500 dot-glow-rose'
-                              : warn || (health > 0 && health < 90) ? 'bg-amber-500 dot-glow-amber'
-                              : 'bg-btc-500 dot-glow-btc'
-                            }`}
-                            title={miner.online && health > 0 ? t(`Santé ${health}/100`, `Health ${health}/100`) : undefined}
-                          />
+                          {/* La sante tient dans la couleur de la pastille, qui
+                              se lit sans bouger les yeux (voir minerStatus). */}
+                          <div role="img" aria-label={status.label} title={status.label} className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
                         </td>
                         <td className={`py-3 px-3 ${!miner.online ? 'text-slate-500' : ''}`}>
                           <div className={`font-medium font-sans flex items-center gap-2 ${miner.online ? 'text-slate-200' : ''}`}>
@@ -1860,11 +1890,18 @@ export default function DashboardPage() {
                             <div className="w-14 h-2.5 flex items-center" aria-hidden="true">
                               {miner.online && <div className="h-2.5 rounded-r" style={{ width: `${share}%`, background: 'var(--info)' }} />}
                             </div>
-                            <span>{miner.online ? fmtHash(hr) : '—'}</span>
+                            {/* Une seule unite, chiffres alignes a droite : les
+                                ecarts se comparent sans conversion. */}
+                            {miner.online ? (
+                              <span>
+                                <span className="inline-block min-w-[2.75rem] text-right">{thsLabel(hr)}</span>
+                                <span className="text-slate-600"> TH/s</span>
+                              </span>
+                            ) : <span>—</span>}
                           </div>
                         </td>
                         <td className="py-3 px-3">
-                          <Sparkline values={trend} width={96} height={24} label={t(`Hashrate de ${nameOf(miner.id, miner.name)} sur ${rangeText}`, `${nameOf(miner.id, miner.name)} hashrate over ${rangeText}`)} />
+                          <AvailabilityBar row={availabilityById.get(miner.id)} name={nameOf(miner.id, miner.name)} rangeText={rangeText} />
                         </td>
                         <td className="py-3 px-3 text-right">{miner.online ? <TempValue celsius={temp} /> : <span className="text-slate-500">—</span>}</td>
                         {/* Conso et efficacite disent la meme chose sous deux
@@ -1898,7 +1935,7 @@ export default function DashboardPage() {
         </div>
 
       {/* Loterie solo et derniers événements, côte à côte sous le tableau. */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 stagger">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 stagger max-md:order-1">
 
           {/* Probabilité de bloc (loterie solo) */}
           <div className="nova-glass p-6">
@@ -1909,12 +1946,32 @@ export default function DashboardPage() {
               <h3 className="panel-title">{t('Loterie solo', 'Solo lottery')}</h3>
               {/* Sous le titre plutôt qu'à sa droite, où la colonne étroite
                   la coupait en trois lignes. */}
-              {blockOdds && (
+              {lottery && (
                 <div className="mt-1 text-[11px] text-slate-500 font-mono">
-                  {hashrateTHs.toFixed(1)} TH/s {t('vs diff réseau', 'vs network diff')}
+                  {t(COIN_LABELS[lottery.coin][0], COIN_LABELS[lottery.coin][1])} · {lottery.ths.toFixed(1)} TH/s · {t(`${lottery.miners} mineur${lottery.miners > 1 ? 's' : ''}`, `${lottery.miners} miner${lottery.miners > 1 ? 's' : ''}`)}
                 </div>
               )}
             </div>
+            {/* Une loterie par monnaie, chacune contre sa propre difficulte. */}
+            {lotteries.length > 1 && (
+              <div className="flex flex-wrap gap-1.5 mb-3" role="group" aria-label={t('Monnaie', 'Coin')}>
+                {lotteries.map((l) => (
+                  <button
+                    key={l.coin}
+                    type="button"
+                    onClick={() => setLotteryCoin(l.coin)}
+                    aria-pressed={lottery?.coin === l.coin}
+                    disabled={!l.odds}
+                    className={`focus-ring px-2.5 py-1 rounded border text-[12px] transition-colors disabled:opacity-50 ${
+                      lottery?.coin === l.coin ? 'bg-btc-500/15 border-btc-500/30 text-btc-400' : 'border-white/10 text-slate-400 hover:text-slate-200'
+                    }`}
+                    title={l.odds ? undefined : t('Difficulté de ce réseau inconnue : pas de calcul', 'This network’s difficulty is unknown: no estimate')}
+                  >
+                    {t(COIN_LABELS[l.coin][0], COIN_LABELS[l.coin][1])} · {l.ths.toFixed(1)} TH/s
+                  </button>
+                ))}
+              </div>
+            )}
             <p className="text-[13px] leading-relaxed text-slate-400 font-sans mt-0 mb-4">
               {t('Chance de trouver au moins un bloc en minant en continu au hashrate actuel — le solo est une loterie, chaque hash est un ticket.', 'Odds of finding at least one block mining continuously at the current hashrate — solo is a lottery, every hash is a ticket.')}
             </p>
@@ -1924,21 +1981,33 @@ export default function DashboardPage() {
               </div>
             ) : (
               <>
+                {/* Barres a l'echelle reelle, de 0 a 100 % : relatives a la
+                    plus longue, « 10 ans » paraissait plein pour 1 % de
+                    chance. Un trait de 2 px montre seulement ou elles partent. */}
                 <div className="space-y-2.5">
                   {blockOdds.horizons.map((h) => (
                     <div key={h.labelEn} className="flex items-center gap-3">
-                      <span className="text-[11px] font-sans text-slate-400 w-20 shrink-0">{t(h.labelFr, h.labelEn)}</span>
+                      <span className="text-[11px] font-sans text-slate-400 w-16 sm:w-20 shrink-0">{t(h.labelFr, h.labelEn)}</span>
                       <div className="flex-1 h-1 bg-white/10 rounded-full overflow-hidden">
                         <div
                           className="h-full bg-btc-500 rounded-full"
-                          style={{ width: `${Math.max(1.5, (h.p / blockOdds.maxP) * 100)}%` }}
+                          style={{ width: `${h.p * 100}%`, minWidth: 2 }}
                         />
                       </div>
-                      <span className="text-[11px] font-mono font-semibold text-slate-200 w-24 text-right shrink-0">
+                      <span className="text-[11px] font-mono font-semibold text-slate-200 w-20 sm:w-24 text-right shrink-0">
                         {fmtOdds(h.p)}
                       </span>
                     </div>
                   ))}
+                  <div className="flex items-center gap-3" aria-hidden="true">
+                    <span className="w-16 sm:w-20 shrink-0" />
+                    <div className="flex-1 relative h-3.5 text-[11px] font-mono text-slate-500">
+                      <span className="absolute left-0">0 %</span>
+                      <span className="absolute left-1/2 -translate-x-1/2 hidden sm:block">50 %</span>
+                      <span className="absolute right-0">100 %</span>
+                    </div>
+                    <span className="w-20 sm:w-24 shrink-0" />
+                  </div>
                 </div>
                 <div className="mt-4 pt-3 border-t border-white/5 text-[11px] font-mono text-slate-500">
                   {t('Temps moyen statistique', 'Statistical mean time')} :{' '}
@@ -1978,23 +2047,9 @@ export default function DashboardPage() {
               {feedList.map((item) => {
                 const tone = FEED_TONES[item.type] || FEED_TONES['daily-report'];
                 const names = item.miners.map((m) => nameOf(m.id, m.name));
-                const problem = PROBLEM_TYPES.has(item.type);
-                const resolved = problem && item.resolved;
-                // Plus de 6 h sans rappel (le plus long intervalle de rappel) :
-                // l'alerte n'est plus en cours, meme si rien ne l'a close.
-                const stale = problem && !item.resolved && feedAt > 0 && feedAt - item.ts > 6.5 * 3_600_000;
-                const past = resolved || stale;
-                // Les pannes se redisent dans la langue de l'interface ; les
-                // autres alertes gardent leur message, qui porte des valeurs.
-                const text = item.type === 'offline'
-                  ? past
-                    ? names.length > 1
-                      ? t(`${names.length} mineurs ne répondaient plus : ${names.join(', ')}.${resolved ? ' Tous sont revenus.' : ''}`, `${names.length} miners stopped responding: ${names.join(', ')}.${resolved ? ' All are back.' : ''}`)
-                      : t(`${names[0]} ne répondait plus.${resolved ? ' Il est revenu.' : ''}`, `${names[0]} stopped responding.${resolved ? ' It is back.' : ''}`)
-                    : names.length > 1
-                      ? t(`${names.length} mineurs ne répondent plus : ${names.join(', ')}.`, `${names.length} miners are not responding: ${names.join(', ')}.`)
-                      : t(`${names[0]} ne répond plus.`, `${names[0]} is not responding.`)
-                  : item.message;
+                const resolved = PROBLEM_TYPES.has(item.type) && item.resolved;
+                const past = resolved || isStale(item, feedAt);
+                const text = feedText(item, names, { resolved, past }, t);
                 const sinceDay = new Date(item.since).toDateString() !== new Date(feedAt || item.since).toDateString();
                 return (
                   <div key={item.key} className="flex gap-3">

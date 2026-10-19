@@ -111,25 +111,39 @@ export default function OverclockPage() {
 
   const selectedMiners = useMemo(() => miners.filter((m) => selected.has(m.id)), [miners, selected]);
 
-  /** Résolution du réglage cible par mineur pour le palier choisi. */
+  /**
+   * Résolution du réglage cible par mineur pour le palier choisi. L'estimation
+   * part de ce que le mineur mesure, mis à l'échelle de la fréquence (hashrate)
+   * et de f·V² (puissance) : elle suit sa puce, son refroidissement et son
+   * firmware. Le catalogue, lui, ne donne qu'un ordre de grandeur : passer de
+   * 490 à 525 MHz y affichait une baisse. Il reste le recours sans mesure.
+   */
   const preview = useMemo(() => selectedMiners.map((m) => {
     const chip = detectChipFamily({ chipType: m.chipType, model: m.model });
     const count = detectChipCount(m.model);
     const support = ocSupport(m);
     const profile = resolveProfile(chip, selectedTier);
+    const coreVoltageMV = clamp(profile.coreVoltageMV, CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]);
+    const currentTHs = m.latest?.hashrateTHs || 0;
+    const currentW = m.latest?.powerW || 0;
+    const freqRatio = support === 'freqvolt' && m.frequencyMHz ? profile.freqMHz / m.frequencyMHz : null;
+    const voltRatio = m.coreVoltageMV ? coreVoltageMV / m.coreVoltageMV : 1;
+    const measured = freqRatio !== null && currentTHs > 0;
     return {
       miner: m,
       chip,
       support,
       freqMHz: profile.freqMHz,
-      coreVoltageMV: clamp(profile.coreVoltageMV, CHIP_MIN_VOLTAGE[chip], CHIP_MAX_VOLTAGE[chip]),
-      targetTHs: profile.perChipTHs * count,
-      currentTHs: m.latest?.hashrateTHs || 0,
-      targetW: profile.perChipW * count,
-      currentW: m.latest?.powerW || 0,
+      coreVoltageMV,
+      measured,
+      targetTHs: measured ? currentTHs * freqRatio : profile.perChipTHs * count,
+      currentTHs,
+      targetW: freqRatio !== null && currentW > 0 ? currentW * freqRatio * voltRatio ** 2 : profile.perChipW * count,
+      currentW,
     };
   }), [selectedMiners, selectedTier]);
 
+  const catalogCount = preview.filter((p) => !p.measured).length;
   const targetTotalTHs = preview.reduce((s, p) => s + p.targetTHs, 0);
   const currentTotalTHs = preview.reduce((s, p) => s + p.currentTHs, 0);
   const targetTotalW = preview.reduce((s, p) => s + p.targetW, 0);
@@ -386,7 +400,12 @@ export default function OverclockPage() {
                   {t('Hashrate estimé', 'Estimated hashrate')} : <span className="font-mono text-slate-300">{fmtHash(currentTotalTHs)}</span>
                   <span className="text-slate-600 mx-1.5">→</span>
                   <span className={`font-mono ${targetTotalTHs >= currentTotalTHs ? 'text-emerald-400' : 'text-amber-400'}`}>{fmtHash(targetTotalTHs)}</span>
-                  <span className="text-slate-600 ml-2">{t(`sur ${selectedMiners.length} mineur(s)`, `on ${selectedMiners.length} miner(s)`)}</span>
+                  <span className="text-slate-600 ml-2">
+                    {t(`sur ${selectedMiners.length} mineur(s)`, `on ${selectedMiners.length} miner(s)`)}
+                    {catalogCount === 0
+                      ? t(', d’après leurs mesures', ', from their readings')
+                      : t(`, dont ${catalogCount} d’après le catalogue (sans mesure)`, `, ${catalogCount} from the catalog (no reading)`)}
+                  </span>
                 </div>
                 {targetTotalW > 0 && (
                   <div>

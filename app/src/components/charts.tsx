@@ -302,9 +302,12 @@ export function Sparkline({
 }) {
   const list = values.filter((v): v is number => v != null);
   const top = max ?? Math.max(...list, 0) * 1.1;
+  // Taille demandee, reduite a la place disponible (tuile etroite sur
+  // telephone) sans deformer le trace.
+  const fit = { viewBox: `0 0 ${width} ${height}`, style: { maxWidth: '100%', height: 'auto' } };
   if (list.length < 2 || !(top > min)) {
     return (
-      <svg width={width} height={height} aria-hidden="true">
+      <svg width={width} height={height} {...fit} aria-hidden="true">
         <path d={`M2 ${height - 3}H${width - 2}`} className="text-white/[0.1]" stroke="currentColor" />
       </svg>
     );
@@ -319,7 +322,7 @@ export function Sparkline({
   const tail = points.map((p, i) => (i >= first && i <= last ? p : null));
   const end = points[last];
   return (
-    <svg width={width} height={height} className="block overflow-visible" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+    <svg width={width} height={height} {...fit} className="block overflow-visible" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
       <path d={linePath(points)} className="text-slate-600" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" fill="none" />
       <path d={linePath(tail)} stroke="var(--info)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" fill="none" />
       {end && <circle cx={end.x} cy={end.y} r={2.75} fill="var(--info)" />}

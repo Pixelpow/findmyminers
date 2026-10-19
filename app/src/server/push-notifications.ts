@@ -113,7 +113,7 @@ export async function notifyRecordDiffChanges(orgId: string, changes: RecordDiff
 
   await sendPushNotificationToOrg(orgId, {
     title: 'New account diff best',
-    body: `${changes.accountKey} improved to ${changes.bestDiff.toLocaleString()} diff on ${changes.minerName}.`,
+    body: `${changes.accountKey} improved to ${changes.accountBestDiff.toLocaleString()} diff on ${changes.minerName}.`,
     url: `/miners/${changes.minerId}`,
     tag: `account-record-${changes.minerId}-${changes.accountKey}`,
   });

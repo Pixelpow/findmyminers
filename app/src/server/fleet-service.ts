@@ -10,7 +10,7 @@
  * un onglet, ne declenchent qu'un seul poll du materiel.
  */
 import { readDashboardConfig, updateDashboardConfig, type DashboardConfig, type MinerNode } from '@/server/miner-config';
-import { appendTelemetry, average, readLatestTelemetry, readTelemetrySince, type MinerSnapshot } from '@/server/telemetry-store';
+import { appendTelemetry, average, readFirstTelemetry, readLatestTelemetry, readTelemetrySince, type MinerSnapshot } from '@/server/telemetry-store';
 import { computeProfitability } from '@/server/profitability';
 import { computeHealthScore } from '@/server/health-score';
 import { recordDiffSample } from '@/server/miner-diff-db';
@@ -30,7 +30,11 @@ import { fetchPoolWorkersFrom, poolApisForFleet, poolSightings, poolApiForHost }
 /*  Cache et mutualisation                                            */
 /* ------------------------------------------------------------------ */
 
-/** Le tableau de bord interroge toutes les 5 s : un poll materiel au plus. */
+/**
+ * Les appels a moins de 4 s d'intervalle (plusieurs onglets, la boucle et un
+ * onglet) partagent un poll materiel. Le tableau de bord, lui, ne relit la
+ * flotte que toutes les 15 s.
+ */
 export const FLEET_CACHE_TTL_MS = 4_000;
 
 export type FleetPayload = Awaited<ReturnType<typeof buildFleetPayload>>;
@@ -111,7 +115,17 @@ type MinerStats = {
  * jusqu'a 12 000 points par mineur, toutes les 3 s).
  */
 const STATS_TTL_MS = 60_000;
-const statsCache = new Map<string, { at: number; stats: MinerStats }>();
+const STATS_WINDOW_MS = 24 * 60 * 60 * 1000;
+const fleetStatsCache = new Map<string, { at: number; stats: Map<string, MinerStats> }>();
+
+const EMPTY_STATS: MinerStats = {
+  avgHashrate24h: 0,
+  avgTemp24h: 0,
+  uptimeRatio: 0,
+  totalPoints24h: 0,
+  healthScore: 0,
+  sparkline24h: [],
+};
 
 /** Ramene une serie a `maxPoints` points regulierement espaces. */
 function downsample(values: number[], maxPoints: number): number[] {
@@ -120,21 +134,79 @@ function downsample(values: number[], maxPoints: number): number[] {
   return Array.from({ length: maxPoints }, (_, i) => values[Math.floor(i * step)]);
 }
 
-async function statsFor(orgId: string, minerId: string): Promise<MinerStats> {
-  const key = `${orgId}:${minerId}`;
-  const cached = statsCache.get(key);
+/**
+ * Tranches de 5 minutes ou l'application tournait. Un mineur muet n'ecrit
+ * aucun point : c'est la seule facon de savoir qu'il aurait du repondre.
+ * Deux sources : les mesures de n'importe quel mineur, et les polls de ce
+ * processus (un mineur seul dans sa flotte compte ainsi ses pannes).
+ */
+const COVERAGE_BUCKET_MS = 5 * 60_000;
+const polledBuckets = new Map<string, Set<number>>();
+const bucketOf = (ts: number) => Math.floor(ts / COVERAGE_BUCKET_MS);
+
+function markPolled(orgId: string, now = Date.now()) {
+  const buckets = polledBuckets.get(orgId) ?? new Set<number>();
+  buckets.add(bucketOf(now));
+  const oldest = bucketOf(now - STATS_WINDOW_MS);
+  for (const bucket of buckets) if (bucket < oldest) buckets.delete(bucket);
+  polledBuckets.set(orgId, buckets);
+}
+
+/**
+ * Statistiques 24 h de toute la flotte. La disponibilite compte les pannes :
+ * une tranche ou l'application tournait et ou ce mineur n'a pas mine (muet, ou
+ * pool coupee) est une tranche perdue. Avant, seuls ses propres points
+ * comptaient : neuf heures de panne laissaient « 99,8 % disponible ». La veille
+ * (Tempo, calendrier) n'est pas une panne : le mineur repond et garde sa pool.
+ */
+async function fleetStats(orgId: string, minerIds: string[]): Promise<Map<string, MinerStats>> {
+  const key = `${orgId}:${minerIds.join(',')}`;
+  const cached = fleetStatsCache.get(key);
   if (cached && Date.now() - cached.at < STATS_TTL_MS) return cached.stats;
 
-  const last24h = await readTelemetrySince(minerId, orgId, Date.now() - 24 * 60 * 60 * 1000);
-  const stats: MinerStats = {
-    avgHashrate24h: average(last24h.map((point) => point.hashrateTHs)),
-    avgTemp24h: average(last24h.map((point) => point.tempAvg)),
-    uptimeRatio: last24h.length ? last24h.filter((point) => point.poolAlive).length / last24h.length : 0,
-    totalPoints24h: last24h.length,
-    healthScore: computeHealthScore(last24h),
-    sparkline24h: downsample(last24h.map((point) => point.hashrateTHs), 48),
-  };
-  statsCache.set(key, { at: Date.now(), stats });
+  const from = Date.now() - STATS_WINDOW_MS;
+  const firstBucket = bucketOf(from);
+  // La tranche en cours n'est pas finie : ses mesures arrivent pendant ce poll.
+  const currentBucket = bucketOf(Date.now());
+  const series = await Promise.all(minerIds.map(async (id) => ({ id, points: await readTelemetrySince(id, orgId, from) })));
+  const covered = new Set<number>([...(polledBuckets.get(orgId) ?? [])].filter((bucket) => bucket >= firstBucket));
+  const mined = new Map<string, Set<number>>();
+  for (const { id, points } of series) {
+    const buckets = new Set<number>();
+    for (const point of points) {
+      const bucket = bucketOf(point.ts);
+      covered.add(bucket);
+      if (point.poolAlive) buckets.add(bucket);
+    }
+    mined.set(id, buckets);
+  }
+
+  const stats = new Map<string, MinerStats>();
+  for (const { id, points } of series) {
+    // Un mineur ajoute depuis peu ne compte qu'a partir de sa premiere mesure.
+    const first = readFirstTelemetry(id, orgId);
+    const startBucket = first != null && first > from ? bucketOf(first) : firstBucket;
+    const mine = mined.get(id) ?? new Set<number>();
+    let considered = 0;
+    let available = 0;
+    for (const bucket of covered) {
+      if (bucket < startBucket || bucket >= currentBucket) continue;
+      considered += 1;
+      if (mine.has(bucket)) available += 1;
+    }
+    const uptimeRatio = considered
+      ? available / considered
+      : points.length ? points.filter((point) => point.poolAlive).length / points.length : 0;
+    stats.set(id, {
+      avgHashrate24h: average(points.map((point) => point.hashrateTHs)),
+      avgTemp24h: average(points.map((point) => point.tempAvg)),
+      uptimeRatio,
+      totalPoints24h: points.length,
+      healthScore: computeHealthScore(points, uptimeRatio),
+      sparkline24h: downsample(points.map((point) => point.hashrateTHs), 48),
+    });
+  }
+  fleetStatsCache.set(key, { at: Date.now(), stats });
   return stats;
 }
 
@@ -211,7 +283,9 @@ async function buildFleetPayload(orgId: string) {
   const modeOf = (minerId: string) => desiredMode(minerId, config.minerPower, now, tempoIdle);
 
   // Tous les mineurs en parallele, chacun par son driver.
+  markPolled(orgId);
   const liveResults = await Promise.all(enabledMiners.map((miner) => pollWithBreaker(orgId, miner)));
+  const statsById = await fleetStats(orgId, enabledMiners.map((miner) => miner.id));
 
   const fleet = await Promise.all(
     enabledMiners.map(async (miner, i) => {
@@ -240,6 +314,7 @@ async function buildFleetPayload(orgId: string) {
           poolUrl: live.poolUrl || '',
           source: live.source,
           bestDiff: live.snapshot.bestShare,
+          sessionBestDiff: live.sessionBestDiff,
           lastDiff: live.snapshot.lastDiff,
           diffAccepted: live.snapshot.diffAccepted,
           diffRejected: live.snapshot.diffRejected,
@@ -252,7 +327,7 @@ async function buildFleetPayload(orgId: string) {
         latest = await readLatestTelemetry(miner.id, orgId);
       }
 
-      const stats = await statsFor(orgId, miner.id);
+      const stats = statsById.get(miner.id) ?? EMPTY_STATS;
 
       let profitability = null;
       if (latest) {
@@ -302,6 +377,8 @@ async function buildFleetPayload(orgId: string) {
         coreVoltageMV: live?.coreVoltageMV || undefined,
         fanRpm: fanRpm || undefined,
         uptimeSeconds: live?.uptime || undefined,
+        // Detail par puce de la mesure en cours ; hors ligne, il n'y en a pas.
+        chips: live?.chips ?? null,
         noisedB: noisedB || undefined,
         luck: luck || undefined,
         sparkline24h: stats.sparkline24h,

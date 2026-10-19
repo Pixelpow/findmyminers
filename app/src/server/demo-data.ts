@@ -45,6 +45,16 @@ export const DEMO_FLEET = {
       daysSinceMaintenance: 22,
       stats: { avgHashrate24h: 139.5, avgTemp24h: 67, uptimeRatio: 0.998, totalPoints24h: 48, healthScore: 96 },
       profitability: { dailyNetEur: 2.8, dailyBtc: 0.000042, dailyElecCostEur: 16.1 },
+      // Deux puces, la seconde fait l'essentiel des erreurs (comme un GammaGT).
+      chips: {
+        chips: [
+          { hashrateGHs: 1012.8, domainsGHs: [255.1, 249.3, 251.7, 256.7], errorCount: 532_036 },
+          { hashrateGHs: 959.5, domainsGHs: [228.5, 241.4, 268.0, 221.6], errorCount: 2_172_281 },
+        ],
+        expectedPerChipGHs: 999.6,
+        errorRatePct: 5.31,
+        rejectReasons: [{ message: 'Job not found', count: 4 }],
+      },
     },
     {
       id: 'demo-rack-04a-02',
@@ -78,6 +88,10 @@ export const DEMO_FLEET = {
       daysSinceMaintenance: 15,
       stats: { avgHashrate24h: 138.2, avgTemp24h: 69, uptimeRatio: 0.997, totalPoints24h: 48, healthScore: 94 },
       profitability: { dailyNetEur: 2.6, dailyBtc: 0.000040, dailyElecCostEur: 15.9 },
+      // Quatre puces avec leur temperature (comme un NerdQX), une plus chaude.
+      chips: {
+        chips: [{ tempC: 59.2 }, { tempC: 61.2 }, { tempC: 62.1 }, { tempC: 73.4 }],
+      },
     },
     {
       id: 'demo-rack-04b-12',

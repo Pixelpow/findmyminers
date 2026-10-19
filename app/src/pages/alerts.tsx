@@ -4,18 +4,11 @@ import Link from 'next/link';
 import { Bell, Search, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { formatTime } from '@/lib/format';
 import { exportCsv } from '@/lib/export-csv';
-import { getPollCache, setPollCache } from '@/lib/use-smart-polling';
+import { getPollCache, setPollCache, useSmartPolling } from '@/lib/use-smart-polling';
 import { useT, useLang } from '@/lib/i18n';
 import { InsightsTabs } from '@/components/PageTabs';
-
-type AlertEvent = {
-  ts: number;
-  type: 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'offline' | 'daily-report' | 'maintenance';
-  minerId: string;
-  minerName: string;
-  message: string;
-  resolved?: boolean;
-};
+import { feedItems, feedText, isStale, PROBLEM_TYPES, type AlertEvent } from '@/lib/alert-feed';
+import { clockLabel, distinctNames } from '@/lib/use-fleet-history';
 
 const TYPE_META: Record<string, { label: string; labelEn: string; chip: string; dot: string }> = {
   offline: { label: 'HORS LIGNE', labelEn: 'OFFLINE', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
@@ -23,21 +16,39 @@ const TYPE_META: Record<string, { label: string; labelEn: string; chip: string; 
   'pool-down': { label: 'POOL HS', labelEn: 'POOL DOWN', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   'hashrate-drop': { label: 'HASHRATE', labelEn: 'HASHRATE', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
   anomaly: { label: 'ANOMALIE', labelEn: 'ANOMALY', chip: 'bg-btc-500/10 text-btc-500 border-btc-500/20', dot: 'bg-btc-500 dot-glow-btc' },
+  'chip-errors': { label: 'ERREURS PUCE', labelEn: 'CHIP ERRORS', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
+  'chip-weak': { label: 'PUCE FAIBLE', labelEn: 'WEAK CHIP', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
+  'chip-hot': { label: 'PUCE CHAUDE', labelEn: 'HOT CHIP', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   'daily-report': { label: 'RAPPORT', labelEn: 'REPORT', chip: 'bg-blue-500/10 text-blue-400 border-blue-500/20', dot: 'bg-blue-500' },
   maintenance: { label: 'MAINTENANCE', labelEn: 'MAINTENANCE', chip: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-500 dot-glow-emerald' },
 };
 
 const ALL_TYPES = Object.keys(TYPE_META);
+const CRITICAL_TYPES = new Set(['thermal', 'pool-down', 'offline', 'chip-hot']);
 const ROWS_PER_PAGE = 25;
+
+type FleetNames = { fleet: Array<{ id: string; name: string; ip?: string }> };
 
 export default function AlertsPage() {
   const t = useT();
   const { lang } = useLang();
   const [events, setEvents] = useState<AlertEvent[]>(() => getPollCache<AlertEvent[]>('alerts-history') ?? []);
   const [loading, setLoading] = useState(() => getPollCache('alerts-history') === null);
+  // Heure de la lecture : une alerte sans rappel depuis trop longtemps n'est plus en cours.
+  const [loadedAt, setLoadedAt] = useState(0);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+
+  // Les noms de la flotte departagent les homonymes (« Bitaxe .43 »).
+  const { data: fleetData } = useSmartPolling<FleetNames>(
+    async () => {
+      const res = await fetch('/api/miner/fleet');
+      if (!res.ok) throw new Error('Flotte indisponible');
+      return res.json();
+    },
+    { intervalMs: 60_000, cacheKey: 'fleet' },
+  );
 
   useEffect(() => {
     (async () => {
@@ -47,19 +58,44 @@ export default function AlertsPage() {
         const data = await res.json();
         setPollCache('alerts-history', data.events || []);
         setEvents(data.events || []);
+        setLoadedAt(Date.now());
       } catch { /* ignore */ }
       setLoading(false);
     })();
   }, []);
 
+  /**
+   * Un incident par ligne : les mineurs tombes ensemble et les rappels d'une
+   * meme panne ne s'empilent plus, et les pannes se lisent dans la langue de
+   * l'interface, quelle que soit celle des messages envoyes.
+   */
+  const incidents = useMemo(() => {
+    const names = distinctNames(fleetData?.fleet ?? []);
+    return feedItems(events).map((item) => {
+      const minerNames = item.miners.map((miner) => names.get(miner.id) ?? miner.name);
+      const resolved = PROBLEM_TYPES.has(item.type) && item.resolved;
+      const past = resolved || isStale(item, loadedAt);
+      return { item, minerNames, resolved, past, text: feedText(item, minerNames, { resolved, past }, t) };
+    });
+  }, [events, fleetData, loadedAt, t]);
+
   const filtered = useMemo(() => {
-    let list = events;
-    if (typeFilter) list = list.filter((event) => event.type === typeFilter);
+    let list = incidents;
+    if (typeFilter) list = list.filter((row) => row.item.type === typeFilter);
     if (search) {
       const query = search.toLowerCase();
-      list = list.filter((event) => event.minerName.toLowerCase().includes(query) || event.message.toLowerCase().includes(query));
+      list = list.filter((row) => row.minerNames.some((name) => name.toLowerCase().includes(query))
+        || row.text.toLowerCase().includes(query)
+        || row.item.message.toLowerCase().includes(query));
     }
     return list;
+  }, [incidents, typeFilter, search]);
+
+  // L'export garde chaque envoi : c'est la matiere brute.
+  const exportedEvents = useMemo(() => {
+    const query = search.toLowerCase();
+    return events.filter((event) => (!typeFilter || event.type === typeFilter)
+      && (!query || event.minerName.toLowerCase().includes(query) || event.message.toLowerCase().includes(query)));
   }, [events, typeFilter, search]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ROWS_PER_PAGE));
@@ -68,13 +104,12 @@ export default function AlertsPage() {
 
   const typeCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const event of events) counts[event.type] = (counts[event.type] || 0) + 1;
+    for (const row of incidents) counts[row.item.type] = (counts[row.item.type] || 0) + 1;
     return counts;
-  }, [events]);
+  }, [incidents]);
 
-  const criticalCount = events.filter((event) => event.type === 'thermal' || event.type === 'pool-down' || event.type === 'offline').length;
-  const resolvedCount = events.filter((event) => event.resolved).length;
-  const unresolvedCount = Math.max(events.length - resolvedCount, 0);
+  const criticalCount = incidents.filter((row) => CRITICAL_TYPES.has(row.item.type)).length;
+  const ongoingCount = incidents.filter((row) => PROBLEM_TYPES.has(row.item.type) && !row.past).length;
 
   return (
     <>
@@ -84,27 +119,27 @@ export default function AlertsPage() {
 
       <p className="page-intro">
         {t(
-          'Tout ce qui est arrivé à ta flotte : pannes, surchauffes, chutes de hashrate, pool injoignable. Clique sur un type pour filtrer.',
-          'Everything that happened to your fleet: failures, overheating, hashrate drops, unreachable pool. Click a type to filter.',
+          'Tout ce qui est arrivé à ta flotte, un incident par ligne : une panne de plusieurs mineurs et ses rappels tiennent ensemble. Clique sur un type pour filtrer.',
+          'Everything that happened to your fleet, one incident per line: an outage of several miners and its reminders stay together. Click a type to filter.',
         )}
       </p>
 
       {/* Dense KPI Row */}
       <section className="grid grid-cols-3 gap-4 stagger">
         <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-          <div className="kicker mb-3">{t('Événements critiques', 'Critical events')}</div>
+          <div className="kicker mb-3">{t('Incidents critiques', 'Critical incidents')}</div>
           <div className={`font-mono text-3xl font-bold tracking-tight ${criticalCount > 0 ? 'text-rose-500 glow-rose' : 'text-slate-100'}`}>{criticalCount}</div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Incidents thermiques & pool', 'Thermal & pool incidents')}</div>
+          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Pannes, surchauffes et pool', 'Outages, overheating and pool')}</div>
         </div>
         <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-          <div className="kicker mb-3">{t('À traiter', 'To handle')}</div>
-          <div className="font-mono text-3xl text-slate-100 font-bold tracking-tight">{unresolvedCount}</div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Événements à examiner', 'Events to review')}</div>
+          <div className="kicker mb-3">{t('En cours', 'Ongoing')}</div>
+          <div className={`font-mono text-3xl font-bold tracking-tight ${ongoingCount > 0 ? 'text-amber-400' : 'text-slate-100'}`}>{ongoingCount}</div>
+          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Pas encore revenus à la normale', 'Not back to normal yet')}</div>
         </div>
         <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-          <div className="kicker mb-3">{t('Total événements', 'Total events')}</div>
-          <div className="font-mono text-3xl text-slate-100 font-bold tracking-tight">{events.length}</div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('1000 derniers enregistrements', 'Last 1000 records')}</div>
+          <div className="kicker mb-3">{t('Incidents', 'Incidents')}</div>
+          <div className="font-mono text-3xl text-slate-100 font-bold tracking-tight">{incidents.length}</div>
+          <div className="text-[11px] font-mono text-slate-500 mt-2">{t(`Regroupent ${events.length} envois`, `Grouping ${events.length} sends`)}</div>
         </div>
       </section>
 
@@ -123,7 +158,7 @@ export default function AlertsPage() {
                   : 'bg-white/[0.02] text-slate-500 border-white/5 hover:text-slate-300'
               }`}
             >
-              {t('TOUS', 'ALL')} ({events.length})
+              {t('TOUS', 'ALL')} ({incidents.length})
             </button>
             {ALL_TYPES.map((type) => {
               const meta = TYPE_META[type];
@@ -157,11 +192,11 @@ export default function AlertsPage() {
             <button
               type="button"
               onClick={() => exportCsv(
-                filtered.map((e) => ({ time: new Date(e.ts).toISOString(), type: e.type, miner: e.minerName, message: e.message })),
+                exportedEvents.map((e) => ({ time: new Date(e.ts).toISOString(), type: e.type, miner: e.minerName, message: e.message })),
                 'alerts-export.csv',
                 [{ key: 'time', label: 'Time' }, { key: 'type', label: 'Type' }, { key: 'miner', label: 'Miner' }, { key: 'message', label: 'Message' }],
               )}
-              disabled={filtered.length === 0}
+              disabled={exportedEvents.length === 0}
               className="focus-ring text-xs font-semibold px-3 py-1.5 rounded bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50 flex items-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5" /> {t('Exporter CSV', 'Export CSV')}
@@ -201,21 +236,29 @@ export default function AlertsPage() {
             </div>
           ) : (
             <div className="divide-y divide-white/[0.03]">
-              {paginated.map((event, index) => {
-                const meta = TYPE_META[event.type] || TYPE_META.anomaly;
+              {paginated.map(({ item, minerNames, resolved, past, text }) => {
+                const meta = TYPE_META[item.type] || TYPE_META.anomaly;
+                const sinceDay = new Date(item.since).toDateString() !== new Date(item.ts).toDateString();
                 return (
-                  <div key={`${event.ts}-${index}`} className="flex gap-3 py-3">
-                    <div className="mt-1.5"><div className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} /></div>
+                  <div key={item.key} className="flex gap-3 py-3">
+                    <div className="mt-1.5"><div className={`w-1.5 h-1.5 rounded-full ${past ? 'bg-slate-600' : meta.dot}`} /></div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <span className="text-sm font-sans font-semibold text-slate-200">{event.minerName}</span>
-                        <span className={`text-[11px] font-mono font-semibold border px-1 py-0.5 rounded ${meta.chip}`}>{t(meta.label, meta.labelEn)}</span>
-                        {event.resolved && (
+                        <span className="text-sm font-sans font-semibold text-slate-200">
+                          {minerNames.length > 1 ? t(`${minerNames.length} mineurs`, `${minerNames.length} miners`) : minerNames[0]}
+                        </span>
+                        <span className={`text-[11px] font-mono font-semibold border px-1 py-0.5 rounded ${past ? 'bg-white/[0.03] text-slate-400 border-white/10' : meta.chip}`}>{t(meta.label, meta.labelEn)}</span>
+                        {resolved && (
                           <span className="text-[11px] font-mono font-semibold border px-1 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border-emerald-500/20">{t('RÉSOLU', 'RESOLVED')}</span>
                         )}
-                        <span className="text-[11px] text-slate-500 font-mono ml-auto shrink-0">{formatTime(event.ts, lang)}</span>
+                        <span className="text-[11px] text-slate-500 font-mono ml-auto shrink-0">{formatTime(item.ts, lang)}</span>
                       </div>
-                      <p className="text-xs text-slate-400 font-sans m-0">{event.message}</p>
+                      <p className={`text-xs font-sans m-0 ${past ? 'text-slate-500' : 'text-slate-400'}`}>{text}</p>
+                      {item.sends > 1 && (
+                        <p className="mt-0.5 text-[11px] text-slate-500 m-0">
+                          {t(`Signalé ${sinceDay ? 'le' : 'à'} ${clockLabel(item.since, lang, sinceDay)}, puis rappelé ${item.sends - 1} fois`, `Reported ${sinceDay ? 'on' : 'at'} ${clockLabel(item.since, lang, sinceDay)}, then reminded ${item.sends - 1} time${item.sends > 2 ? 's' : ''}`)}
+                        </p>
+                      )}
                     </div>
                   </div>
                 );

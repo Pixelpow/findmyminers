@@ -27,6 +27,11 @@ export type EnergyReport = {
     discountPct: number;
     /** Heures creuses supposees de 22 h a 6 h (elles varient selon le contrat). */
     offPeakAssumed: boolean;
+    /**
+     * Tarif « Tempo, arret les jours rouges » sans la veille des jours rouges :
+     * le prix moyen affiche suppose un arret qui ne se fera pas.
+     */
+    redDayIdleMissing: boolean;
   };
   /** Depuis minuit (heure locale du serveur). */
   today: EnergyTotals & { from: number };
@@ -205,12 +210,24 @@ async function buildReport(orgId: string, config: DashboardConfig, settings: Pri
       offerEn: listed && tariff ? `${tariff.provider} ${tariff.offerEn}` : 'Entered price',
       discountPct: listed ? settings.discountPct : 0,
       offPeakAssumed: tariff?.id === 'edf-hphc',
+      redDayIdleMissing: redDayIdleMissing(config),
     },
     today: { ...today, from: todayStart },
     month: { ...month, from: monthStart },
     miners,
     computedAt: now,
   };
+}
+
+/**
+ * Le tarif « Tempo, arret les jours rouges » compte sur la veille des jours
+ * rouges (Automatisation). Sans elle, la flotte mine au prix rouge, jusqu'a
+ * 0,73 €/kWh en heures pleines, de novembre a mars.
+ */
+export function redDayIdleMissing(config: DashboardConfig): boolean {
+  if (config.profitability.tariffId !== 'edf-tempo-pause-rouge') return false;
+  const tempo = config.minerPower?.tempo;
+  return !(tempo?.enabled && (!tempo.colours?.length || tempo.colours.includes('rouge')));
 }
 
 const REPORT_TTL_MS = 60_000;
@@ -226,7 +243,8 @@ export async function getEnergyReport(orgId: string): Promise<EnergyReport> {
   const config = await readDashboardConfig(orgId);
   const settings = priceSettings(config);
   const signature = `${settings.tariffId ?? ''}|${settings.discountPct}|${settings.customEurKwh}`;
-  const key = `${orgId}|${signature}`;
+  // La veille Tempo activee doit faire disparaitre l'avertissement tout de suite.
+  const key = `${orgId}|${signature}|${redDayIdleMissing(config) ? 'red-missing' : 'ok'}`;
   const cached = reports.get(key);
   if (cached && Date.now() - cached.at < REPORT_TTL_MS) return cached.report;
   let pending = reportsInFlight.get(key);
@@ -267,7 +285,7 @@ export function buildDemoEnergyReport(
     addTotals(month, minerMonth);
   }
   return {
-    tariff: { id: 'edf-base', offer: 'EDF Tarif Bleu — option Base', offerEn: 'EDF Tarif Bleu — Base option', discountPct: 0, offPeakAssumed: false },
+    tariff: { id: 'edf-base', offer: 'EDF Tarif Bleu — option Base', offerEn: 'EDF Tarif Bleu — Base option', discountPct: 0, offPeakAssumed: false, redDayIdleMissing: false },
     today: { ...today, from: todayStart },
     month: { ...month, from: monthStart },
     miners,

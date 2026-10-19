@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
+import Link from 'next/link';
 import { Download, Upload, Wallet, Plus, Trash2, Settings2, Bot, ShieldAlert, Zap, Bell, Languages, Info, TrendingUp, MessageSquare, Send, Thermometer, Palette, Check } from 'lucide-react';
 import { useToast } from '@/components/ToastProvider';
 import { useLang } from '@/lib/i18n';
@@ -9,6 +10,7 @@ import { notifyConfigChanged } from '@/lib/use-smart-polling';
 import PageTabs from '@/components/PageTabs';
 import { THEMES, useTheme } from '@/lib/theme';
 import { SettingSection, Switch, SaveBar, Hint } from '@/components/ui';
+import { TEMP_CRIT_C } from '@/lib/temperature';
 
 /** Canaux et seuils d'alerte tels qu'édités dans l'onglet Notifications. */
 type AlertsForm = {
@@ -23,7 +25,7 @@ type AlertsForm = {
 
 const DEFAULT_ALERTS: AlertsForm = {
   webhookUrl: '', telegramBotToken: '', telegramChatId: '',
-  thermalThresholdC: 90, hashrateDropPct: 70, reportHourLocal: 9,
+  thermalThresholdC: 75, hashrateDropPct: 70, reportHourLocal: 9,
 };
 
 type SettingsTab = 'general' | 'energy' | 'notifications' | 'wallets' | 'agent';
@@ -81,6 +83,8 @@ export default function SettingsPage() {
   const [restoring, setRestoring] = useState(false);
   const [showProfitability, setShowProfitability] = useState(false);
   const [tariffId, setTariffId] = useState('custom');
+  // La veille des jours rouges est-elle active ? (null : pas encore lu)
+  const [tempoRedIdle, setTempoRedIdle] = useState<boolean | null>(null);
   const [tariffDiscount, setTariffDiscount] = useState('0');
   const [customEurKwh, setCustomEurKwh] = useState('0.25');
   const [savingTariff, setSavingTariff] = useState(false);
@@ -203,13 +207,15 @@ export default function SettingsPage() {
             webhookUrl: config.alerts.webhookUrl || '',
             telegramBotToken: config.alerts.telegramBotToken || '',
             telegramChatId: config.alerts.telegramChatId || '',
-            thermalThresholdC: Number(config.alerts.thermalThresholdC) || 90,
+            thermalThresholdC: Number(config.alerts.thermalThresholdC) || 75,
             hashrateDropPct: Math.round((Number(config.alerts.hashrateDropRatio) || 0.7) * 100),
             reportHourLocal: Number.isFinite(Number(config.alerts.reportHourLocal)) ? Number(config.alerts.reportHourLocal) : 9,
           };
           setAlertsForm(loadedAlerts);
           setSavedAlerts(loadedAlerts);
         }
+        const tempo = config.minerPower?.tempo;
+        setTempoRedIdle(Boolean(tempo?.enabled && (!tempo.colours?.length || tempo.colours.includes('rouge'))));
         if (config.profitability) {
           setTariffId(config.profitability.tariffId || 'custom');
           setTariffDiscount(String(config.profitability.tariffDiscountPct ?? 0));
@@ -694,6 +700,22 @@ export default function SettingsPage() {
                   </select>
                 </label>
 
+                {/* Ce tarif suppose l'arret les jours rouges : le prix moyen
+                    ci-dessous n'est vrai que si la veille Tempo est active. */}
+                {tariffId === 'edf-tempo-pause-rouge' && tempoRedIdle === false && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2.5 text-[12.5px] text-amber-200">
+                    <span className="flex-1 min-w-[14rem]">
+                      {t(
+                        'Ce tarif suppose que la flotte s’arrête les jours rouges, mais la veille Tempo n’est pas activée : de novembre à mars, elle minerait au prix rouge (jusqu’à €0.73/kWh).',
+                        'This tariff assumes the fleet stops on red days, but Tempo idle is not on: from November to March it would mine at the red price (up to €0.73/kWh).',
+                      )}
+                    </span>
+                    <Link href="/automation" className="focus-ring px-3 py-1.5 rounded border border-amber-500/40 text-amber-200 hover:bg-amber-500/10 transition-colors">
+                      {t('L’activer dans Automatisation', 'Turn it on in Automation')} →
+                    </Link>
+                  </div>
+                )}
+
                 {selectedTariff && selectedTariff.id !== 'custom' && (
                   <label className="grid gap-1.5">
                     <span className="text-[12.5px] text-slate-400">{t('Remise fournisseur sur le kWh (%)', 'Supplier discount on the kWh (%)')}</span>
@@ -892,6 +914,23 @@ export default function SettingsPage() {
                   />
                   <span className="text-[12px] text-slate-500">{t('Les puces d’un ASIC supportent en général jusqu’à 85–90 °C ; un Bitaxe préfère rester sous 70 °C.', 'ASIC chips usually handle up to 85–90 °C; a Bitaxe prefers to stay under 70 °C.')}</span>
                 </label>
+                {alertsForm.thermalThresholdC > TEMP_CRIT_C && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2 text-[12.5px] text-amber-200">
+                    <span className="flex-1 min-w-[14rem]">
+                      {t(
+                        `À ${alertsForm.thermalThresholdC} °C, l’alerte arrive tard : l’application juge une puce critique dès ${TEMP_CRIT_C} °C, et son garde-fou d’overclock ramène les Bitaxe et NerdQAxe sous ce seuil.`,
+                        `At ${alertsForm.thermalThresholdC} °C the alert comes late: the app treats a chip as critical from ${TEMP_CRIT_C} °C, and its overclock guard brings Bitaxe and NerdQAxe back under it.`,
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAlertsForm((f) => ({ ...f, thermalThresholdC: TEMP_CRIT_C }))}
+                      className="focus-ring shrink-0 rounded-md border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-[12px] font-semibold text-amber-100 hover:bg-amber-400/20"
+                    >
+                      {t(`Passer le seuil à ${TEMP_CRIT_C} °C`, `Set the threshold to ${TEMP_CRIT_C} °C`)}
+                    </button>
+                  </div>
+                )}
                 <label className="grid gap-2">
                   <span className="flex items-center justify-between gap-3 text-[13px] text-slate-300">
                     {t('Chute de hashrate', 'Hashrate drop')}

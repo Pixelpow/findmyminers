@@ -62,6 +62,8 @@ export const axeosDriver: MinerDriver = {
       frequencyMHz: result.frequencyMHz || undefined,
       coreVoltageMV: result.coreVoltageMV || undefined,
       uptime: result.uptime || undefined,
+      sessionBestDiff: result.sessionBestDiff,
+      chips: result.chips,
     };
   },
 

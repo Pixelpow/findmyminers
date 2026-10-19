@@ -141,7 +141,9 @@ const defaultConfig: DashboardConfig = {
     webhookUrl: process.env.ALERT_WEBHOOK_URL,
     telegramBotToken: process.env.ALERT_TELEGRAM_BOT_TOKEN,
     telegramChatId: process.env.ALERT_TELEGRAM_CHAT_ID,
-    thermalThresholdC: Number(process.env.ALERT_TEMP_THRESHOLD_C ?? 90),
+    // Seuil critique de l'application (lib/temperature) : a 90 °C, l'alerte
+    // arrivait bien apres le bridage des Bitaxe et NerdQAxe.
+    thermalThresholdC: Number(process.env.ALERT_TEMP_THRESHOLD_C ?? 75),
     hashrateDropRatio: Number(process.env.ALERT_HASHRATE_DROP_RATIO ?? 0.7),
     anomalyDropRatio: 0.5,
     reportHourLocal: 9,

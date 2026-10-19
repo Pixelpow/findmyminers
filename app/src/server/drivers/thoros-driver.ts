@@ -23,6 +23,7 @@
 import { normaliseName } from './device-names';
 import { httpGetJson, httpJsonRequest, DEFAULT_HTTP_TIMEOUT_MS } from './transport';
 import type { DriverActionName, MinerDriver, MinerIdentity, PollResult } from './types';
+import type { ChipReport } from '@/lib/chip-health';
 
 const DEFAULT_THOROS_PORT = 80;
 
@@ -38,6 +39,35 @@ function unwrap(payload: unknown): Record<string, unknown> | null {
 function num(value: unknown): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Compteurs d'erreurs de ThorOS, sous les noms que la fiche mineur traduit. */
+const THOR_ERROR_COUNTERS: Array<[string, string]> = [
+  ['hwNumber', 'hardware'],
+  ['nonce_mismatch_errors', 'nonceMismatch'],
+  ['uart_crc_errors', 'uartCrc'],
+  ['queue_drop_errors', 'queueDrop'],
+  ['duplicate_share_errors', 'duplicate'],
+  ['low_diff_errors', 'lowDiff'],
+  ['stale_share_errors', 'stale'],
+];
+
+/**
+ * ThorOS ne mesure rien par puce, mais compte ses erreurs en detail. Le taux :
+ * nonces faux sur nonces renvoyes par la puce, depuis le demarrage.
+ */
+function thorChipReport(miner: Record<string, unknown>): ChipReport | undefined {
+  const errorCounters: Record<string, number> = {};
+  for (const [field, name] of THOR_ERROR_COUNTERS) {
+    if (miner[field] !== undefined) errorCounters[name] = num(miner[field]);
+  }
+  const nonces = num(miner.nonceNumber);
+  if (!Object.keys(errorCounters).length && !nonces) return undefined;
+  return {
+    chips: [],
+    errorRatePct: nonces > 0 ? Math.round((num(miner.hwNumber) / nonces) * 10_000) / 100 : undefined,
+    errorCounters,
+  };
 }
 
 /** Extrait le wallet d'un worker « wallet.nom-du-worker ». */
@@ -139,6 +169,7 @@ export const thorosDriver: MinerDriver = {
       // `core_voltage_actual` est en volts, le reste de l'app attend des mV.
       coreVoltageMV: num(miner.core_voltage_actual) ? Math.round(num(miner.core_voltage_actual) * 1000) : undefined,
       uptime: num(status.uptime_seconds) || undefined,
+      chips: thorChipReport(miner),
     };
   },
 

@@ -1,5 +1,6 @@
 import {
   appendTelemetryPoint,
+  readFirstTelemetryTs,
   readLatestTelemetryPoint,
   readRecentTelemetryPoints,
   readTelemetryPoints,
@@ -46,6 +47,11 @@ export async function readTelemetrySince(minerId: string, orgId: string, sinceTs
 /** Les `limit` derniers points. */
 export async function readRecentTelemetry(minerId: string, orgId: string, limit: number): Promise<MinerSnapshot[]> {
   return readRecentTelemetryPoints(orgId || 'public', minerId, limit);
+}
+
+/** Date de la premiere mesure encore conservee d'un mineur, ou null. */
+export function readFirstTelemetry(minerId: string, orgId: string): number | null {
+  return readFirstTelemetryTs(orgId || 'public', minerId);
 }
 
 /** Le dernier point connu, ou null. */

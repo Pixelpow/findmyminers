@@ -1,8 +1,9 @@
-import { appendAlertEventRow, readAlertEventRows, resolveAlertEventRows } from './app-store-db';
+import { appendAlertEventRow, readAlertEventRows, readLastAlertEventTs, resolveAlertEventRows } from './app-store-db';
 
 export type AlertEvent = {
   ts: number;
-  type: 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'offline' | 'daily-report' | 'maintenance';
+  type: 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'offline' | 'daily-report' | 'maintenance'
+    | 'chip-errors' | 'chip-weak' | 'chip-hot';
   minerId: string;
   minerName: string;
   message: string;
@@ -12,6 +13,11 @@ export type AlertEvent = {
 export async function readAlertHistory(orgId = 'public'): Promise<AlertEvent[]> {
   const effectiveOrgId = orgId || 'public';
   return readAlertEventRows(effectiveOrgId);
+}
+
+/** Dernier envoi d'un type d'alerte, ou null : survit aux redemarrages. */
+export async function lastAlertAt(orgId: string, type: AlertEvent['type']): Promise<number | null> {
+  return readLastAlertEventTs(orgId || 'public', type);
 }
 
 export async function appendAlertEvent(event: AlertEvent, orgId = 'public'): Promise<void> {

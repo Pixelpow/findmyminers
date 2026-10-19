@@ -417,12 +417,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <Link href="/dashboard" className="focus-ring flex items-center gap-2.5 shrink-0 rounded xl:justify-self-start">
-              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            {/* Sur telephone, si la place manque (serveur hors ligne, libelle
+                long), le nom se raccourcit plutot que de pousser l'heure hors
+                de l'ecran. */}
+            <Link href="/dashboard" className="focus-ring flex items-center gap-2.5 min-w-0 rounded xl:justify-self-start">
+              <svg width="22" height="22" viewBox="0 0 24 24" className="shrink-0" aria-hidden="true">
                 <rect x="2" y="2" width="20" height="20" rx="5" fill="none" stroke="var(--accent)" strokeWidth="2" />
                 <path d="M6 15l4-4 3 3 5-6" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              <span className="text-[15px] font-semibold text-slate-100">FindMyMiners</span>
+              <span className="text-[15px] font-semibold text-slate-100 truncate">FindMyMiners</span>
             </Link>
             <span className="hidden sm:block xl:hidden text-[13px] text-slate-400 truncate">{pageTitle}</span>
             <h1 className="sr-only">{pageTitle}</h1>
@@ -449,11 +452,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 {t('Paramètres', 'Settings')}
               </Link>
             </nav>
-            <div className="ml-auto xl:justify-self-end flex items-center gap-4 text-[12px] text-slate-400 whitespace-nowrap">
+            <div className="ml-auto xl:justify-self-end shrink-0 flex items-center gap-4 text-[12px] text-slate-400 whitespace-nowrap">
               {backendDown && (
                 <span className="inline-flex items-center gap-1.5 text-rose-400">
                   <span className="w-2 h-2 rounded-full bg-rose-500" aria-hidden="true" />
-                  {t('Serveur hors ligne', 'Server offline')}
+                  <span className="sm:hidden">{t('Serveur HS', 'Server down')}</span>
+                  <span className="hidden sm:inline">{t('Serveur hors ligne', 'Server offline')}</span>
                 </span>
               )}
               {crypto?.btcPriceEur !== undefined && (
@@ -477,11 +481,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   ? t(`${alertsBadge} alerte${alertsBadge > 1 ? 's' : ''}`, `${alertsBadge} alert${alertsBadge > 1 ? 's' : ''}`)
                   : t('Aucune alerte', 'No alerts')}
               </Link>
+              {/* Sous 640 px, la deconnexion reste dans le menu (tiroir) : ses
+                  24 px faisaient deborder la barre et couper l'heure. */}
               {authUser && (
                 <button
                   type="button"
                   onClick={logout}
-                  className="focus-ring p-1 rounded text-slate-500 hover:text-slate-200"
+                  className="focus-ring hidden sm:block p-1 rounded text-slate-500 hover:text-slate-200"
                   aria-label={t('Déconnexion', 'Log out')}
                   title={t('Déconnexion', 'Log out')}
                 >
