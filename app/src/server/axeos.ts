@@ -141,7 +141,9 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
     const rawModel = String(info.deviceModel || '').trim();
     const hostname = String(info.hostname || '').trim();
     const boardVersion = String(info.boardVersion || '').trim();
-    const firmware = String(info.axeOSVersion || info.version || '').trim();
+    // La version du firmware ; axeOSVersion est celle de l'interface, qui vaut
+    // « Unified » depuis AxeOS 2.15 (interface incluse dans le firmware).
+    const firmware = String(info.version || info.axeOSVersion || '').trim();
     const chipType = String(info.ASICModel || '').trim();
     const model = normaliseName(rawModel, hostname, boardVersion, firmware)
       || rawModel || hostname || 'AxeOS';

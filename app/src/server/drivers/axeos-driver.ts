@@ -30,7 +30,8 @@ export const axeosDriver: MinerDriver = {
     const rawModel = String(info.deviceModel || '').trim();
     const hostname = String(info.hostname || '').trim();
     const boardVersion = String(info.boardVersion || '').trim();
-    const firmware = String(info.axeOSVersion || info.version || '').trim();
+    // Version du firmware, pas celle de l'interface (« Unified » depuis AxeOS 2.15).
+    const firmware = String(info.version || info.axeOSVersion || '').trim();
     const chipType = String(info.ASICModel || '').trim();
     const model = normaliseName(rawModel, hostname, boardVersion, firmware) || rawModel || hostname || 'AxeOS';
 
