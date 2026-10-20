@@ -7,6 +7,7 @@
  * Analyse), où chaque onglet est un lien. Défile horizontalement sur
  * téléphone plutôt que de passer à la ligne.
  */
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Bell, Lightbulb } from 'lucide-react';
@@ -33,8 +34,38 @@ export default function PageTabs<Id extends string>({
   /** À rendre unique si deux barres d'onglets cohabitent sur la même page. */
   layoutId?: string;
 }) {
+  // Sur téléphone la barre défile, sa barre de défilement masquée : le bord
+  // qui cache encore des onglets s'estompe (classes more-left / more-right).
+  const bar = useRef<HTMLDivElement | null>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  useEffect(() => {
+    const element = bar.current;
+    if (!element) return;
+    const update = () => {
+      const left = element.scrollLeft > 2;
+      const right = element.scrollLeft + element.clientWidth < element.scrollWidth - 2;
+      setMore((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    element.addEventListener('scroll', update, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', update);
+    };
+  }, []);
+
+  // L'onglet actif est amené dans la barre, sans faire défiler la page.
+  useEffect(() => {
+    const element = bar.current;
+    const current = element?.querySelector<HTMLElement>('.is-active');
+    if (!element || !current) return;
+    const target = current.offsetLeft - (element.clientWidth - current.offsetWidth) / 2;
+    element.scrollTo({ left: Math.max(0, target) });
+  }, [active, tabs.length]);
+
   return (
-    <div role="tablist" className="page-tabs">
+    <div ref={bar} role="tablist" className={`page-tabs ${more.left ? 'more-left' : ''} ${more.right ? 'more-right' : ''}`}>
       {tabs.map((tab) => {
         const isActive = tab.id === active;
         const content = (

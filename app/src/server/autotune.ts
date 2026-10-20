@@ -135,6 +135,8 @@ const SETTLE_MS = AUTOTUNE_TIMING.settleMin * 60_000;
 const SETTLE_REBOOT_MS = AUTOTUNE_TIMING.settleRebootMin * 60_000;
 const MEASURE_MS = AUTOTUNE_TIMING.measureMin * 60_000;
 const MIN_SAMPLES = 8;
+/** Objectif du test, pour le journal en français. */
+const GOAL_FR: Record<AutotuneGoal, string> = { efficiency: 'efficacité', balanced: 'équilibre', hashrate: 'hashrate' };
 const OFFLINE_LIMIT_MS = 3 * 60_000;
 const OFFLINE_LIMIT_REBOOT_MS = 5 * 60_000;
 const STABLE_RATIO = 0.94;
@@ -416,6 +418,14 @@ async function logEnd(job: AutotuneJob): Promise<void> {
     : job.state === 'cancelled'
       ? `Auto-tune cancelled${original ? `: original settings ${original} restored` : ''}.`
       : `Auto-tune stopped: ${job.reasonEn || 'unknown reason'}`;
+  // Le journal de la fiche l'affiche en français quand l'interface l'est.
+  const messageFr = job.state === 'done' && job.best
+    ? job.best.isOriginal
+      ? `Réglage auto terminé : le réglage actuel ${original} reste le meilleur.`
+      : `Réglage auto terminé : meilleur point ${job.best.freqMHz} MHz / ${job.best.applyVoltageMV} mV (${job.best.hashrateTHs.toFixed(2)} TH/s, ${job.best.jth.toFixed(1)} J/TH). Réglage d’origine ${original} remis ; applique-le depuis Overclock.`
+    : job.state === 'cancelled'
+      ? `Réglage auto annulé${original ? ` : réglage d’origine ${original} remis` : ''}.`
+      : `Réglage auto arrêté : ${job.reason || 'raison inconnue'}`;
   await appendMinerEvent({
     ts: Date.now(),
     type: 'autotune',
@@ -424,6 +434,7 @@ async function logEnd(job: AutotuneJob): Promise<void> {
     minerId: job.minerId,
     minerName: job.minerName,
     message,
+    metadata: { messageFr },
   }, job.orgId).catch(() => {});
 }
 
@@ -633,6 +644,7 @@ export async function startAutotune(args: {
     minerId: miner.id,
     minerName: miner.name,
     message: `Auto-tune started (${goal}, ${spec.label}, power limit ${powerLimitW} W).`,
+    metadata: { messageFr: `Réglage auto lancé (${GOAL_FR[goal]}, ${spec.label}, limite ${powerLimitW} W).` },
   }, orgId).catch(() => {});
   return { minerId: miner.id, ok: true };
 }

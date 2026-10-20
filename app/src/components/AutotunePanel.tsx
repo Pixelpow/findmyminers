@@ -9,6 +9,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { FlaskConical, Play, X, Check, Trash2, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { useSmartPolling } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
+import { useDialog } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 import { fmtHash } from '@/lib/format';
 import {
@@ -198,6 +199,7 @@ export default function AutotunePanel({
   const [goal, setGoal] = useState<AutotuneGoal>('efficiency');
   const [limits, setLimits] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
+  const confirmDialog = useDialog<HTMLDivElement>(confirming);
   const [busy, setBusy] = useState(false);
 
   const jobByMiner = useMemo(() => new Map(jobs.map((job) => [job.minerId, job])), [jobs]);
@@ -411,10 +413,18 @@ export default function AutotunePanel({
       {confirming && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" data-modal-overlay onClick={() => setConfirming(false)}>
           <div className="absolute inset-0 bg-obsidian-950/70 backdrop-blur-sm" />
-          <div className="relative w-full max-w-lg nova-glass rounded-2xl p-6" onClick={(event) => event.stopPropagation()}>
+          <div
+            ref={confirmDialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="autotune-confirm-title"
+            tabIndex={-1}
+            className="relative w-full max-w-lg nova-glass rounded-2xl p-6 focus:outline-none"
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="flex items-center gap-2 mb-2">
               <FlaskConical className="w-5 h-5 text-btc-500" />
-              <h3 className="text-base font-semibold text-slate-100">{t('Lancer le réglage auto', 'Start auto-tune')}</h3>
+              <h3 id="autotune-confirm-title" className="text-base font-semibold text-slate-100">{t('Lancer le réglage auto', 'Start auto-tune')}</h3>
               <button type="button" onClick={() => setConfirming(false)} className="ml-auto p-1 text-slate-500 hover:text-slate-200" aria-label={t('Fermer', 'Close')}><X className="w-4 h-4" /></button>
             </div>
             <p className="text-[13px] text-slate-400 mb-3 leading-relaxed">

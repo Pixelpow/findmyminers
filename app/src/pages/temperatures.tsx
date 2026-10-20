@@ -5,7 +5,7 @@ import { OctagonAlert, TriangleAlert } from 'lucide-react';
 import { useSmartPolling } from '@/lib/use-smart-polling';
 import { useLang } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme';
-import { TempValue } from '@/components/charts';
+import { TempValue, useTouchTips } from '@/components/charts';
 import {
   RANGE_OPTIONS,
   bucketLabel,
@@ -84,8 +84,9 @@ function axisLabels(history: FleetHistory, lang: 'fr' | 'en'): string[] {
 
 /**
  * Matrice mineurs × tranches de temps : une case par tranche, sa couleur dit
- * la valeur, son infobulle la donne exactement. Les trous de mesure restent
- * des cases vides, et les reglages sont reportes en traits verticaux.
+ * la valeur, son infobulle (survol, ou toucher) la donne exactement. Les trous
+ * de mesure restent des cases vides, et les reglages sont reportes en traits
+ * verticaux.
  */
 function HeatMatrix({
   history,
@@ -108,6 +109,7 @@ function HeatMatrix({
   markers: Array<{ ts: number; label: string; title: string }>;
   lang: 'fr' | 'en';
 }) {
+  const [tipHandlers, tipBubble] = useTouchTips();
   const columns = history.buckets.length;
   const labels = axisLabels(history, lang);
   const span = history.to - history.from;
@@ -126,9 +128,12 @@ function HeatMatrix({
   const at = (ts: number) => ((ts - history.from) / span) * 100;
 
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" {...tipHandlers}>
+      {tipBubble}
+      {/* Sous 640 px, noms plus étroits (le nom entier reste au toucher) :
+          les cases passent d'environ 3 à 7 px de large. */}
       <div className="flex gap-3 min-w-[760px] pb-1">
-        <div className="w-[150px] shrink-0">
+        <div className="w-[96px] sm:w-[150px] shrink-0">
           <div className="h-[22px]" />
           <div className="flex flex-col gap-[2px]">
             {rows.map((row) => (
@@ -149,7 +154,7 @@ function HeatMatrix({
                 <span
                   key={`${row.id}-${history.buckets[i]}`}
                   title={cellTitle(row, i)}
-                  className={`block h-[26px] rounded-[3px] hover:outline hover:outline-2 hover:outline-slate-100 hover:relative hover:z-10 ${value == null ? 'border border-white/10' : ''}`}
+                  className={`block h-[26px] rounded-[3px] hover:outline hover:outline-2 hover:outline-slate-100 hover:relative hover:z-10 data-tip:outline data-tip:outline-2 data-tip:outline-slate-100 data-tip:relative data-tip:z-10 ${value == null ? 'border border-white/10' : ''}`}
                   style={value == null ? undefined : { background: color(row, value) }}
                 />
               )))}
@@ -334,7 +339,7 @@ export default function TemperaturesPage() {
   return (
     <>
       <Head>
-        <title>{t('Températures', 'Temperatures')} · FindMyMiners</title>
+        <title>{`${t('Températures', 'Temperatures')} · FindMyMiners`}</title>
       </Head>
 
       <div className="space-y-6">
@@ -405,7 +410,12 @@ export default function TemperaturesPage() {
             <div>
               <div className="kicker">{t('Matrice thermique', 'Heat matrix')} · {rangeText}</div>
               <h2 className="panel-title">{t('Température des puces', 'Chip temperature')}</h2>
-              <div className="mt-1 text-[12px] text-slate-500">{t('Une case par tranche de temps · survolez une case pour sa valeur', 'One cell per time slice · hover a cell for its value')}</div>
+              <div className="mt-1 text-[12px] text-slate-500">
+                {t('Une case par tranche de temps', 'One cell per time slice')}
+                {/* Sans survol possible (ecran tactile), la case se touche. */}
+                <span className="[@media(hover:none)]:hidden">{t(' · survolez une case pour sa valeur', ' · hover a cell for its value')}</span>
+                <span className="hidden [@media(hover:none)]:inline">{t(' · touchez une case pour sa valeur', ' · tap a cell for its value')}</span>
+              </div>
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-5 text-[11px] text-slate-500">
               <div aria-hidden="true">
@@ -431,18 +441,21 @@ export default function TemperaturesPage() {
                 color={(_, value) => heatColor(value, light)}
                 cellTitle={(row, i) => `${row.name} · ${bucketLabel(history, i, lang)} · ${row.temps[i] == null ? noData : `${(row.temps[i] as number).toFixed(1)} °C`}`}
                 summaryHeader={
-                  <div className="grid grid-cols-[88px_140px_76px] gap-3">
+                  <div className="grid grid-cols-[88px_76px] sm:grid-cols-[88px_140px_76px] gap-3">
                     <span className="text-right">{t('Maintenant', 'Now')}</span>
-                    <span>{t('Plage · 30 à 80 °C', 'Range · 30 to 80 °C')}</span>
+                    <span className="hidden sm:block">{t('Plage · 30 à 80 °C', 'Range · 30 to 80 °C')}</span>
                     <span className="text-right">{t(`Marge ${TEMP_WARN_C} °C`, `Margin ${TEMP_WARN_C} °C`)}</span>
                   </div>
                 }
                 summary={(row) => {
                   const rowMargin = TEMP_WARN_C - row.peak;
                   return (
-                    <div className="grid grid-cols-[88px_140px_76px] gap-3 items-center tabular-nums text-[13px]">
+                    // Sous 640 px, la jauge « Plage » cède sa place aux cases.
+                    <div className="grid grid-cols-[88px_76px] sm:grid-cols-[88px_140px_76px] gap-3 items-center tabular-nums text-[13px]">
                       <span className="text-right"><TempValue celsius={row.now} decimals={1} /></span>
-                      <RangeBullet row={row} label={t(`${row.name} : de ${row.low.toFixed(0)} à ${row.peak.toFixed(0)} °C sur la période, ${row.now.toFixed(1)} °C maintenant`, `${row.name}: ${row.low.toFixed(0)} to ${row.peak.toFixed(0)} °C over the period, ${row.now.toFixed(1)} °C now`)} />
+                      <span className="hidden sm:block">
+                        <RangeBullet row={row} label={t(`${row.name} : de ${row.low.toFixed(0)} à ${row.peak.toFixed(0)} °C sur la période, ${row.now.toFixed(1)} °C maintenant`, `${row.name}: ${row.low.toFixed(0)} to ${row.peak.toFixed(0)} °C over the period, ${row.now.toFixed(1)} °C now`)} />
+                      </span>
                       <span className={`text-right ${rowMargin <= 2 ? 'font-bold text-amber-400' : 'text-slate-300'}`}>
                         {rowMargin <= 2 && <TriangleAlert className="inline w-3 h-3 mr-1 -mt-0.5" style={{ color: 'var(--warning)' }} aria-hidden="true" />}
                         {rowMargin.toFixed(0)} °C

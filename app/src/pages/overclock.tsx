@@ -4,11 +4,7 @@ import Head from 'next/head';
 import {
   Gauge,
   Cpu,
-  Clock,
-  Plus,
-  Trash2,
   AlertTriangle,
-  Save,
   Zap,
   Wand2,
   X,
@@ -17,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useSmartPolling } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
+import { useDialog } from '@/components/ui';
 import { UndoTuningButton } from '@/components/undo-tuning';
 import { useT } from '@/lib/i18n';
 import { fmtHash } from '@/lib/format';
@@ -90,6 +87,7 @@ export default function OverclockPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [applying, setApplying] = useState(false);
   const [confirmApply, setConfirmApply] = useState(false);
+  const confirmDialog = useDialog<HTMLDivElement>(confirmApply);
   // Dernier reglage annulable, pour revenir en arriere sans retrouver les valeurs.
   const [lastApplied, setLastApplied] = useState<{ batch: string; text: string } | null>(null);
 
@@ -190,7 +188,7 @@ export default function OverclockPage() {
     } finally {
       setApplying(false);
     }
-  }, [selectedMiners, selectedTier, toast]);
+  }, [selectedMiners, selectedTier, toast, t]);
 
   // ---- Réglage manuel (expert) -------------------------------------------
   const freqVoltMiners = useMemo(() => miners.filter((m) => ocSupport(m) === 'freqvolt'), [miners]);
@@ -249,6 +247,10 @@ export default function OverclockPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Échec');
+      // La route répond 200 même si le mineur a refusé le réglage : sans ce
+      // contrôle, un échec s'affichait comme un succès.
+      const result = (json.results || [])[0] as { ok?: boolean; error?: string } | undefined;
+      if (!result?.ok) throw new Error(result?.error || t('Le mineur n’a pas accepté le réglage', 'The miner did not accept the setting'));
       toast('success', `${manualMiner.name} → ${freqMHz} MHz / ${coreVoltageMV} mV`);
       const batch = (json.results || []).find((r: { batch?: string }) => r.batch)?.batch as string | undefined;
       setLastApplied(batch ? {
@@ -554,8 +556,8 @@ export default function OverclockPage() {
             ) : (
               <div className="space-y-5">
                 <div>
-                  <label className="block text-[12px] text-slate-400 mb-1.5">{t('Mineur', 'Miner')}</label>
-                  <select value={manualId} onChange={(e) => setManualId(e.target.value)} className="focus-ring w-full bg-obsidian-950 border border-white/10 rounded-lg py-2 px-3 text-sm text-slate-200">
+                  <label htmlFor="manual-miner" className="block text-[12px] text-slate-400 mb-1.5">{t('Mineur', 'Miner')}</label>
+                  <select id="manual-miner" value={manualId} onChange={(e) => setManualId(e.target.value)} className="focus-ring w-full bg-obsidian-950 border border-white/10 rounded-lg py-2 px-3 text-sm text-slate-200">
                     {freqVoltMiners.map((m) => (
                       <option key={m.id} value={m.id} style={{ background: 'var(--background-elevated)' }}>{nameOf(m)} · {detectChipFamily({ chipType: m.chipType, model: m.model })}</option>
                     ))}
@@ -564,19 +566,19 @@ export default function OverclockPage() {
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[12px] text-slate-400">{t('Fréquence', 'Frequency')}</label>
+                    <label htmlFor="manual-freq" className="text-[12px] text-slate-400">{t('Fréquence', 'Frequency')}</label>
                     <span className="text-[12px] font-mono text-btc-400">{manualFreq} MHz</span>
                   </div>
-                  <input type="range" min={manualRange.min} max={manualRange.max} step={5} value={clamp(manualFreq, manualRange.min, manualRange.max)} onChange={(e) => setManualFreq(Number(e.target.value))} className="w-full accent-btc-500" />
+                  <input id="manual-freq" type="range" min={manualRange.min} max={manualRange.max} step={5} value={clamp(manualFreq, manualRange.min, manualRange.max)} onChange={(e) => setManualFreq(Number(e.target.value))} className="w-full accent-btc-500" />
                   <div className="flex justify-between text-[11px] text-slate-600 mt-0.5"><span>{manualRange.min}</span><span>{manualRange.max} MHz</span></div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[12px] text-slate-400">{t('Tension cœur', 'Core voltage')}</label>
+                    <label htmlFor="manual-volt" className="text-[12px] text-slate-400">{t('Tension cœur', 'Core voltage')}</label>
                     <span className={`text-[12px] font-mono ${manualVolt > manualMaxV - 50 ? 'text-rose-400' : 'text-slate-300'}`}>{manualVolt} mV</span>
                   </div>
-                  <input type="range" min={CHIP_MIN_VOLTAGE[manualChip]} max={manualMaxV} step={5} value={clamp(manualVolt, CHIP_MIN_VOLTAGE[manualChip], manualMaxV)} onChange={(e) => setManualVolt(Number(e.target.value))} className="w-full accent-btc-500" />
+                  <input id="manual-volt" type="range" min={CHIP_MIN_VOLTAGE[manualChip]} max={manualMaxV} step={5} value={clamp(manualVolt, CHIP_MIN_VOLTAGE[manualChip], manualMaxV)} onChange={(e) => setManualVolt(Number(e.target.value))} className="w-full accent-btc-500" />
                   <div className="flex justify-between text-[11px] text-slate-600 mt-0.5"><span>{CHIP_MIN_VOLTAGE[manualChip]}</span><span>{manualMaxV} mV (max {manualChip})</span></div>
                 </div>
 
@@ -605,13 +607,21 @@ export default function OverclockPage() {
       {confirmApply && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" data-modal-overlay onClick={() => setConfirmApply(false)}>
           <div className="absolute inset-0 bg-obsidian-950/70 backdrop-blur-sm" />
-          <div className="relative w-full max-w-lg nova-glass rounded-2xl p-6" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={confirmDialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-apply-title"
+            tabIndex={-1}
+            className="relative w-full max-w-lg nova-glass rounded-2xl p-6 focus:outline-none"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center gap-2 mb-1">
               {selectedTier === 'extreme'
                 ? <AlertTriangle className="w-5 h-5 text-rose-400" />
                 : <Zap className="w-5 h-5 text-btc-500" />}
-              <h3 className="text-base font-semibold text-slate-100">{t('Confirmer l’application', 'Confirm apply')}</h3>
-              <button onClick={() => setConfirmApply(false)} className="ml-auto p-1 text-slate-500 hover:text-slate-200"><X className="w-4 h-4" /></button>
+              <h3 id="confirm-apply-title" className="text-base font-semibold text-slate-100">{t('Confirmer l’application', 'Confirm apply')}</h3>
+              <button type="button" onClick={() => setConfirmApply(false)} aria-label={t('Fermer', 'Close')} className="focus-ring ml-auto p-1 text-slate-500 hover:text-slate-200"><X className="w-4 h-4" /></button>
             </div>
             <p className="text-[13px] text-slate-400 mb-4">
               {t('Palier', 'Tier')} <span className={`font-semibold ${TIER_META[selectedTier].text}`}>{TIER_META[selectedTier].emoji} {TIER_META[selectedTier].label}</span> {t('sur', 'on')} <strong className="text-slate-200">{selectedMiners.length}</strong> {t('mineur(s)', 'miner(s)')}.

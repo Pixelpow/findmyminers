@@ -1,16 +1,16 @@
 {
   "name": "FindMyMiners",
-  "short_name": "Miners",
-  "description": "Home miner dashboard for monitoring, alerting and onboarding ASIC and Bitaxe devices.",
+  "short_name": "FindMyMiners",
+  "description": "Tableau de bord des mineurs de la maison : suivi, alertes et réglages des ASIC et des Bitaxe.",
+  "lang": "fr",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#09090b",
-  "theme_color": "#09090b",
+  "background_color": "#0D0D0D",
+  "theme_color": "#0D0D0D",
   "icons": [
-    {
-      "src": "/favicon.ico",
-      "sizes": "48x48 32x32 16x16",
-      "type": "image/x-icon"
-    }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/favicon.ico", "sizes": "48x48 32x32 16x16", "type": "image/x-icon" }
   ]
 }

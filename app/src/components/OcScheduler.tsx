@@ -149,7 +149,7 @@ export default function OcScheduler() {
         <div className="mb-5">
           <div className="flex items-center gap-2 mb-2">
             <span className="text-[11px] text-slate-500">{t('Aperçu', 'Preview')}</span>
-            <select value={previewDay} onChange={(e) => setPreviewDay(Number(e.target.value))} className="bg-obsidian-950 border border-white/10 rounded-md py-0.5 px-1.5 text-[11px] text-slate-300">
+            <select value={previewDay} onChange={(e) => setPreviewDay(Number(e.target.value))} aria-label={t('Jour de l’aperçu', 'Preview day')} className="bg-obsidian-950 border border-white/10 rounded-md py-0.5 px-1.5 text-[11px] text-slate-300">
               {DAY_LABELS.map((d, i) => <option key={i} value={i} style={{ background: 'var(--background-elevated)' }}>{t(d, DAY_LABELS_EN[i])}</option>)}
             </select>
           </div>
@@ -183,32 +183,33 @@ export default function OcScheduler() {
             <div key={w.id} className="rounded-xl border border-white/5 bg-white/[0.02] p-4">
               <div className="flex flex-wrap items-end gap-3">
                 <div className="flex-1 min-w-[140px]">
-                  <label className="block text-[11px] text-slate-500 mb-1">{t('Nom', 'Name')}</label>
-                  <input value={w.label} onChange={(e) => updateWindow(w.id, { label: e.target.value })} className="focus-ring w-full bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2.5 text-[13px] text-slate-200" />
+                  <label htmlFor={`oc-${w.id}-name`} className="block text-[11px] text-slate-500 mb-1">{t('Nom', 'Name')}</label>
+                  <input id={`oc-${w.id}-name`} value={w.label} onChange={(e) => updateWindow(w.id, { label: e.target.value })} className="focus-ring w-full bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2.5 text-[13px] text-slate-200" />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">{t('De', 'From')}</label>
-                  <select value={w.startHour} onChange={(e) => updateWindow(w.id, { startHour: Number(e.target.value) })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
+                  <label htmlFor={`oc-${w.id}-start`} className="block text-[11px] text-slate-500 mb-1">{t('De', 'From')}</label>
+                  <select id={`oc-${w.id}-start`} value={w.startHour} onChange={(e) => updateWindow(w.id, { startHour: Number(e.target.value) })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
                     {Array.from({ length: 24 }, (_, i) => <option key={i} value={i} style={{ background: 'var(--background-elevated)' }}>{String(i).padStart(2, '0')}:00</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">{t('À', 'To')}</label>
-                  <select value={w.endHour} onChange={(e) => updateWindow(w.id, { endHour: Number(e.target.value) })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
+                  <label htmlFor={`oc-${w.id}-end`} className="block text-[11px] text-slate-500 mb-1">{t('À', 'To')}</label>
+                  <select id={`oc-${w.id}-end`} value={w.endHour} onChange={(e) => updateWindow(w.id, { endHour: Number(e.target.value) })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
                     {Array.from({ length: 24 }, (_, i) => <option key={i} value={i} style={{ background: 'var(--background-elevated)' }}>{String(i).padStart(2, '0')}:00</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">{t('Palier', 'Tier')}</label>
-                  <select value={w.tier} onChange={(e) => updateWindow(w.id, { tier: e.target.value as OcTier })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
+                  <label htmlFor={`oc-${w.id}-tier`} className="block text-[11px] text-slate-500 mb-1">{t('Palier', 'Tier')}</label>
+                  <select id={`oc-${w.id}-tier`} value={w.tier} onChange={(e) => updateWindow(w.id, { tier: e.target.value as OcTier })} className="bg-obsidian-950 border border-white/10 rounded-lg py-1.5 px-2 text-[13px] text-slate-200">
                     {TIER_ORDER.map((t) => <option key={t} value={t} style={{ background: 'var(--background-elevated)' }}>{TIER_META[t].label}</option>)}
                   </select>
                 </div>
                 <div className="w-20">
-                  <label className="block text-[11px] text-slate-500 mb-1">{t('Ventilo %', 'Fan %')}</label>
+                  <label htmlFor={`oc-${w.id}-fan`} className="block text-[11px] text-slate-500 mb-1">{t('Ventilo %', 'Fan %')}</label>
                   {/* Vide = regulation automatique du mineur. Jamais sous FAN_MIN_PERCENT :
                       la consigne coupe la regulation, et a 0 % la puce grille. */}
                   <input
+                    id={`oc-${w.id}-fan`}
                     type="number"
                     min={FAN_MIN_PERCENT}
                     max={100}

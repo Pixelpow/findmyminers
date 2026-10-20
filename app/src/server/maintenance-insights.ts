@@ -22,7 +22,9 @@ function coefficientOfVariation(values: number[]) {
   return Math.sqrt(variance) / mean;
 }
 
-export function computeMaintenanceInsights(snapshots: MinerSnapshot[]): MaintenanceInsight[] {
+/** `lang` : la fiche demande la langue de son interface (rédigé ici, en anglais avant). */
+export function computeMaintenanceInsights(snapshots: MinerSnapshot[], lang: 'fr' | 'en' = 'en'): MaintenanceInsight[] {
+  const tr = (fr: string, en: string) => (lang === 'fr' ? fr : en);
   if (snapshots.length < 12) {
     return [];
   }
@@ -55,8 +57,11 @@ export function computeMaintenanceInsights(snapshots: MinerSnapshot[]): Maintena
     insights.push({
       id: 'thermal-drift',
       severity: temperatureRise >= 8 ? 'critical' : 'warning',
-      title: 'Thermal drift detected',
-      message: `Average temperature up ${temperatureRise.toFixed(1)}°C while hashrate stayed stable. Likely obstructed airflow or dust buildup.`,
+      title: tr('Il chauffe plus qu’avant', 'Thermal drift detected'),
+      message: tr(
+        `Température moyenne en hausse de ${temperatureRise.toFixed(1)} °C à hashrate égal : flux d’air gêné ou poussière, le plus souvent.`,
+        `Average temperature up ${temperatureRise.toFixed(1)}°C while hashrate stayed stable. Likely obstructed airflow or dust buildup.`,
+      ),
     });
   }
 
@@ -64,8 +69,11 @@ export function computeMaintenanceInsights(snapshots: MinerSnapshot[]): Maintena
     insights.push({
       id: 'efficiency-drop',
       severity: efficiencyDropRatio >= 0.15 ? 'critical' : 'warning',
-      title: 'Efficiency degradation',
-      message: `Hashrate per watt dropped ${(efficiencyDropRatio * 100).toFixed(1)}% versus baseline. Check cooling, power mode and fans.`,
+      title: tr('Rendement en baisse', 'Efficiency degradation'),
+      message: tr(
+        `Hashrate par watt en baisse de ${(efficiencyDropRatio * 100).toFixed(1)} % par rapport à d’habitude. Vérifie le refroidissement, le mode d’alimentation et les ventilateurs.`,
+        `Hashrate per watt dropped ${(efficiencyDropRatio * 100).toFixed(1)}% versus baseline. Check cooling, power mode and fans.`,
+      ),
     });
   }
 
@@ -73,8 +81,11 @@ export function computeMaintenanceInsights(snapshots: MinerSnapshot[]): Maintena
     insights.push({
       id: 'hashrate-instability',
       severity: recentHashrateCv >= 0.2 ? 'critical' : 'warning',
-      title: 'Unstable hashrate',
-      message: `Recent hashrate variation is high (${(recentHashrateCv * 100).toFixed(1)}% swing). Often points to thermal throttling, an unstable pool, or borderline tuning.`,
+      title: tr('Hashrate instable', 'Unstable hashrate'),
+      message: tr(
+        `Le hashrate varie beaucoup ces derniers temps (${(recentHashrateCv * 100).toFixed(1)} % d’écart) : bridage thermique, pool instable ou réglage à la limite, le plus souvent.`,
+        `Recent hashrate variation is high (${(recentHashrateCv * 100).toFixed(1)}% swing). Often points to thermal throttling, an unstable pool, or borderline tuning.`,
+      ),
     });
   }
 
@@ -82,8 +93,11 @@ export function computeMaintenanceInsights(snapshots: MinerSnapshot[]): Maintena
     insights.push({
       id: 'uptime-drop',
       severity: recentUptime < 0.8 ? 'critical' : 'warning',
-      title: 'Reliability drop',
-      message: `Pool uptime over the recent window fell to ${(recentUptime * 100).toFixed(1)}%, down from ${(baselineUptime * 100).toFixed(1)}% before. Check network, pool failover and power.`,
+      title: tr('Connexion au pool moins fiable', 'Reliability drop'),
+      message: tr(
+        `Connecté au pool ${(recentUptime * 100).toFixed(1)} % du temps récemment, contre ${(baselineUptime * 100).toFixed(1)} % avant. Vérifie le réseau, le pool de secours et l’alimentation.`,
+        `Pool uptime over the recent window fell to ${(recentUptime * 100).toFixed(1)}%, down from ${(baselineUptime * 100).toFixed(1)}% before. Check network, pool failover and power.`,
+      ),
     });
   }
 
@@ -91,8 +105,11 @@ export function computeMaintenanceInsights(snapshots: MinerSnapshot[]): Maintena
     insights.push({
       id: 'healthy-baseline',
       severity: 'info',
-      title: 'No maintenance signal',
-      message: 'Recent thermal, efficiency and uptime are stable versus the miner baseline.',
+      title: tr('Rien à signaler', 'No maintenance signal'),
+      message: tr(
+        'Température, rendement et connexion récents stables par rapport à ses habitudes.',
+        'Recent thermal, efficiency and uptime are stable versus the miner baseline.',
+      ),
     });
   }
 

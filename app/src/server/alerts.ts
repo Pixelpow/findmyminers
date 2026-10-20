@@ -23,6 +23,7 @@ import type { MinerPowerMode } from '@/server/miner-power';
 import { analyseChips, ERROR_RATE_ALERT_PCT, type ChipReport } from '@/lib/chip-health';
 import { isAutotuneTesting } from '@/server/autotune';
 import { buildMonthlyReport } from '@/server/monthly-report';
+import { warnFailure } from '@/server/log';
 
 /** Ce dont l'evaluation a besoin pour un mineur, tel que le poll le decrit. */
 export type FleetMinerView = {
@@ -236,7 +237,7 @@ async function notify(args: {
       body: message,
       url: `/miners/${miner.id}`,
       tag: `${type}-${miner.id}`,
-    }).catch(() => {});
+    }).catch(warnFailure('push', `alerte ${type} de ${miner.name}`));
   }
 }
 
@@ -487,7 +488,7 @@ async function notifyMany(args: {
       body: args.message,
       url: '/dashboard',
       tag: `${type}-group`,
-    }).catch(() => {});
+    }).catch(warnFailure('push', `alerte ${type} groupée`));
   }
 }
 
@@ -785,6 +786,6 @@ export async function evaluateFleetAlerts(orgId: string, config: DashboardConfig
       console.warn(`[alertes] ${view.name} : ${(error as Error).message}`);
     }
   }
-  await maybeSendFleetDailyReport(orgId, settings, fleet).catch(() => {});
-  await maybeSendFleetMonthlyReport(orgId, settings, fleet).catch(() => {});
+  await maybeSendFleetDailyReport(orgId, settings, fleet).catch(warnFailure('alertes', 'rapport du jour'));
+  await maybeSendFleetMonthlyReport(orgId, settings, fleet).catch(warnFailure('alertes', 'bilan du mois'));
 }

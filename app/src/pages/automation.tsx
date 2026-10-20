@@ -134,7 +134,7 @@ export default function AutomationPage() {
 
   return (
     <>
-      <Head><title>{t('Automatisation', 'Automation')} · FindMyMiners</title></Head>
+      <Head><title>{`${t('Automatisation', 'Automation')} · FindMyMiners`}</title></Head>
 
       <div className="grid gap-4 max-w-4xl pb-24 stagger">
         <p className="page-intro mb-1">

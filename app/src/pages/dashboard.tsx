@@ -29,9 +29,9 @@ import { feedItems, feedText, isStale, PROBLEM_TYPES, type AlertEvent } from '@/
 import { useSmartPolling, getPollCache, setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
 import { useT, useLang } from '@/lib/i18n';
-import { Hint, AnimatedNumber } from '@/components/ui';
+import { Hint, AnimatedNumber, useDialog } from '@/components/ui';
 import { useTheme } from '@/lib/theme';
-import { Sparkline, TempValue, TimeChart, niceScale, type ChartMarker } from '@/components/charts';
+import { Sparkline, TempValue, TimeChart, niceScale, useTouchTips, type ChartMarker } from '@/components/charts';
 import {
   RANGE_OPTIONS,
   bucketLabel,
@@ -693,6 +693,9 @@ export default function DashboardPage() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   // Ajout manuel d'un mineur par IP (fonctionne même quand le scan échoue).
   const [showAdd, setShowAdd] = useState(false);
+  const addDialog = useDialog<HTMLDivElement>(showAdd);
+  // Carrés de la tuile « En ligne » : quel mineur, dans quel état, au doigt aussi.
+  const [unitTipHandlers, unitTipBubble] = useTouchTips();
   // Selection multiple : agir sur plusieurs machines sans repeter le geste.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -891,7 +894,22 @@ export default function DashboardPage() {
           body: JSON.stringify({ action: 'reboot', minerIds: ids }),
         });
         if (!res.ok) throw new Error('batch failed');
-        toast('success', t(`Redémarrage lancé sur ${ids.length} mineur(s)`, `Reboot sent to ${ids.length} miner(s)`));
+        // La route repond 200 meme si des mineurs ont refuse : le message
+        // compte ceux qui ont vraiment recu l'ordre, et nomme les autres.
+        const json = await res.json().catch(() => null) as {
+          successCount?: number;
+          results?: Array<{ minerId: string; minerName?: string; success: boolean }>;
+        } | null;
+        const ok = json?.successCount ?? ids.length;
+        const failed = (json?.results ?? []).filter((item) => !item.success).map((item) => item.minerName || item.minerId);
+        if (ok === ids.length && !failed.length) {
+          toast('success', t(`Redémarrage lancé sur ${ok} mineur(s)`, `Reboot sent to ${ok} miner(s)`));
+        } else {
+          toast(ok > 0 ? 'warning' : 'error', t(
+            `Redémarrage lancé sur ${ok}/${ids.length} mineur(s)${failed.length ? ` · échec : ${failed.join(', ')}` : ''}`,
+            `Reboot sent to ${ok}/${ids.length} miner(s)${failed.length ? ` · failed: ${failed.join(', ')}` : ''}`,
+          ));
+        }
       } else {
         // Une requete par machine : l'etat de veille est memorise mineur par
         // mineur, avec les reglages a restaurer.
@@ -1252,7 +1270,7 @@ export default function DashboardPage() {
   return (
     <>
       <Head>
-        <title>{t('Tableau de bord', 'Dashboard')} · FindMyMiners</title>
+        <title>{`${t('Tableau de bord', 'Dashboard')} · FindMyMiners`}</title>
       </Head>
 
       {/* Ordre de lecture : ce qui demande une action, les chiffres cles, la
@@ -1324,14 +1342,24 @@ export default function DashboardPage() {
             {loading ? '—' : online}
             <span className="num-hero-unit">/ {total}</span>
           </div>
-          <div className="mt-3 flex flex-wrap gap-1">
+          <div className="mt-3 flex flex-wrap gap-1" {...unitTipHandlers}>
             {fleet.map((m) => {
               const tone = unitTone(m);
-              return <span key={m.id} title={`${nameOf(m.id, m.name)} · ${tone.label}`} className={`w-3.5 h-3.5 rounded-[3px] ${tone.cls}`} />;
+              return (
+                <span
+                  key={m.id}
+                  title={`${nameOf(m.id, m.name)} · ${tone.label}`}
+                  className={`relative w-3.5 h-3.5 rounded-[3px] pointer-coarse:before:absolute pointer-coarse:before:-inset-0.5 data-tip:outline data-tip:outline-2 data-tip:outline-slate-100 ${tone.cls}`}
+                />
+              );
             })}
+            {unitTipBubble}
           </div>
           <Link href="/alerts" className="focus-ring mt-auto pt-3 inline-flex items-center gap-1 text-[12px] text-slate-400 hover:text-slate-200">
-            {alertsCount === 0
+            {/* Avant la première mesure, on ne sait rien : pas d'« Aucune alerte ». */}
+            {!fleetData
+              ? t('Voir les alertes', 'See alerts')
+              : alertsCount === 0
               ? t('Aucune alerte', 'No alerts')
               : (
                 <>
@@ -1475,6 +1503,25 @@ export default function DashboardPage() {
                   {hasUngrouped && <option value={NO_GROUP}>{t('Sans groupe', 'No group')}</option>}
                 </select>
               )}
+              {/* Les cartes (sous 1280 px) n'ont pas d'en-têtes cliquables :
+                  le tri passe par ce menu. */}
+              <select
+                value={sortKey ? `${sortKey}:${sortDir}` : ''}
+                onChange={(e) => {
+                  const [key, dir] = e.target.value.split(':');
+                  setSortKey((key || null) as SortKey | null);
+                  setSortDir(dir === 'asc' ? 'asc' : 'desc');
+                }}
+                aria-label={t('Trier les mineurs', 'Sort miners')}
+                className="xl:hidden focus-ring bg-obsidian-950 border border-white/10 rounded-md py-1 pl-2 pr-6 text-xs text-slate-200 max-w-[11rem]"
+              >
+                <option value="">{t('Problèmes d’abord', 'Issues first')}</option>
+                <option value="hashrate:desc">{t('Hashrate le plus haut', 'Highest hashrate')}</option>
+                <option value="temp:desc">{t('Le plus chaud', 'Hottest')}</option>
+                <option value="power:desc">{t('Le plus gourmand', 'Highest power')}</option>
+                <option value="efficiency:asc">{t('Le plus efficace', 'Most efficient')}</option>
+                <option value="name:asc">{t('Nom (A → Z)', 'Name (A → Z)')}</option>
+              </select>
               <div className="hidden sm:block w-px h-5 bg-white/10 mx-0.5" />
               <button
                 type="button"
@@ -1560,10 +1607,10 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* Liste en cartes, sous md : huit colonnes en « nowrap » ne tiennent
-              pas sur un telephone, et un defilement horizontal cache la moitie
-              des chiffres. Meme donnees, empilees. */}
-          <div className="md:hidden divide-y divide-white/[0.06]">
+          {/* Liste en cartes, sous 1280 px : les huit colonnes en « nowrap »
+              font 1 080 px ; plus etroit (telephone, tablette, petit portable),
+              la colonne Actions sortait du cadre. Memes donnees, empilees. */}
+          <div className="xl:hidden divide-y divide-white/[0.06]">
             {visibleFleet.map((miner) => {
               const temp = miner.latest?.tempAvg || 0;
               const hr = miner.latest?.hashrateTHs || 0;
@@ -1624,7 +1671,7 @@ export default function DashboardPage() {
           </div>
 
           {/* Table Container (Scrollable) */}
-          <div className="hidden md:block flex-1 min-h-0 overflow-auto relative">
+          <div className="hidden xl:block flex-1 min-h-0 overflow-auto relative">
             <table className="nova-table w-full text-left font-mono text-xs whitespace-nowrap">
               <thead className="text-[11px] uppercase tracking-wider text-slate-500 sticky top-0 z-10">
                 <tr>
@@ -1901,6 +1948,7 @@ export default function DashboardPage() {
                   <span className="text-[12px] text-slate-500 pb-0.5">
                     {t('TH/s · somme des mineurs', 'TH/s · sum of all miners')}
                     <span className="[@media(hover:none)]:hidden">{t(' · survolez pour la valeur de chaque tranche', ' · hover for each slice')}</span>
+                    <span className="hidden [@media(hover:none)]:inline">{t(' · touchez une tranche pour sa valeur', ' · tap a slice for its value')}</span>
                   </span>
                   <span className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-slate-400 pb-0.5">
                     <span className="w-3 h-3 rounded-sm bg-white/[0.06] border border-white/10" aria-hidden="true" />
@@ -2260,11 +2308,19 @@ export default function DashboardPage() {
       {showAdd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" data-modal-overlay onClick={() => { if (!addBusy) setShowAdd(false); }}>
           <div className="absolute inset-0 bg-obsidian-950/70 backdrop-blur-sm" />
-          <div className="relative w-full max-w-md nova-glass rounded-2xl p-6" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={addDialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-miner-title"
+            tabIndex={-1}
+            className="relative w-full max-w-md nova-glass rounded-2xl p-6 focus:outline-none"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center gap-2 mb-1">
               <Plus className="w-5 h-5 text-btc-500" />
-              <h3 className="text-base font-semibold text-slate-100">{t('Ajouter un mineur', 'Add a miner')}</h3>
-              <button onClick={() => setShowAdd(false)} className="ml-auto p-1 text-slate-500 hover:text-slate-200"><X className="w-4 h-4" /></button>
+              <h3 id="add-miner-title" className="text-base font-semibold text-slate-100">{t('Ajouter un mineur', 'Add a miner')}</h3>
+              <button type="button" onClick={() => setShowAdd(false)} aria-label={t('Fermer', 'Close')} className="focus-ring ml-auto p-1 text-slate-500 hover:text-slate-200"><X className="w-4 h-4" /></button>
             </div>
             <p className="text-[13px] text-slate-400 mb-4">{t('Le scan trouve seul les mineurs du réseau local. Passe par l’adresse IP quand il n’y arrive pas : Docker, VLAN, autre sous-réseau.', 'The scan finds local miners on its own. Use the IP address when it cannot: Docker, VLAN, another subnet.')}</p>
 
@@ -2284,8 +2340,9 @@ export default function DashboardPage() {
             </div>
             <div className="space-y-3">
               <div>
-                <label className="block text-[12px] text-slate-400 mb-1.5">{t('Adresse IP', 'IP address')}</label>
+                <label htmlFor="add-miner-ip" className="block text-[12px] text-slate-400 mb-1.5">{t('Adresse IP', 'IP address')}</label>
                 <input
+                  id="add-miner-ip"
                   value={addIp}
                   onChange={(e) => setAddIp(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') void runAdd(); }}
@@ -2295,8 +2352,9 @@ export default function DashboardPage() {
                 />
               </div>
               <div>
-                <label className="block text-[12px] text-slate-400 mb-1.5">{t('Port', 'Port')} <span className="text-slate-600">({t('optionnel', 'optional')})</span></label>
+                <label htmlFor="add-miner-port" className="block text-[12px] text-slate-400 mb-1.5">{t('Port', 'Port')} <span className="text-slate-600">({t('optionnel', 'optional')})</span></label>
                 <input
+                  id="add-miner-port"
                   value={addPort}
                   onChange={(e) => setAddPort(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') void runAdd(); }}

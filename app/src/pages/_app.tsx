@@ -10,16 +10,21 @@ import { LangProvider } from "@/lib/i18n";
 import { ThemeProvider } from "@/lib/theme";
 import { MotionConfig } from "framer-motion";
 
+// Polices du thème Forge. L'Observatoire, thème par défaut, les remplace
+// toutes par Plex : préchargées, elles étaient téléchargées pour rien à
+// chaque première visite. Le navigateur ne prend que celles du thème affiché.
 const inter = Inter({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
   variable: '--font-inter',
+  preload: false,
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   weight: ['400', '500', '700'],
   variable: '--font-jb-mono',
+  preload: false,
 });
 
 // Police des tableaux — reprise de findmyblock.xyz.
@@ -27,6 +32,7 @@ const spaceMono = Space_Mono({
   subsets: ['latin'],
   weight: ['400', '700'],
   variable: '--font-space-mono',
+  preload: false,
 });
 
 // Polices des thèmes Mempool et Titane : pas de préchargement, le

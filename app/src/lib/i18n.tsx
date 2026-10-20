@@ -3,6 +3,7 @@
  *
  * - `useT()` renvoie `t(fr, en)` qui choisit la langue active.
  * - Langue du navigateur par défaut (anglais sinon) ; bouton FR/EN pour basculer.
+ *   Avant le montage (rendu serveur), le français.
  * - La préférence est mémorisée dans le navigateur (localStorage).
  *
  * Usage :  const t = useT();  <h1>{t('Tableau de bord', 'Dashboard')}</h1>
@@ -24,11 +25,13 @@ const Ctx = createContext<LangCtx>({
 });
 
 export function LangProvider({ children }: { children: React.ReactNode }) {
-  // Anglais par défaut côté serveur ET premier rendu client (pas de mismatch).
-  const [lang, setLangState] = useState<Lang>('en');
+  // Français côté serveur ET au premier rendu client (pas de mismatch) :
+  // l'appli est livrée en français (<html lang="fr">). En anglais, chaque
+  // chargement affichait la page en anglais puis la redessinait en français.
+  const [lang, setLangState] = useState<Lang>('fr');
 
   useEffect(() => {
-    // Rendu serveur + premier rendu client = 'en' (pas de mismatch d'hydratation) ;
+    // Rendu serveur + premier rendu client = 'fr' (pas de mismatch d'hydratation) ;
     // on lit la préférence sauvegardée seulement après le montage.
     // Sans choix enregistré, on suit la langue du navigateur : un
     // utilisateur francophone n'a pas à chercher le bouton FR.

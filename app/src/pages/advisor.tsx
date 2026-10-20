@@ -22,6 +22,7 @@ import { useSmartPolling } from '@/lib/use-smart-polling';
 import { useT } from '@/lib/i18n';
 import RecordPanels from '@/components/RecordPanels';
 import { InsightsTabs } from '@/components/PageTabs';
+import { TempValue } from '@/components/charts';
 
 type FleetData = {
   fleet: AdvisorFleetMiner[];
@@ -51,18 +52,10 @@ export default function AdvisorPage() {
 
   const fleet = useMemo(() => fleetData?.fleet ?? [], [fleetData]);
   const total = fleetData?.totals.miners ?? 0;
-  const online = fleetData?.totals.online ?? 0;
-  const offlineCount = Math.max(0, fleetData?.totals.offline ?? 0);
-  const avgTemp = fleetData?.totals.avgTempC || 0;
 
   const recommendations = useMemo(() => buildFleetRecommendations(fleet, total, t), [fleet, total, t]);
   const thermalWatchlist = useMemo(() => getThermalWatchlist(fleet), [fleet]);
   const efficiencyWatchlist = useMemo(() => getEfficiencyWatchlist(fleet), [fleet]);
-  const avgUptime = useMemo(() => {
-    const withUptime = fleet.filter((miner) => typeof miner.stats?.uptimeRatio === 'number');
-    if (!withUptime.length) return 0;
-    return withUptime.reduce((sum, miner) => sum + (miner.stats?.uptimeRatio || 0), 0) / withUptime.length;
-  }, [fleet]);
 
   const severityTone = (severity: 'critical' | 'warning' | 'info') => {
     if (severity === 'critical') return {
@@ -82,12 +75,9 @@ export default function AdvisorPage() {
     };
   };
 
-  const tempTone = (temp: number) =>
-    temp >= 85 ? 'text-rose-500 font-bold' : temp >= 75 ? 'text-amber-400' : 'text-emerald-400';
-
   return (
     <>
-      <Head><title>{t('Analyse', 'Analysis')} · FindMyMiners</title></Head>
+      <Head><title>{`${t('Analyse', 'Analysis')} · FindMyMiners`}</title></Head>
 
       <div className="space-y-8">
       <InsightsTabs active="analysis" />
@@ -188,7 +178,9 @@ export default function AdvisorPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className={`font-mono text-base ${tempTone(temp)}`}>{temp.toFixed(0)}°C</span>
+                    {/* La même échelle que tout le reste de l'appli (65 / 75 °C),
+                        avec son icône : ici, elle passait à l'orange à 75 °C. */}
+                    <TempValue celsius={temp} className="font-mono text-base" />
                     <ArrowRight className="w-3.5 h-3.5 text-slate-600 group-hover:text-btc-500 group-hover:translate-x-0.5 transition-all" />
                   </div>
                 </button>

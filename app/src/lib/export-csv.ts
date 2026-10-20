@@ -1,8 +1,14 @@
-/** Export an array of objects as a CSV file download in the browser. */
+/**
+ * Export an array of objects as a CSV file download in the browser.
+ *
+ * The UTF-8 BOM makes Excel read accents correctly. French Excel expects `;`
+ * (the comma is its decimal mark): with `,` every row landed in one column.
+ */
 export function exportCsv<T extends Record<string, unknown>>(
   rows: T[],
   filename: string,
   columns?: { key: keyof T; label: string }[],
+  separator: ',' | ';' = ',',
 ) {
   if (rows.length === 0) return;
 
@@ -10,16 +16,16 @@ export function exportCsv<T extends Record<string, unknown>>(
 
   const escape = (val: unknown) => {
     const str = val == null ? '' : String(val);
-    // Wrap in quotes if it contains a comma, quote, or newline
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    // Wrap in quotes if it contains the separator, a quote, or a line break
+    if (str.includes(separator) || str.includes('"') || /[\r\n]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
     return str;
   };
 
-  const header = cols.map((c) => escape(c.label)).join(',');
-  const body = rows.map((row) => cols.map((c) => escape(row[c.key])).join(',')).join('\n');
-  const csv = `${header}\n${body}`;
+  const header = cols.map((c) => escape(c.label)).join(separator);
+  const body = rows.map((row) => cols.map((c) => escape(row[c.key])).join(separator)).join('\r\n');
+  const csv = `﻿${header}\r\n${body}`;
 
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -27,5 +33,6 @@ export function exportCsv<T extends Record<string, unknown>>(
   link.href = url;
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(url);
+  // Revoked right away, the download can be cancelled in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

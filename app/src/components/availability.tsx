@@ -10,6 +10,7 @@
 import { useMemo } from 'react';
 import { bucketLabel, clockLabel, isLongRange, type FleetHistory } from '@/lib/use-fleet-history';
 import { useLang, useT } from '@/lib/i18n';
+import { useTouchTips } from '@/components/charts';
 
 export type Slot = 'mining' | 'idle' | 'offline' | 'nodata';
 
@@ -102,6 +103,7 @@ export function AvailabilityBar({ row, name, rangeText }: {
   rangeText: string;
 }) {
   const t = useT();
+  const [tipHandlers, tipBubble] = useTouchTips();
   if (!row || row.miningRatio == null) return <span className="text-slate-500">—</span>;
   // Tranches identiques consecutives regroupees : un trait net, sans
   // soixante-douze elements par ligne.
@@ -116,13 +118,14 @@ export function AvailabilityBar({ row, name, rangeText }: {
     ? t(`${name} : ${percent} % du temps en minage sur ${rangeText}, hors ligne en ce moment`, `${name}: ${percent}% of the time mining over ${rangeText}, offline right now`)
     : t(`${name} : ${percent} % du temps en minage sur ${rangeText}`, `${name}: ${percent}% of the time mining over ${rangeText}`);
   return (
-    <span className="inline-flex items-center gap-2" role="img" aria-label={label} title={label}>
+    <span className="inline-flex items-center gap-2" role="img" aria-label={label} title={label} {...tipHandlers}>
       <span className="flex w-24 h-2.5 overflow-hidden rounded-sm bg-white/[0.06]" aria-hidden="true">
         {runs.map((run, i) => (
           <span key={i} className={SLOT_CLASS[run.slot]} style={{ flex: `${run.length} 1 0px` }} />
         ))}
       </span>
       <span className="w-10 text-right text-slate-300" aria-hidden="true">{percent} %</span>
+      {tipBubble}
     </span>
   );
 }
@@ -137,6 +140,7 @@ export function AvailabilityTimeline({
 }) {
   const t = useT();
   const { lang } = useLang();
+  const [tipHandlers, tipBubble] = useTouchTips();
   const { rows, outages } = useMemo(() => computeAvailability(history), [history]);
   const count = history.buckets.length;
   const withDay = isLongRange(history.range);
@@ -166,7 +170,8 @@ export function AvailabilityTimeline({
         : t('Des interruptions sur la période, toutes terminées.', 'Some interruptions over the period, all over now.');
 
   return (
-    <div>
+    <div {...tipHandlers}>
+      {tipBubble}
       <p className={`mb-3 text-[13px] leading-relaxed ${lastOutage || offlineNow.length ? 'text-slate-200' : 'text-slate-400'}`}>{reading}</p>
       <div className="flex flex-wrap gap-x-4 gap-y-1.5 mb-3 text-[12px] text-slate-400">
         {(['mining', 'idle', 'offline', 'nodata'] as const).map((slot) => (
@@ -219,7 +224,7 @@ export function AvailabilityTimeline({
                 {row.slots.map((slot, i) => (
                   <span
                     key={i}
-                    className={`flex-1 min-w-0 rounded-[1px] ${SLOT_CLASS[slot]}`}
+                    className={`flex-1 min-w-0 rounded-[1px] data-tip:relative data-tip:outline data-tip:outline-2 data-tip:outline-slate-100 ${SLOT_CLASS[slot]}`}
                     title={`${name} · ${bucketLabel(history, i, lang)} · ${slotLabel(slot)}`}
                   />
                 ))}

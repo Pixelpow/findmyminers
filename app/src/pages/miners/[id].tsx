@@ -206,6 +206,9 @@ function MinerDetail({ id }: { id: string }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Côté où s'ouvre le menu « … » : sur téléphone, le bouton passe à la ligne
+  // à gauche, et un menu calé à sa droite sortait de l'écran.
+  const [menuAlign, setMenuAlign] = useState<'left' | 'right'>('right');
   const [restartConfirm, setRestartConfirm] = useState(false);
   const [removeConfirm, setRemoveConfirm] = useState(false);
   const { toast } = useToast();
@@ -246,7 +249,8 @@ function MinerDetail({ id }: { id: string }) {
   useEffect(() => {
     const fetchStatus = async () => {
       try {
-        const res = await fetch(`/api/miner/status?minerId=${encodeURIComponent(id)}`);
+        // lang : le diagnostic de maintenance est rédigé par le serveur.
+        const res = await fetch(`/api/miner/status?minerId=${encodeURIComponent(id)}&lang=${lang}`);
         // Une reponse en erreur termine aussi le chargement : sans ca, un
         // mineur inconnu laissait la page vide indefiniment.
         if (!res.ok) { setLoading(false); return; }
@@ -275,7 +279,7 @@ function MinerDetail({ id }: { id: string }) {
     loadConfig();
     const timer = setInterval(fetchStatus, 6000);
     return () => clearInterval(timer);
-  }, [id]);
+  }, [id, lang]);
 
   // La flotte (deja chargee par le tableau de bord) : groupe, veille,
   // frequence et tension actuelles, disponibilite et sante sur 24 h.
@@ -604,6 +608,8 @@ function MinerDetail({ id }: { id: string }) {
   /** Les evenements que l'application ecrit elle-meme, dits dans la langue de l'interface. */
   const describeEvent = (event: MinerEvent): string => {
     const m = event.metadata || {};
+    // Évènements des automatismes : le serveur range aussi leur version française.
+    if (typeof m.messageFr === 'string') return t(m.messageFr, event.message);
     if (event.type === 'oc-apply' && m.toFreq) {
       return t(
         `Fréquence et tension : ${m.fromFreq} MHz / ${m.fromVolt} mV → ${m.toFreq} MHz / ${m.toVolt} mV`,
@@ -716,9 +722,12 @@ function MinerDetail({ id }: { id: string }) {
       : { tone: 'bad', text: t('Hors ligne : le mineur ne répond plus. Vérifie son alimentation et son câble réseau.', 'Offline: the miner no longer answers. Check its power supply and network cable.') })
     : powerMode === 'idle'
       ? { tone: 'warn', text: t('En veille : il ne mine pas, comme demandé (créneau, Tempo ou commande).', 'Idle: it is not mining, as requested (schedule, Tempo or command).') }
-      : tempAvg >= 90
+      // Même échelle que l'icône de cette fiche et le reste de l'appli : à
+      // 80 / 90 °C, un mineur « critique » au tableau de bord tournait ici
+      // « normalement ».
+      : tempAvg >= TEMP_CRIT_C
         ? { tone: 'bad', text: t(`Il chauffe trop (${tempAvg.toFixed(0)} °C) : vérifie la ventilation et la poussière, ou baisse son palier dans Overclock.`, `It is running too hot (${tempAvg.toFixed(0)} °C): check airflow and dust, or lower its tier in Overclock.`) }
-        : tempAvg >= 80
+        : tempAvg >= TEMP_WARN_C
           ? { tone: 'warn', text: t(`Un peu chaud (${tempAvg.toFixed(0)} °C), mais il tourne. À surveiller.`, `A bit warm (${tempAvg.toFixed(0)} °C), but running. Keep an eye on it.`) }
           : Number(rejPct) >= 5
             ? { tone: 'warn', text: t(`Beaucoup de partages rejetés (${rejPct} %) : la connexion au pool est peut-être instable.`, `Many rejected shares (${rejPct}%): the pool connection may be unstable.`) }
@@ -732,7 +741,7 @@ function MinerDetail({ id }: { id: string }) {
 
   return (
     <>
-      <Head><title>{miner?.name || id} | FindMyMiners</title></Head>
+      <Head><title>{`${miner?.name || id || ''} | FindMyMiners`}</title></Head>
       <div className="space-y-6">
         <Link href="/dashboard" className="focus-ring inline-flex items-center gap-1.5 text-[12.5px] text-slate-500 hover:text-slate-200 transition-colors w-fit">
           <ArrowLeft className="w-3.5 h-3.5" /> {t('Tableau de bord', 'Dashboard')}
@@ -798,7 +807,11 @@ function MinerDetail({ id }: { id: string }) {
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => { setMenuOpen((o) => !o); setRemoveConfirm(false); }}
+                  onClick={(event) => {
+                    setMenuAlign(event.currentTarget.getBoundingClientRect().right < 248 ? 'left' : 'right');
+                    setMenuOpen((o) => !o);
+                    setRemoveConfirm(false);
+                  }}
                   aria-label={t('Plus d’actions', 'More actions')}
                   aria-expanded={menuOpen}
                   className="btn-secondary focus-ring !px-2.5"
@@ -808,7 +821,7 @@ function MinerDetail({ id }: { id: string }) {
                 {menuOpen && (
                   <>
                     <div onClick={() => setMenuOpen(false)} className="fixed inset-0 z-40" />
-                    <div className="pop-in absolute right-0 top-12 z-50 min-w-[230px] rounded-md border border-white/10 bg-[var(--background-elevated)] p-1.5 shadow-2xl">
+                    <div className={`pop-in absolute ${menuAlign === 'left' ? 'left-0' : 'right-0'} top-12 z-50 min-w-[230px] rounded-md border border-white/10 bg-[var(--background-elevated)] p-1.5 shadow-2xl`}>
                       <button
                         type="button"
                         onClick={() => (removeConfirm ? void removeMiner() : setRemoveConfirm(true))}
@@ -1197,7 +1210,9 @@ function MinerDetail({ id }: { id: string }) {
                     }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5 }}>
                         <span style={{ fontSize: 12.5, fontWeight: 600, color: colors.color }}>{insight.title}</span>
-                        <span style={{ fontSize: 11, color: 'var(--muted-3)', textTransform: 'uppercase' }}>{insight.severity}</span>
+                        <span style={{ fontSize: 11, color: 'var(--muted-3)', textTransform: 'uppercase' }}>
+                          {insight.severity === 'critical' ? t('Critique', 'Critical') : insight.severity === 'warning' ? t('À surveiller', 'Warning') : t('Info', 'Info')}
+                        </span>
                       </div>
                       <div style={{ fontSize: 12.5, color: 'var(--foreground)', lineHeight: 1.45 }}>{insight.message}</div>
                     </div>

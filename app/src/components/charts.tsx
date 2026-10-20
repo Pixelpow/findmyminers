@@ -7,7 +7,8 @@
  * au lieu d'etre comble par une droite. Les couleurs viennent du theme
  * (classes Tailwind et variables CSS), jamais de valeurs en dur.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CircleCheck, OctagonAlert, TriangleAlert } from 'lucide-react';
 import { useT, type Lang } from '@/lib/i18n';
 import { TEMP_TEXT, tempLevel } from '@/lib/temperature';
@@ -25,6 +26,114 @@ export function useElementWidth<T extends HTMLElement>() {
     return () => observer.disconnect();
   }, []);
   return [ref, width] as const;
+}
+
+/** Texte qu'un element montre au survol : son `title`, ou le <title> d'un dessin SVG. */
+function hoverText(element: Element): string | null {
+  return element.getAttribute('title')
+    || (element instanceof SVGElement ? element.querySelector(':scope > title')?.textContent : null)
+    || null;
+}
+
+type TouchTip = { text: string; anchor: Element; rect: DOMRect; zone: HTMLElement };
+
+/**
+ * Valeurs lisibles au doigt. Une infobulle native (`title`) ne s'ouvre qu'au
+ * survol de la souris, jamais sur un telephone. Poses sur une zone (graphique,
+ * matrice), ces gestionnaires montrent au toucher le meme texte dans une
+ * petite bulle au-dessus de l'element touche, qui prend le relief du survol
+ * (attribut `data-tip`). Un toucher ailleurs, un defilement ou Echap la
+ * referment. La souris n'est pas concernee : le survol reste natif.
+ */
+export function useTouchTips() {
+  const [tip, setTip] = useState<TouchTip | null>(null);
+  const pointer = useRef('mouse');
+  const bubble = useRef<HTMLDivElement | null>(null);
+  const close = useCallback(() => setTip(null), []);
+
+  useEffect(() => {
+    if (!tip) return;
+    tip.anchor.setAttribute('data-tip', '');
+    // Hors de la zone, un toucher la referme ; dedans, le clic decide (une
+    // autre tranche : la bulle la suit).
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Node && tip.zone.contains(event.target))) close();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    // Bulle fixe a l'ecran : un defilement (page, matrice) ou un
+    // redimensionnement l'eloignerait de sa tranche.
+    document.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      tip.anchor.removeAttribute('data-tip');
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [tip, close]);
+
+  // Au-dessus de l'element, que le doigt cache ; en dessous faute de place.
+  // Placee avant l'affichage : pas de saut.
+  useLayoutEffect(() => {
+    const element = bubble.current;
+    if (!tip || !element) return;
+    const edge = 8;
+    const { rect } = tip;
+    const { offsetWidth: w, offsetHeight: h } = element;
+    const left = Math.min(Math.max(edge, rect.left + rect.width / 2 - w / 2), document.documentElement.clientWidth - edge - w);
+    const above = rect.top - edge - h;
+    const top = above >= edge ? above : Math.min(rect.bottom + edge, window.innerHeight - edge - h);
+    element.style.left = `${left}px`;
+    element.style.top = `${Math.max(edge, top)}px`;
+  }, [tip]);
+
+  const handlers = {
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      pointer.current = event.pointerType;
+    },
+    onClick: (event: React.MouseEvent<HTMLElement>) => {
+      const zone = event.currentTarget;
+      if (pointer.current !== 'mouse') {
+        for (let element = event.target as Element | null; element && zone.contains(element); element = element.parentElement) {
+          const text = hoverText(element);
+          if (!text) continue;
+          // Le toucher montre la valeur, sans aller jusqu'a la ligne du
+          // tableau, qui ouvrirait la fiche du mineur.
+          event.stopPropagation();
+          setTip({ text, anchor: element, rect: element.getBoundingClientRect(), zone });
+          return;
+        }
+      }
+      close();
+    },
+  };
+
+  // Premiere ligne (l'heure) en retrait, les valeurs en clair.
+  const [head, ...lines] = tip ? tip.text.split('\n') : [];
+  const node = tip ? createPortal(
+    <div
+      ref={bubble}
+      className="fixed z-[45] w-max max-w-[min(16rem,calc(100vw-16px))] px-2.5 py-1.5 rounded-md border font-sans text-[12.5px] leading-snug tabular-nums whitespace-pre-line pointer-events-none shadow-[0_10px_28px_-8px_rgba(0,0,0,0.6)]"
+      style={{ background: 'var(--surface-raised)', borderColor: 'var(--border-2)', color: 'var(--text-strong)' }}
+    >
+      {lines.length ? (
+        <>
+          <div style={{ color: 'var(--muted)' }}>{head}</div>
+          <div>{lines.join('\n')}</div>
+        </>
+      ) : head}
+    </div>,
+    // Dans la racine de l'app : ses polices, et aucun conteneur defilant
+    // pour la rogner.
+    document.querySelector('.fmm-root') ?? document.body,
+  ) : null;
+
+  return [handlers, node] as const;
 }
 
 type Point = { x: number; y: number } | null;
@@ -113,7 +222,7 @@ type TimeChartProps = {
   height?: number;
   /** Valeur affichee au bout de la serie mise en avant. */
   endLabel?: string;
-  /** Infobulle d'une tranche (survol). */
+  /** Infobulle d'une tranche (survol, ou toucher sur ecran tactile). */
   columnTitle: (index: number) => string;
   gapLabel: string;
   ariaLabel: string;
@@ -140,6 +249,7 @@ export function TimeChart({
   lang,
 }: TimeChartProps) {
   const [ref, width] = useElementWidth<HTMLDivElement>();
+  const [tipHandlers, tipBubble] = useTouchTips();
   const ready = width > MARGIN.left + MARGIN.right + 60 && buckets.length > 1 && yMax > yMin;
 
   let body: React.ReactNode = null;
@@ -175,7 +285,18 @@ export function TimeChart({
 
     const visibleMarkers = markers.filter((m) => m.ts >= start && m.ts <= end).sort((a, b) => a.ts - b.ts);
     const latestMarker = visibleMarkers[visibleMarkers.length - 1];
-    const ticks = timeTicks(start, end, lang).filter((tick, i, all) => i === 0 || X(tick.ts) - X(all[i - 1].ts) >= 44);
+    // Son libelle part a gauche du losange s'il est dans la partie droite, et
+    // se coupe (…) au bord du graphique au lieu de deborder sur telephone.
+    const latestX = latestMarker ? X(latestMarker.ts) : 0;
+    const latestOnLeft = latestX > MARGIN.left + plotW * 0.6;
+    // Une graduation sur deux (ou trois) quand elles se serrent : l'ecart se
+    // mesure a la derniere gardee, sinon un graphique etroit (telephone) n'en
+    // gardait qu'une seule.
+    const ticks: Array<{ ts: number; label: string }> = [];
+    for (const tick of timeTicks(start, end, lang)) {
+      const kept = ticks[ticks.length - 1];
+      if (!kept || X(tick.ts) - X(kept.ts) >= 44) ticks.push(tick);
+    }
 
     body = (
       <>
@@ -250,17 +371,18 @@ export function TimeChart({
           ))}
           {latestMarker && (
             <span
-              className={`absolute top-0 whitespace-nowrap text-slate-400 ${X(latestMarker.ts) > MARGIN.left + plotW * 0.6 ? '-translate-x-full pr-1.5' : 'pl-1.5'}`}
-              style={{ left: X(latestMarker.ts) }}
+              className={`absolute top-0 truncate text-slate-400 ${latestOnLeft ? '-translate-x-full pr-1.5' : 'pl-1.5'}`}
+              style={{ left: latestX, maxWidth: latestOnLeft ? latestX : width - latestX }}
             >
               {latestMarker.label}
             </span>
           )}
+          {/* Au doigt, une cible plus large que le losange de 8 px. */}
           {visibleMarkers.map((marker) => (
             <span
               key={marker.ts}
               title={marker.title}
-              className="absolute w-2 h-2 rotate-45 -translate-x-1/2 bg-slate-400 pointer-events-auto"
+              className="absolute w-2 h-2 rotate-45 -translate-x-1/2 bg-slate-400 pointer-events-auto data-tip:bg-slate-100 pointer-coarse:before:absolute pointer-coarse:before:-inset-2"
               style={{ left: X(marker.ts), top: MARGIN.top - 10 }}
             />
           ))}
@@ -271,7 +393,7 @@ export function TimeChart({
             <div
               key={ts}
               title={columnTitle(i)}
-              className="absolute pointer-events-auto hover:bg-white/[0.04] after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-slate-400/50 after:opacity-0 hover:after:opacity-100"
+              className="absolute pointer-events-auto hover:bg-white/[0.04] after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-slate-400/50 after:opacity-0 hover:after:opacity-100 data-tip:bg-white/[0.04] data-tip:after:opacity-100"
               style={{ left: X(ts), width: X(ts + bucketMs) - X(ts), top: MARGIN.top, bottom: MARGIN.bottom }}
             />
           ))}
@@ -281,8 +403,9 @@ export function TimeChart({
   }
 
   return (
-    <div ref={ref} className="relative" style={{ height }}>
+    <div ref={ref} className="relative" style={{ height }} {...tipHandlers}>
       {body}
+      {tipBubble}
     </div>
   );
 }

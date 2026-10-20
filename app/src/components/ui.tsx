@@ -126,12 +126,83 @@ export function SaveBar({
  */
 export function Hint({ children, label }: { children: React.ReactNode; label?: string }) {
   const t = useT();
+  const bubble = useRef<HTMLSpanElement | null>(null);
+  // Centrée sur le « ? », la bulle sortait de l'écran près d'un bord (ou
+  // d'un tableau qui défile) : à l'ouverture, on la décale juste assez.
+  const fit = () => {
+    const element = bubble.current;
+    if (!element) return;
+    element.style.setProperty('--hint-dx', '0px');
+    const rect = element.getBoundingClientRect();
+    let left = 8;
+    let right = document.documentElement.clientWidth - 8;
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (getComputedStyle(parent).overflowX === 'visible') continue;
+      const box = parent.getBoundingClientRect();
+      left = Math.max(left, box.left + 4);
+      right = Math.min(right, box.right - 4);
+    }
+    const dx = rect.left < left || rect.width > right - left ? left - rect.left
+      : rect.right > right ? right - rect.right : 0;
+    element.style.setProperty('--hint-dx', `${Math.round(dx)}px`);
+  };
   return (
-    <span className="hint">
+    <span className="hint" onPointerEnter={fit} onFocus={fit}>
       <button type="button" className="hint-trigger focus-ring" aria-label={label || t('Explication', 'Explanation')}>?</button>
-      <span role="tooltip" className="hint-bubble">{children}</span>
+      <span ref={bubble} role="tooltip" className="hint-bubble">{children}</span>
     </span>
   );
+}
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Fenêtre modale accessible. À poser sur le panneau (avec role="dialog",
+ * aria-modal et tabIndex={-1}) : à l'ouverture, le focus va dans la fenêtre
+ * (un champ autoFocus le garde, sinon le panneau lui-même, pour ne pas ouvrir
+ * le clavier d'un téléphone) ; Tab tourne à l'intérieur ; à la fermeture, le
+ * focus revient d'où il venait. Échap ferme déjà toutes les fenêtres
+ * (raccourci global de _app).
+ */
+export function useDialog<T extends HTMLElement>(open: boolean) {
+  const ref = useRef<T | null>(null);
+  // Dernier élément focalisé hors des fenêtres : celui qui a ouvert celle-ci.
+  // Lu au moment de l'ouverture, il serait déjà le champ autoFocus.
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (open) return;
+    const track = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && !event.target.closest('[role="dialog"]')) opener.current = event.target;
+    };
+    document.addEventListener('focusin', track);
+    return () => document.removeEventListener('focusin', track);
+  }, [open]);
+  useEffect(() => {
+    const panel = ref.current;
+    if (!open || !panel) return;
+    const previous = opener.current;
+    if (!panel.contains(document.activeElement)) panel.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) => element.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    panel.addEventListener('keydown', onKeyDown);
+    return () => {
+      panel.removeEventListener('keydown', onKeyDown);
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [open]);
+  return ref;
 }
 
 /**

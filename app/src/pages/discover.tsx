@@ -293,7 +293,7 @@ export default function DiscoverPage() {
 
   return (
     <>
-      <Head><title>{t('Ajouter des mineurs', 'Add miners')} · FindMyMiners</title></Head>
+      <Head><title>{`${t('Ajouter des mineurs', 'Add miners')} · FindMyMiners`}</title></Head>
       <div style={{ maxWidth: 1180 }}>
         <p className="page-intro" style={{ marginBottom: 20 }}>
           {t(
@@ -318,23 +318,23 @@ export default function DiscoverPage() {
         <div style={{ ...appCardStyle(28, '20px 22px'), marginBottom: 18 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <div>
-              <label style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('Sous-réseau', 'Subnet')}<Hint>{t('Le début commun des adresses de ton réseau, par exemple 192.168.1. Détecté automatiquement.', 'The shared start of your network addresses, e.g. 192.168.1. Detected automatically.')}</Hint></label>
-              <input value={subnet} onChange={(event) => setSubnet(event.target.value)} placeholder={t('ex. 192.168.1', 'e.g. 192.168.1')}
+              <label htmlFor="scan-subnet" style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('Sous-réseau', 'Subnet')}<Hint>{t('Le début commun des adresses de ton réseau, par exemple 192.168.1. Détecté automatiquement.', 'The shared start of your network addresses, e.g. 192.168.1. Detected automatically.')}</Hint></label>
+              <input id="scan-subnet" value={subnet} onChange={(event) => setSubnet(event.target.value)} placeholder={t('ex. 192.168.1', 'e.g. 192.168.1')}
                 style={{ ...inputStyle, width: 170 }} />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('De', 'From')}</label>
-              <input value={fromStr} onChange={(event) => setFromStr(event.target.value)}
+              <label htmlFor="scan-from" style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('De', 'From')}</label>
+              <input id="scan-from" value={fromStr} onChange={(event) => setFromStr(event.target.value)}
                 style={{ ...inputStyle, width: 70, textAlign: 'center' }} />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('À', 'To')}</label>
-              <input value={toStr} onChange={(event) => setToStr(event.target.value)}
+              <label htmlFor="scan-to" style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('À', 'To')}</label>
+              <input id="scan-to" value={toStr} onChange={(event) => setToStr(event.target.value)}
                 style={{ ...inputStyle, width: 70, textAlign: 'center' }} />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('Port', 'Port')}<Hint>{t('4028 pour les ASIC (Antminer, Whatsminer, Avalon). Les Bitaxe et AxeOS sont trouvés quel que soit ce réglage.', '4028 for ASICs (Antminer, Whatsminer, Avalon). Bitaxe and AxeOS are found whatever this is set to.')}</Hint></label>
-              <input value={portStr} onChange={(event) => setPortStr(event.target.value)}
+              <label htmlFor="scan-port" style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>{t('Port', 'Port')}<Hint>{t('4028 pour les ASIC (Antminer, Whatsminer, Avalon). Les Bitaxe et AxeOS sont trouvés quel que soit ce réglage.', '4028 for ASICs (Antminer, Whatsminer, Avalon). Bitaxe and AxeOS are found whatever this is set to.')}</Hint></label>
+              <input id="scan-port" value={portStr} onChange={(event) => setPortStr(event.target.value)}
                 style={{ ...inputStyle, width: 78, textAlign: 'center' }} />
             </div>
             <button onClick={handleScan} disabled={scanning}

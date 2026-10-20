@@ -70,12 +70,12 @@ function extractThermalFromDevs(devsData: any[]): { tempAvg: number; tempMax: nu
 }
 
 /** Reponse « hors ligne » a partir de la derniere mesure connue. */
-async function buildOfflinePayload(miner: MinerNode, orgId: string, reason: string) {
+async function buildOfflinePayload(miner: MinerNode, orgId: string, lang: 'fr' | 'en', reason: string) {
     const [latest, recent] = await Promise.all([
         readLatestTelemetry(miner.id, orgId),
         readRecentTelemetry(miner.id, orgId, 200),
     ]);
-    const maintenanceInsights = computeMaintenanceInsights(recent);
+    const maintenanceInsights = computeMaintenanceInsights(recent, lang);
     const diffRecords = readMinerDiffSummary(orgId, miner.id);
 
     return {
@@ -291,6 +291,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!auth) return;
 
     const orgId = auth.organization.id;
+    // Langue de l'interface, pour le diagnostic de maintenance (anglais par défaut).
+    const lang = req.query.lang === 'fr' ? 'fr' : 'en';
     const requestedMinerId = typeof req.query.minerId === 'string' ? req.query.minerId : undefined;
     let miner: MinerNode | null = null;
 
@@ -299,13 +301,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         const cooldownKey = `${orgId}:${miner.id}`;
         if (Date.now() < (offlineCooldownByMiner.get(cooldownKey) || 0)) {
-            return res.status(200).json(await buildOfflinePayload(miner, orgId, 'Miner in offline cooldown window'));
+            return res.status(200).json(await buildOfflinePayload(miner, orgId, lang,'Miner in offline cooldown window'));
         }
 
         const live = await readMiner(miner);
         if (!live) {
             offlineCooldownByMiner.set(cooldownKey, Date.now() + OFFLINE_COOLDOWN_MS);
-            return res.status(200).json(await buildOfflinePayload(miner, orgId, `${getDriverForMiner(miner).label} unreachable`));
+            return res.status(200).json(await buildOfflinePayload(miner, orgId, lang,`${getDriverForMiner(miner).label} unreachable`));
         }
         offlineCooldownByMiner.delete(cooldownKey);
         rememberChipType(orgId, miner.id, live.chipType);
@@ -339,7 +341,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             pools: live.pools,
             hardware: live.hardware,
             rawStats: live.rawStats,
-            maintenanceInsights: computeMaintenanceInsights(recent),
+            maintenanceInsights: computeMaintenanceInsights(recent, lang),
             diffRecords: readMinerDiffSummary(orgId, miner.id),
         });
     } catch (error: any) {
@@ -350,6 +352,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             return res.status(500).json({ error: error.message || 'Failed to fetch data from miner' });
         }
         offlineCooldownByMiner.set(`${orgId}:${miner.id}`, Date.now() + OFFLINE_COOLDOWN_MS);
-        return res.status(200).json(await buildOfflinePayload(miner, orgId, error.message || 'Direct miner access failed'));
+        return res.status(200).json(await buildOfflinePayload(miner, orgId, lang,error.message || 'Direct miner access failed'));
     }
 }

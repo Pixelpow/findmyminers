@@ -1,5 +1,5 @@
-const CACHE_NAME = 'findmyminers-runtime-v9';
-const STATIC_ASSETS = ['/manifest.webmanifest', '/favicon.ico'];
+const CACHE_NAME = 'findmyminers-runtime-v10';
+const STATIC_ASSETS = ['/manifest.webmanifest', '/favicon.ico', '/icon-192.png', '/badge-96.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -79,15 +79,17 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   const payload = event.data ? event.data.json() : {};
-  const title = payload.title || 'MiningFarm';
+  const title = payload.title || 'FindMyMiners';
   const options = {
-    body: payload.body || 'New miner activity detected.',
-    tag: payload.tag || 'miningfarm-notification',
+    body: payload.body || 'Du nouveau sur tes mineurs.',
+    tag: payload.tag || 'findmyminers-notification',
     data: {
       url: payload.url || '/dashboard',
     },
-    icon: '/favicon.ico',
-    badge: '/favicon.ico',
+    // Icône en couleur, et pastille monochrome pour la barre d'état Android
+    // (un .ico de 48 px y donnait un carré flou).
+    icon: '/icon-192.png',
+    badge: '/badge-96.png',
   };
 
   event.waitUntil(self.registration.showNotification(title, options));

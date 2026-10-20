@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
-import { Download, Upload, Wallet, Plus, Trash2, Settings2, Bot, ShieldAlert, Zap, Bell, Languages, Info, TrendingUp, MessageSquare, Send, Thermometer, Palette, Check } from 'lucide-react';
+import { Download, Upload, Wallet, Plus, Trash2, Settings2, ShieldAlert, Zap, Bell, Languages, Info, TrendingUp, MessageSquare, Send, Thermometer, Palette, Check } from 'lucide-react';
 import { useToast } from '@/components/ToastProvider';
 import { useLang } from '@/lib/i18n';
 import { TARIFFS, findTariff, effectiveEurKwh, TARIFF_GRID_DATE } from '@/lib/energy-tariffs';
@@ -28,33 +28,12 @@ const DEFAULT_ALERTS: AlertsForm = {
   thermalThresholdC: 75, hashrateDropPct: 70, reportHourLocal: 9,
 };
 
-type SettingsTab = 'general' | 'energy' | 'notifications' | 'wallets' | 'agent';
+// L'onglet « Agent distant » de la version hebergee n'existe plus : ses routes
+// /api/agent/* n'etaient pas livrees, l'onglet ne montrait que des 404. Un
+// ancien lien ?tab=agent retombe sur General.
+type SettingsTab = 'general' | 'energy' | 'notifications' | 'wallets';
 
-const SETTINGS_TABS: SettingsTab[] = ['general', 'energy', 'notifications', 'wallets', 'agent'];
-type AgentData = {
-  type?: string;
-  version?: string;
-  platform?: string;
-  latestVersion?: string;
-  updateAvailable?: boolean;
-  hostname?: string;
-  publicIp?: string;
-  localIp?: string;
-  lastSeen?: number;
-  online?: boolean;
-};
-
-type AgentPlatform = {
-  filename: string;
-  available: boolean;
-  size?: number | null;
-  downloadUrl: string;
-};
-
-type AgentVersionResponse = {
-  version: string;
-  platforms: Record<string, AgentPlatform>;
-};
+const SETTINGS_TABS: SettingsTab[] = ['general', 'energy', 'notifications', 'wallets'];
 
 type AppVersionResponse = {
   name: string;
@@ -69,18 +48,24 @@ export default function SettingsPage() {
   const { toast } = useToast();
   const { t, lang, setLang } = useLang();
   const { theme, setTheme } = useTheme();
-  const [tab, setTab] = useState<SettingsTab>('general');
+  // L'onglet se lit dans l'adresse (?tab=…) : un lien ou le retour arrière
+  // ouvrent le bon, sans état recopié par un effet.
+  const queryTab = typeof router.query.tab === 'string' ? router.query.tab : '';
+  // « Préférences » a été scindé ; ses anciens liens ouvrent l'électricité.
+  const tab: SettingsTab = queryTab === 'preferences' ? 'energy'
+    : SETTINGS_TABS.includes(queryTab as SettingsTab) ? queryTab as SettingsTab : 'general';
   const [orgName, setOrgName] = useState('MiningFarm');
   const [savedOrgName, setSavedOrgName] = useState('MiningFarm');
-  const [agentData, setAgentData] = useState<AgentData | null>(null);
-  const [agentVersion, setAgentVersion] = useState<string>('');
-  const [agentPlatforms, setAgentPlatforms] = useState<Record<string, AgentPlatform>>({});
   const [appVersion, setAppVersion] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [savingGeneral, setSavingGeneral] = useState(false);
   const [walletAddress, setWalletAddress] = useState('');
   const [wallets, setWallets] = useState<Array<{ address: string; balanceBtc: number; error?: string | null }>>([]);
   const [restoring, setRestoring] = useState(false);
+  // Sauvegarde choisie, pas encore appliquée : on montre ce qu'elle contient
+  // avant d'écraser la configuration.
+  const [pendingRestore, setPendingRestore] = useState<{ payload: unknown; fileName: string; exportedAt: string | null; miners: number } | null>(null);
+  const [currentMiners, setCurrentMiners] = useState<number | null>(null);
   const [showProfitability, setShowProfitability] = useState(false);
   const [tariffId, setTariffId] = useState('custom');
   // La veille des jours rouges est-elle active ? (null : pas encore lu)
@@ -104,6 +89,8 @@ export default function SettingsPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    // Capacité du navigateur, inconnue au rendu serveur : lue après le montage.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPushSupported(supported);
     if (!supported) return;
     (async () => {
@@ -151,11 +138,17 @@ export default function SettingsPage() {
         userVisibleOnly: true,
         applicationServerKey: base64ToUint8Array(publicKey),
       });
-      await fetch('/api/push/subscription', {
+      const saved = await fetch('/api/push/subscription', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ subscription }),
       });
+      if (!saved.ok) {
+        // Sans abonnement enregistré côté serveur, aucune notification
+        // n'arriverait : on ne l'annonce pas « activée ».
+        await subscription.unsubscribe().catch(() => false);
+        throw new Error(t('Le serveur n’a pas enregistré l’abonnement', 'The server did not save the subscription'));
+      }
       setPushEnabled(true);
       toast('success', t('Notifications activées sur cet appareil', 'Notifications enabled on this device'));
     } catch (error) {
@@ -165,20 +158,9 @@ export default function SettingsPage() {
     }
   };
 
+  // L'automatisation a sa propre page : les anciens liens y menent.
   useEffect(() => {
-    if (!router.isReady) return;
-    const current = router.query.tab as string;
-    // L'automatisation a sa propre page : les anciens liens y menent.
-    if (current === 'automation') {
-      void router.replace('/automation');
-      return;
-    }
-    // « Préférences » a été scindé ; ses anciens liens ouvrent l'électricité.
-    if (current === 'preferences') {
-      setTab('energy');
-      return;
-    }
-    setTab(SETTINGS_TABS.includes(current as SettingsTab) ? current as SettingsTab : 'general');
+    if (router.isReady && router.query.tab === 'automation') void router.replace('/automation');
   }, [router, router.isReady, router.query.tab]);
 
   useEffect(() => {
@@ -200,6 +182,7 @@ export default function SettingsPage() {
         const res = await fetch('/api/miner/config');
         if (!res.ok) return;
         const config = await res.json();
+        setCurrentMiners(Array.isArray(config.miners) ? config.miners.length : null);
         setShowProfitability(!!config.ui?.showProfitability);
         setSavedAlertLang(config.alerts?.language === 'fr' || config.alerts?.language === 'en' ? config.alerts.language : null);
         if (config.alerts) {
@@ -235,40 +218,6 @@ export default function SettingsPage() {
 
     (async () => {
       try {
-        const res = await fetch('/api/agent/heartbeat');
-        if (!res.ok) return;
-        const json = await res.json();
-        const agents = json.agents || [];
-        if (agents.length > 0) {
-          const agent = agents[0];
-          setAgentData({
-            type: agent.type || 'Software',
-            version: agent.version || '—',
-            platform: agent.platform || '—',
-            latestVersion: agent.latestVersion || undefined,
-            updateAvailable: agent.updateAvailable === true,
-            hostname: agent.hostname || agent.name || '—',
-            publicIp: agent.publicIp || '—',
-            localIp: agent.localIp || agent.ip || '—',
-            lastSeen: agent.lastSeen || agent.ts,
-            online: Date.now() - (agent.lastSeen || agent.ts || 0) < 120_000,
-          });
-        }
-      } catch { /* ignore */ }
-    })();
-
-    (async () => {
-      try {
-        const res = await fetch('/api/agent/version');
-        if (!res.ok) return;
-        const json = await res.json() as AgentVersionResponse;
-        setAgentVersion(json.version || '');
-        setAgentPlatforms(json.platforms || {});
-      } catch { /* ignore */ }
-    })();
-
-    (async () => {
-      try {
         const res = await fetch('/api/app/version');
         if (!res.ok) return;
         const json = await res.json() as AppVersionResponse;
@@ -287,16 +236,20 @@ export default function SettingsPage() {
       const body: Record<string, unknown> = {};
       if (orgDirty) body.orgName = orgName;
       if (alertsDirty) {
-        body.alerts = {
-          webhookUrl: alertsForm.webhookUrl.trim(),
-          telegramBotToken: alertsForm.telegramBotToken.trim(),
-          telegramChatId: alertsForm.telegramChatId.trim(),
-          thermalThresholdC: alertsForm.thermalThresholdC,
-          hashrateDropRatio: alertsForm.hashrateDropPct / 100,
-          reportHourLocal: alertsForm.reportHourLocal,
+        // Seuls les champs modifiés partent (le serveur les fusionne) : si la
+        // configuration n'a pas pu être lue, le formulaire était vide, et
+        // enregistrer un seuil effaçait le webhook et le jeton Telegram.
+        const alerts: Record<string, unknown> = {
           // Les messages Discord, Telegram et push suivent la langue de l'interface.
           language: lang,
         };
+        if (alertsForm.webhookUrl !== savedAlerts.webhookUrl) alerts.webhookUrl = alertsForm.webhookUrl.trim();
+        if (alertsForm.telegramBotToken !== savedAlerts.telegramBotToken) alerts.telegramBotToken = alertsForm.telegramBotToken.trim();
+        if (alertsForm.telegramChatId !== savedAlerts.telegramChatId) alerts.telegramChatId = alertsForm.telegramChatId.trim();
+        if (alertsForm.thermalThresholdC !== savedAlerts.thermalThresholdC) alerts.thermalThresholdC = alertsForm.thermalThresholdC;
+        if (alertsForm.hashrateDropPct !== savedAlerts.hashrateDropPct) alerts.hashrateDropRatio = alertsForm.hashrateDropPct / 100;
+        if (alertsForm.reportHourLocal !== savedAlerts.reportHourLocal) alerts.reportHourLocal = alertsForm.reportHourLocal;
+        body.alerts = alerts;
       }
       const res = await fetch('/api/miner/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!res.ok) throw new Error('save failed');
@@ -376,29 +329,47 @@ export default function SettingsPage() {
     }
   };
 
-  /** Telecharge la configuration complete dans un fichier. */
-  const exportConfig = () => {
-    // L'API renvoie deja le bon Content-Disposition : le navigateur s'occupe
-    // du telechargement.
-    window.location.href = '/api/miner/backup';
+  /**
+   * Lit le fichier choisi et le montre avant de l'appliquer : appliquée dès
+   * le choix, une mauvaise sauvegarde écrasait toute la configuration.
+   */
+  const pickBackup = async (file: File) => {
+    try {
+      const payload = JSON.parse(await file.text()) as { format?: unknown; exportedAt?: unknown; config?: { miners?: unknown } } | null;
+      const miners = payload?.config?.miners;
+      if (payload?.format !== 'findmyminers-config' || !Array.isArray(miners)) {
+        toast('error', t('Ce fichier n’est pas une sauvegarde FindMyMiners.', 'This file is not a FindMyMiners backup.'));
+        return;
+      }
+      setPendingRestore({
+        payload,
+        fileName: file.name,
+        exportedAt: typeof payload.exportedAt === 'string' ? payload.exportedAt : null,
+        miners: miners.length,
+      });
+    } catch {
+      toast('error', t('Fichier illisible', 'Unreadable file'));
+    }
   };
 
-  /** Restaure une configuration depuis un fichier choisi par l'utilisateur. */
-  const importConfig = async (file: File) => {
+  /** Applique la sauvegarde confirmée. */
+  const importConfig = async () => {
+    if (!pendingRestore) return;
     setRestoring(true);
     try {
-      const payload = JSON.parse(await file.text());
       const res = await fetch('/api/miner/backup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(pendingRestore.payload),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || t('Restauration échouée', 'Restore failed'));
       notifyConfigChanged();
+      setPendingRestore(null);
+      if (typeof json.miners === 'number') setCurrentMiners(json.miners);
       toast('success', t(`Configuration restaurée — ${json.miners} mineur(s)`, `Configuration restored — ${json.miners} miner(s)`));
     } catch (error) {
-      toast('error', error instanceof Error ? error.message : t('Fichier illisible', 'Unreadable file'));
+      toast('error', error instanceof Error ? error.message : t('Restauration échouée', 'Restore failed'));
     } finally {
       setRestoring(false);
     }
@@ -501,7 +472,6 @@ export default function SettingsPage() {
   };
 
   const switchTab = (nextTab: SettingsTab) => {
-    setTab(nextTab);
     void router.replace({ pathname: router.pathname, query: nextTab === 'general' ? {} : { tab: nextTab } }, undefined, { shallow: true });
   };
 
@@ -515,7 +485,6 @@ export default function SettingsPage() {
     { id: 'energy' as const, label: t('Électricité', 'Electricity'), icon: Zap },
     { id: 'notifications' as const, label: t('Notifications', 'Notifications'), icon: Bell },
     { id: 'wallets' as const, label: t('Portefeuilles', 'Wallets'), icon: Wallet },
-    { id: 'agent' as const, label: t('Agent distant', 'Remote agent'), icon: Bot },
   ];
 
   const tabIntro: Record<SettingsTab, string> = {
@@ -523,24 +492,20 @@ export default function SettingsPage() {
     energy: t('Le prix de ton électricité, pour calculer ce que coûte vraiment ta flotte.', 'Your electricity price, to work out what your fleet really costs.'),
     notifications: t('Être prévenu quand un mineur tombe, chauffe ou bat un record : sur cet appareil, et sur Discord ou Telegram.', 'Get told when a miner goes down, overheats or sets a record: on this device, and on Discord or Telegram.'),
     wallets: t('Les adresses Bitcoin dont tu veux suivre le solde. Lecture seule : aucune clé privée n’est demandée.', 'Bitcoin addresses whose balance you want to follow. Read-only: no private key is ever asked for.'),
-    agent: t('Un petit programme à installer sur un autre réseau, pour surveiller des mineurs que ce serveur ne peut pas joindre. Inutile si tous tes mineurs sont sur le même réseau.', 'A small program to install on another network, to watch miners this server can’t reach. Not needed if all your miners are on the same network.'),
   };
+
+  const restoreExported = pendingRestore?.exportedAt && !Number.isNaN(Date.parse(pendingRestore.exportedAt))
+    ? new Date(pendingRestore.exportedAt).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB', { dateStyle: 'long', timeStyle: 'short' })
+    : null;
 
   const pillButton = (on: boolean) =>
     `focus-ring h-9 px-4 rounded-md text-[12.5px] font-semibold border whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
       on ? 'bg-emerald-400/10 border-emerald-400/30 text-emerald-400' : 'bg-btc-500/10 border-btc-500/30 text-btc-400 hover:bg-btc-500/20'
     }`;
 
-  const infoRow = (label: string, value: React.ReactNode) => (
-    <div key={label} className="flex items-center justify-between gap-3 px-4 py-3 rounded-md bg-white/[0.02] border border-white/[0.07]">
-      <span className="text-[13px] text-slate-400">{label}</span>
-      <span className="text-[13px] text-slate-100 font-semibold text-right break-all">{value || '—'}</span>
-    </div>
-  );
-
   return (
     <>
-      <Head><title>{t('Paramètres', 'Settings')} · FindMyMiners</title></Head>
+      <Head><title>{`${t('Paramètres', 'Settings')} · FindMyMiners`}</title></Head>
       {/* grid-cols-1 = minmax(0, 1fr) : sans lui, la colonne implicite prenait la
           largeur de la barre d'onglets et tout le contenu debordait sur mobile. */}
       <div className="grid grid-cols-1 gap-5 max-w-4xl pb-24">
@@ -622,26 +587,45 @@ export default function SettingsPage() {
                 'Miners, pools, tariff, alerts and windows in a single file, to keep safe or restore on another machine. The current idle state is left out: restoring it would stop running miners.',
               )}
             >
-              <div className="flex gap-2 flex-wrap">
-                <button type="button" onClick={exportConfig} className="btn-primary focus-ring">
-                  <Download className="w-4 h-4" /> {t('Télécharger la sauvegarde', 'Download backup')}
-                </button>
-                <label className={`btn-secondary focus-ring ${restoring ? 'opacity-50 pointer-events-none' : ''}`}>
-                  <Upload className="w-4 h-4" />
-                  {restoring ? t('Restauration…', 'Restoring…') : t('Restaurer un fichier', 'Restore a file')}
-                  <input
-                    type="file"
-                    accept="application/json,.json"
-                    disabled={restoring}
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      event.target.value = '';
-                      if (file) void importConfig(file);
-                    }}
-                    className="hidden"
-                  />
-                </label>
-              </div>
+              {pendingRestore ? (
+                <div className="flex flex-col gap-3">
+                  <p className="text-[13px] leading-relaxed text-slate-300">
+                    {t(
+                      `${pendingRestore.fileName}${restoreExported ? `, exportée le ${restoreExported}` : ''} : ${pendingRestore.miners} mineur(s). Elle remplacera la configuration actuelle${currentMiners != null ? ` (${currentMiners} mineur(s))` : ''}.`,
+                      `${pendingRestore.fileName}${restoreExported ? `, exported on ${restoreExported}` : ''}: ${pendingRestore.miners} miner(s). It will replace the current configuration${currentMiners != null ? ` (${currentMiners} miner(s))` : ''}.`,
+                    )}
+                  </p>
+                  <div className="flex gap-2 flex-wrap">
+                    <button type="button" className="btn-secondary focus-ring !text-rose-200 !border-rose-400/40 !bg-rose-400/[0.12]" onClick={() => void importConfig()} disabled={restoring}>
+                      {restoring ? t('Restauration…', 'Restoring…') : t('Remplacer ma configuration', 'Replace my configuration')}
+                    </button>
+                    <button type="button" className="btn-secondary focus-ring" onClick={() => setPendingRestore(null)} disabled={restoring}>
+                      {t('Annuler', 'Cancel')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex gap-2 flex-wrap">
+                  {/* L'API renvoie le bon Content-Disposition : un simple lien suffit. */}
+                  <a href="/api/miner/backup" download className="btn-primary focus-ring">
+                    <Download className="w-4 h-4" /> {t('Télécharger la sauvegarde', 'Download backup')}
+                  </a>
+                  <label className="btn-secondary focus-ring">
+                    <Upload className="w-4 h-4" />
+                    {t('Restaurer un fichier', 'Restore a file')}
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        if (file) void pickBackup(file);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              )}
             </SettingSection>
 
             <SettingSection
@@ -1011,66 +995,6 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {tab === 'agent' && (
-          <div className="grid grid-cols-1 gap-4 stagger">
-            <SettingSection
-              icon={Bot}
-              title={t('État de l’agent', 'Agent status')}
-              description={t('Le dernier signal reçu de ton agent. Il est considéré hors ligne après deux minutes de silence.', 'The last signal received from your agent. It counts as offline after two minutes of silence.')}
-              aside={agentData && (
-                <span className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[12px] font-semibold border ${
-                  agentData.online ? 'bg-emerald-400/10 border-emerald-400/25 text-emerald-400' : 'bg-rose-400/10 border-rose-400/25 text-rose-400'
-                }`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${agentData.online ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                  {agentData.online ? t('En ligne', 'Online') : t('Hors ligne', 'Offline')}
-                </span>
-              )}
-            >
-              {agentData ? (
-                <div className="grid grid-cols-1 gap-2">
-                  {infoRow(t('Nom de la machine', 'Hostname'), agentData.hostname)}
-                  {infoRow(t('Version', 'Version'), agentData.version)}
-                  {infoRow(t('Dernière version dispo', 'Latest available'), agentData.latestVersion || agentVersion || '—')}
-                  {infoRow(t('Système', 'Platform'), agentData.platform)}
-                  {infoRow(t('IP locale', 'Local IP'), agentData.localIp)}
-                  {infoRow(t('IP publique', 'Public IP'), agentData.publicIp)}
-                  {infoRow(t('Dernier signal', 'Last seen'), agentData.lastSeen ? new Date(agentData.lastSeen).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US') : '—')}
-                  {agentData.updateAvailable && (
-                    <div className="px-4 py-3 rounded-md bg-btc-500/[0.08] border border-btc-500/20 text-btc-400 text-[13px] font-semibold">
-                      {t(`Mise à jour disponible : v${agentData.latestVersion || agentVersion}. Télécharge-la ci-dessous puis relance le service.`, `Update available: v${agentData.latestVersion || agentVersion}. Download it below, then restart the service.`)}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="text-[13px] text-slate-500">{t('Aucun agent connecté. Tant que tous tes mineurs sont sur le réseau de ce serveur, tu n’en as pas besoin.', 'No agent connected. As long as all your miners are on this server’s network, you don’t need one.')}</div>
-              )}
-            </SettingSection>
-
-            <SettingSection
-              icon={Download}
-              title={t('Télécharger l’agent', 'Download the agent')}
-              description={t('Utile seulement pour des mineurs CGMiner ou sur un autre réseau. Les Bitaxe et autres AxeOS du même réseau sont trouvés directement.', 'Only useful for CGMiner devices or miners on another network. Bitaxe and other AxeOS miners on the same network are found directly.')}
-            >
-              {agentVersion && <p className="text-[12.5px] text-slate-400 mb-3">{t('Dernière version', 'Latest version')} : <strong className="text-slate-100">v{agentVersion}</strong></p>}
-              <div className="flex gap-2 flex-wrap">
-                {[
-                  ['win-x64', 'Windows (x64)'],
-                  ['linux-x64', 'Linux (x64)'],
-                  ['linux-arm64', 'Linux (ARM64)'],
-                ].map(([platformKey, label]) => {
-                  const platform = agentPlatforms[platformKey];
-                  if (!platform?.available) {
-                    return <span key={platformKey} className="btn-secondary opacity-50 cursor-default" title={t('Pas encore publié sur ce serveur', 'Not published on this server yet')}>{label}</span>;
-                  }
-                  return <a key={platformKey} href={platform.downloadUrl} className="btn-secondary focus-ring"><Download className="w-4 h-4" />{label}</a>;
-                })}
-              </div>
-              <p className="mt-3 text-[12.5px] text-slate-500 leading-relaxed">
-                {t('Service Windows déjà installé ? Lance', 'Windows service already installed? Run')} <code className="text-slate-300">service/update-service.ps1</code> {t('après avoir publié un nouvel agent sur le serveur.', 'after publishing a new agent build to the server.')}
-              </p>
-            </SettingSection>
-          </div>
-        )}
       </div>
 
       <SaveBar

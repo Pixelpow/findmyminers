@@ -21,6 +21,7 @@ import {
 import { buildFleetRecommendations, type AdvisorFleetMiner } from '@/lib/advisor';
 import { setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useLang } from '@/lib/i18n';
+import { useDialog } from '@/components/ui';
 import { motion } from 'framer-motion';
 
 type NavItem = {
@@ -110,11 +111,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const { t, lang } = useLang();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const shortcutsDialog = useDialog<HTMLDivElement>(shortcutsOpen);
   const [authUser, setAuthUser] = useState<AuthUser>(null);
   const [organizations, setOrganizations] = useState<Org[]>([]);
   const [activeOrgId, setActiveOrgId] = useState('');
   const [orgName, setOrgName] = useState('FindMyMiners');
   const [badges, setBadges] = useState<Record<string, number>>({});
+  // Vrai après la première réponse de la flotte : avant, « Aucune alerte »
+  // s'affichait en vert sans rien savoir.
+  const [badgesKnown, setBadgesKnown] = useState(false);
   const [backendDown, setBackendDown] = useState(false);
   const [profit, setProfit] = useState<ProfitPayload | null>(null);
   const [clock, setClock] = useState('');
@@ -158,7 +163,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           } catch { /* ignore */ }
         }
         if (!cancelled) {
-          setBadges(nextBadges);
+          // Une reponse en erreur ne dit rien des alertes : on garde les
+          // derniers chiffres plutot qu'un « Aucune alerte » en vert.
+          if (!fleetRes || fleetRes.ok) setBadges(nextBadges);
+          if (fleetRes?.ok) setBadgesKnown(true);
           // A fetch rejected at network level means the backend is gone
           // (the PWA service worker keeps serving the cached shell regardless).
           setBackendDown(!fleetRes);
@@ -204,10 +212,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     return () => clearInterval(t);
   }, [lang]);
 
-  // Close the mobile drawer on navigation
+  // Le tiroir se ferme des qu'une navigation commence (abonnement au
+  // routeur, plutot qu'un setState a chaque changement d'adresse).
   useEffect(() => {
-    setMobileNavOpen(false);
-  }, [router.asPath]);
+    const close = () => setMobileNavOpen(false);
+    router.events.on('routeChangeStart', close);
+    return () => router.events.off('routeChangeStart', close);
+  }, [router.events]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -503,12 +514,16 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   ))}
                 </select>
               )}
-              <Link href="/alerts" className="focus-ring inline-flex items-center gap-1.5 rounded hover:text-slate-200">
-                <span className={`w-2 h-2 rounded-full ${alertsBadge > 0 ? 'bg-rose-500' : 'bg-emerald-500'}`} aria-hidden="true" />
-                {alertsBadge > 0
-                  ? t(`${alertsBadge} alerte${alertsBadge > 1 ? 's' : ''}`, `${alertsBadge} alert${alertsBadge > 1 ? 's' : ''}`)
-                  : t('Aucune alerte', 'No alerts')}
-              </Link>
+              {/* Serveur injoignable : on ne sait rien des alertes, donc pas de
+                  « Aucune alerte » en vert a cote de « Serveur HS ». */}
+              {!backendDown && badgesKnown && (
+                <Link href="/alerts" className="focus-ring inline-flex items-center gap-1.5 rounded hover:text-slate-200">
+                  <span className={`w-2 h-2 rounded-full ${alertsBadge > 0 ? 'bg-rose-500' : 'bg-emerald-500'}`} aria-hidden="true" />
+                  {alertsBadge > 0
+                    ? t(`${alertsBadge} alerte${alertsBadge > 1 ? 's' : ''}`, `${alertsBadge} alert${alertsBadge > 1 ? 's' : ''}`)
+                    : t('Aucune alerte', 'No alerts')}
+                </Link>
+              )}
               {/* Sous 640 px, la deconnexion reste dans le menu (tiroir) : ses
                   24 px faisaient deborder la barre et couper l'heure. */}
               {authUser && (
@@ -635,11 +650,19 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           onClick={() => setShortcutsOpen(false)}
         >
           <div className="absolute inset-0 bg-obsidian-950/70 backdrop-blur-sm fade-in" />
-          <div className="relative w-full max-w-sm nova-glass p-6 pop-in" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={shortcutsDialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="shortcuts-title"
+            tabIndex={-1}
+            className="relative w-full max-w-sm nova-glass p-6 pop-in focus:outline-none"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between mb-4">
               <div>
                 <div className="kicker">{t('Clavier', 'Keyboard')}</div>
-                <h3 className="panel-title">{t('Raccourcis', 'Shortcuts')}</h3>
+                <h3 id="shortcuts-title" className="panel-title">{t('Raccourcis', 'Shortcuts')}</h3>
               </div>
               <button
                 type="button"

@@ -3,6 +3,8 @@ import path from 'path';
 import * as webpush from 'web-push';
 import { deletePushSubscription, listPushSubscriptions, savePushSubscription } from './app-store-db';
 import type { RecordDiffChanges } from './miner-diff-db';
+import { readDashboardConfig } from './miner-config';
+import { logWarning } from './log';
 
 type StoredPushSubscription = {
   endpoint: string;
@@ -81,20 +83,34 @@ export async function sendPushNotificationToOrg(
       const statusCode = typeof error === 'object' && error && 'statusCode' in error ? Number((error as { statusCode?: number }).statusCode) : 0;
       if (statusCode === 404 || statusCode === 410) {
         deletePushSubscription(orgId, subscription.endpoint);
+      } else {
+        // Abonnement encore valide mais envoi refuse ou reseau coupe : sans
+        // trace, on ne savait pas pourquoi le telephone restait muet.
+        logWarning(`[push] envoi échoué (${statusCode || 'réseau'}) : ${error instanceof Error ? error.message : String(error)}`);
       }
     }
   }));
 }
 
-export async function notifyRecordDiffChanges(orgId: string, changes: RecordDiffChanges) {
+/**
+ * Records de diff. Meme langue que les alertes (Parametres › Notifications,
+ * a defaut celle du systeme) : ces messages partaient toujours en anglais.
+ */
+export async function notifyRecordDiffChanges(orgId: string, changes: RecordDiffChanges, language?: 'fr' | 'en') {
   if (!changes.newAccountBest && !changes.newMinerBest && !changes.newGlobalBest) {
     return;
   }
+  const lang = language ?? (await readDashboardConfig(orgId).catch(() => null))?.alerts.language ?? 'en';
+  const tr = (fr: string, en: string) => (lang === 'fr' ? fr : en);
+  const diff = (value: number) => value.toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US');
 
   if (changes.newGlobalBest) {
     await sendPushNotificationToOrg(orgId, {
-      title: 'New fleet diff record',
-      body: `${changes.minerName} reached ${changes.bestDiff.toLocaleString()} diff on ${changes.accountKey}.`,
+      title: tr('Nouveau record de la flotte', 'New fleet diff record'),
+      body: tr(
+        `${changes.minerName} a atteint une diff de ${diff(changes.bestDiff)} sur ${changes.accountKey}.`,
+        `${changes.minerName} reached ${diff(changes.bestDiff)} diff on ${changes.accountKey}.`,
+      ),
       url: '/advisor',
       tag: `fleet-record-${changes.minerId}`,
     });
@@ -103,8 +119,11 @@ export async function notifyRecordDiffChanges(orgId: string, changes: RecordDiff
 
   if (changes.newMinerBest) {
     await sendPushNotificationToOrg(orgId, {
-      title: 'New miner personal best',
-      body: `${changes.minerName} set a new best diff of ${changes.bestDiff.toLocaleString()}.`,
+      title: tr('Nouveau record personnel', 'New miner personal best'),
+      body: tr(
+        `${changes.minerName} a battu son record : diff de ${diff(changes.bestDiff)}.`,
+        `${changes.minerName} set a new best diff of ${diff(changes.bestDiff)}.`,
+      ),
       url: `/miners/${changes.minerId}`,
       tag: `miner-record-${changes.minerId}`,
     });
@@ -112,8 +131,11 @@ export async function notifyRecordDiffChanges(orgId: string, changes: RecordDiff
   }
 
   await sendPushNotificationToOrg(orgId, {
-    title: 'New account diff best',
-    body: `${changes.accountKey} improved to ${changes.accountBestDiff.toLocaleString()} diff on ${changes.minerName}.`,
+    title: tr('Nouveau record du compte', 'New account diff best'),
+    body: tr(
+      `${changes.accountKey} passe à une diff de ${diff(changes.accountBestDiff)} sur ${changes.minerName}.`,
+      `${changes.accountKey} improved to ${diff(changes.accountBestDiff)} diff on ${changes.minerName}.`,
+    ),
     url: `/miners/${changes.minerId}`,
     tag: `account-record-${changes.minerId}-${changes.accountKey}`,
   });

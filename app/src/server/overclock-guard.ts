@@ -12,7 +12,8 @@
  * qui est acceptable pour une fenêtre de 30 minutes.
  */
 import type { AlertSettings, MinerNode } from '@/server/miner-config';
-import type { OcTier } from '@/lib/overclock';
+import { TIER_META, type OcTier } from '@/lib/overclock';
+import { warnFailure } from '@/server/log';
 import { applyOverclock } from '@/server/overclock-apply';
 import { isMinerActionSupported } from '@/server/miner-actions';
 import { appendMinerEvent } from '@/server/event-history';
@@ -83,9 +84,19 @@ export async function enforceOverclockGuard(args: {
     watches.delete(key(args.orgId, miner.id));
     try {
       const outcome = await applyOverclock({ miner, orgId: args.orgId, tier: 'balanced', chipType: args.chipByMiner?.[miner.id] });
-      const message = outcome.ok
-        ? `🛡️ ${miner.name} reached ${tempMax.toFixed(0)}°C after switching to ${watch.tier}: back to Balanced automatically${outcome.applied ? ` (${outcome.applied})` : ''}.`
-        : `🛡️ ${miner.name} reached ${tempMax.toFixed(0)}°C after switching to ${watch.tier}, but returning to Balanced failed: ${outcome.error || 'unknown error'}. Check it now.`;
+      // Même langue que les autres alertes : celle-ci partait toujours en
+      // anglais sur Discord / Telegram. Le journal garde aussi le français.
+      const temp = tempMax.toFixed(0);
+      const applied = outcome.applied ? ` (${outcome.applied})` : '';
+      const tierFr = watch.tier === 'custom' ? 'le réglage manuel' : TIER_META[watch.tier].label;
+      const tierEn = watch.tier === 'custom' ? 'a manual setting' : TIER_META[watch.tier].labelEn;
+      const messageFr = outcome.ok
+        ? `🛡️ ${miner.name} a atteint ${temp} °C après le passage en ${tierFr} : retour automatique en Équilibré${applied}.`
+        : `🛡️ ${miner.name} a atteint ${temp} °C après le passage en ${tierFr}, mais le retour en Équilibré a échoué : ${outcome.error || 'erreur inconnue'}. Vérifie-le maintenant.`;
+      const messageEn = outcome.ok
+        ? `🛡️ ${miner.name} reached ${temp}°C after switching to ${tierEn}: back to Balanced automatically${applied}.`
+        : `🛡️ ${miner.name} reached ${temp}°C after switching to ${tierEn}, but returning to Balanced failed: ${outcome.error || 'unknown error'}. Check it now.`;
+      const message = args.alerts.language === 'fr' ? messageFr : messageEn;
       await appendMinerEvent({
         ts: Date.now(),
         type: 'oc-guard',
@@ -93,12 +104,14 @@ export async function enforceOverclockGuard(args: {
         severity: outcome.ok ? 'warning' : 'critical',
         minerId: miner.id,
         minerName: miner.name,
-        message,
+        message: messageEn,
+        metadata: { messageFr },
       }, args.orgId, { dedupeKey: `${miner.id}:oc-guard`, dedupeWindowMs: 5 * 60 * 1000 });
       await appendAlertEvent({ ts: Date.now(), type: 'thermal', minerId: miner.id, minerName: miner.name, message }, args.orgId);
       await sendAlert(message, args.alerts);
-    } catch {
-      // Le filet ne doit jamais faire tomber le poll.
+    } catch (error) {
+      // Le filet ne doit jamais faire tomber le poll, mais son échec se voit.
+      warnFailure('filet thermique', `${miner.name} : retour en Équilibré`)(error);
     }
   }
 }

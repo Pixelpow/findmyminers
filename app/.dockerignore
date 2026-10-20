@@ -1,0 +1,20 @@
+# Contexte de l'image Docker : sans ce fichier, `COPY . .` embarquait les
+# donnees privees (configuration, jeton Telegram, telemetrie), les secrets
+# et le node_modules de Windows par-dessus celui installe pour Linux.
+
+# Dependances et sorties de build : refaites dans l'image
+node_modules
+.next
+*.tsbuildinfo
+server.js
+
+# Donnees locales et secrets
+data
+.env
+.env.*
+!.env.example
+
+# Divers
+npm-debug.log*
+Thumbs.db
+desktop.ini

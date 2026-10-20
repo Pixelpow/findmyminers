@@ -28,6 +28,7 @@ import { rememberChipType } from '@/server/hardware-limits';
 import { fetchPoolWorkersFrom, poolApisForFleet, poolSightings, poolApiForHost } from '@/server/pool-workers';
 import { isAutotuneTesting, isAutotuning, maybeStartScheduledAutotune, tickAutotune } from '@/server/autotune';
 import { reconcileMinerIdentity } from '@/server/miner-identity';
+import { warnFailure } from '@/server/log';
 
 /* ------------------------------------------------------------------ */
 /*  Cache et mutualisation                                            */
@@ -256,8 +257,9 @@ function maybeAutoReboot(orgId: string, config: DashboardConfig, miner: MinerNod
       minerId: miner.id,
       minerName: miner.name,
       message: 'Automatic reboot: no hashrate for 5 minutes.',
+      metadata: { messageFr: 'Redémarrage automatique : aucun hashrate depuis 5 minutes.' },
     }, orgId, { dedupeKey: `${miner.id}:auto-reboot`, dedupeWindowMs: 10 * 60 * 1000 }))
-    .catch(() => {});
+    .catch(warnFailure('relance auto', `${miner.name} : redémarrage automatique`));
 }
 
 /* ------------------------------------------------------------------ */
@@ -290,7 +292,7 @@ async function buildFleetPayload(orgId: string) {
   const liveResults = await Promise.all(enabledMiners.map((miner) => pollWithBreaker(orgId, miner)));
   // Identite par MAC : retient la MAC de chaque mineur, et remet les noms
   // d'aplomb quand la box a echange des adresses (miner-identity).
-  void reconcileMinerIdentity(orgId, enabledMiners, liveResults).catch(() => {});
+  void reconcileMinerIdentity(orgId, enabledMiners, liveResults).catch(warnFailure('identité', 'rapprochement des adresses MAC'));
   const statsById = await fleetStats(orgId, enabledMiners.map((miner) => miner.id));
 
   const fleet = await Promise.all(
@@ -326,7 +328,7 @@ async function buildFleetPayload(orgId: string) {
           diffRejected: live.snapshot.diffRejected,
           ts: live.snapshot.ts,
         });
-        await notifyRecordDiffChanges(orgId, diffChanges);
+        await notifyRecordDiffChanges(orgId, diffChanges, config.alerts.language);
         recordChipSample(orgId, miner.id, live.chips, live.snapshot.ts);
         // Pendant un banc d'essai, un point instable n'appelle pas de redemarrage.
         maybeAutoReboot(orgId, config, miner, live, powerMode === 'mining' && !isAutotuneTesting(orgId, miner.id));
@@ -492,7 +494,7 @@ async function buildFleetPayload(orgId: string) {
   });
   const untunedMiners = enabledMiners.filter((miner) => !isAutotuning(orgId, miner.id));
   // Reglage auto programme la nuit (Overclock › Programmer).
-  void maybeStartScheduledAutotune({ orgId, config, fleet }).catch(() => {});
+  void maybeStartScheduledAutotune({ orgId, config, fleet }).catch(warnFailure('autotune', 'réglage auto programmé'));
 
   // Planning d'overclock : applique le palier actif (sans bloquer la reponse)
   // aux seuls mineurs censes miner, et expose le palier en cours.

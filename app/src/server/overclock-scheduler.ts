@@ -12,6 +12,7 @@ import { applyOverclock } from '@/server/overclock-apply';
 import { watchOverclock } from '@/server/overclock-guard';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { appendMinerEvent } from '@/server/event-history';
+import { logWarning, warnFailure } from '@/server/log';
 import { TIER_META } from '@/lib/overclock';
 
 export type ActiveTier = {
@@ -102,6 +103,7 @@ export async function enforceOcSchedule(args: {
         });
         if (!outcome.ok) {
           failedAtByMiner.set(key, Date.now());
+          logWarning(`[planning] ${miner.name} : palier ${TIER_META[active.tier].label} non appliqué : ${outcome.error || 'refusé par le mineur'}`);
           continue;
         }
 
@@ -111,7 +113,8 @@ export async function enforceOcSchedule(args: {
         // planning force la ventilation, on la rend par prudence.
         const hadForcedFan = previous === undefined ? scheduleForcesFan : forcesFan(previous);
         if (active.fanPercent === undefined && hadForcedFan && isMinerActionSupported(miner, 'smart-speed')) {
-          await executeMinerAction({ miner, orgId: args.orgId, action: 'smart-speed', value: '1' }).catch(() => {});
+          await executeMinerAction({ miner, orgId: args.orgId, action: 'smart-speed', value: '1' })
+            .catch(warnFailure('planning', `${miner.name} : retour du ventilateur en automatique`));
         }
 
         appliedByMiner.set(key, signature);
@@ -125,13 +128,15 @@ export async function enforceOcSchedule(args: {
           minerId: miner.id,
           minerName: miner.name,
           message: `Overclock schedule: tier ${TIER_META[active.tier].labelEn}${outcome.applied ? ` (${outcome.applied})` : ''}`,
+          metadata: { messageFr: `Planning d’overclock : palier ${TIER_META[active.tier].label}${outcome.applied ? ` (${outcome.applied})` : ''}` },
         }, args.orgId, {
           dedupeKey: `${miner.id}:oc-schedule:${signature}`,
           dedupeWindowMs: 60_000,
         });
-      } catch {
+      } catch (error) {
         // Un echec mineur ne doit pas bloquer le reste de la flotte.
         failedAtByMiner.set(key, Date.now());
+        warnFailure('planning', `${miner.name} : palier ${TIER_META[active.tier].label}`)(error);
       }
     }
   } finally {

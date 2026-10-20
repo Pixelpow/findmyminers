@@ -114,7 +114,7 @@ export default function AlertsPage() {
 
   return (
     <>
-      <Head><title>{t('Alertes', 'Alerts')} · FindMyMiners</title></Head>
+      <Head><title>{`${t('Alertes', 'Alerts')} · FindMyMiners`}</title></Head>
 
       <InsightsTabs active="alerts" />
 
@@ -153,6 +153,7 @@ export default function AlertsPage() {
             <button
               type="button"
               onClick={() => { setTypeFilter(null); setPage(1); }}
+              aria-pressed={!typeFilter}
               className={`focus-ring text-[11px] font-mono font-semibold px-2 py-1 rounded border transition-colors ${
                 !typeFilter
                   ? 'bg-white/10 text-slate-100 border-white/20'
@@ -161,7 +162,9 @@ export default function AlertsPage() {
             >
               {t('TOUS', 'ALL')} ({incidents.length})
             </button>
-            {ALL_TYPES.map((type) => {
+            {/* Seuls les types présents (et le filtre choisi) : onze puces dont
+                sept à zéro occupaient six lignes sur téléphone. */}
+            {ALL_TYPES.filter((type) => (typeCounts[type] || 0) > 0 || typeFilter === type).map((type) => {
               const meta = TYPE_META[type];
               const active = typeFilter === type;
               const count = typeCounts[type] || 0;
@@ -170,6 +173,7 @@ export default function AlertsPage() {
                   key={type}
                   type="button"
                   onClick={() => { setTypeFilter(active ? null : type); setPage(1); }}
+                  aria-pressed={active}
                   className={`focus-ring text-[11px] font-mono font-semibold px-2 py-1 rounded border transition-colors ${
                     active ? meta.chip : 'bg-white/[0.02] text-slate-500 border-white/5 hover:text-slate-300'
                   }`}
@@ -193,9 +197,22 @@ export default function AlertsPage() {
             <button
               type="button"
               onClick={() => exportCsv(
-                exportedEvents.map((e) => ({ time: new Date(e.ts).toISOString(), type: e.type, miner: e.minerName, message: e.message })),
-                'alerts-export.csv',
-                [{ key: 'time', label: 'Time' }, { key: 'type', label: 'Type' }, { key: 'miner', label: 'Miner' }, { key: 'message', label: 'Message' }],
+                // Heure locale et libellés de la page : le fichier se lit tel
+                // quel dans Excel (point-virgule en français, voir exportCsv).
+                exportedEvents.map((e) => ({
+                  time: new Date(e.ts).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB'),
+                  type: TYPE_META[e.type] ? t(TYPE_META[e.type].label, TYPE_META[e.type].labelEn) : e.type,
+                  miner: e.minerName,
+                  message: e.message,
+                })),
+                `${t('alertes', 'alerts')}-${new Date().toISOString().slice(0, 10)}.csv`,
+                [
+                  { key: 'time', label: t('Date', 'Time') },
+                  { key: 'type', label: t('Type', 'Type') },
+                  { key: 'miner', label: t('Mineur', 'Miner') },
+                  { key: 'message', label: t('Message', 'Message') },
+                ],
+                lang === 'fr' ? ';' : ',',
               )}
               disabled={exportedEvents.length === 0}
               className="focus-ring text-xs font-semibold px-3 py-1.5 rounded bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50 flex items-center gap-1.5"
