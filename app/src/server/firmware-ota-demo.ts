@@ -8,8 +8,8 @@
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { DEMO_FLEET, demoFirmwareOf, pushDemoEvent, setDemoFirmware } from '@/server/demo-data';
-import { planWith, type BoardEntry, type DeviceInfo, type Msg, type OtaJob, type OtaPlan, type OtaStep, type PlanSources } from '@/server/firmware-ota';
-import { familyOf, parseVersion, pickUpdate, type Family, type FirmwareStatus, type RepoReleases } from '@/server/firmware-releases';
+import { planWith, type DeviceInfo, type Msg, type OtaJob, type OtaPlan, type OtaStep, type PlanSources } from '@/server/firmware-ota';
+import { firmwareStatuses, type BoardEntry, type Family, type FirmwareStatus, type RepoReleases } from '@/server/firmware-releases';
 import type { MinerNode } from '@/server/miner-config';
 
 const msg = (fr: string, en: string): Msg => ({ fr, en });
@@ -70,20 +70,15 @@ function demoMiner(minerId: string): MinerNode | null {
   return { id: entry.id, name: entry.name, ip: entry.ip, port: entry.port, enabled: true, model: entry.model, protocol: 'protocol' in entry ? entry.protocol : undefined };
 }
 
-/** Pastilles de mise a jour des mineurs de demonstration (pour /api/miner/firmware). */
-export function demoFirmwareStatuses(): Record<string, FirmwareStatus> {
-  const out: Record<string, FirmwareStatus> = {};
-  for (const entry of DEMO_FLEET.fleet) {
-    const firmware = demoFirmwareOf(entry.id);
-    const family = familyOf(entry.model, firmware);
-    const current = parseVersion(firmware || '');
-    if (!firmware || !family || !current) continue;
-    const update = pickUpdate(current, DEMO_RELEASES[family.id]);
-    out[entry.id] = update
-      ? { current: firmware, family: family.label, update: update.kind, latest: update.release.tag, latestUrl: update.release.url }
-      : { current: firmware, family: family.label, update: 'none' };
-  }
-  return out;
+/** Pastilles de mise a jour des mineurs de demonstration (pour /api/miner/firmware), memes regles qu'en vrai. */
+export function demoFirmwareStatuses(): Promise<Record<string, FirmwareStatus>> {
+  const miners = DEMO_FLEET.fleet.map((entry) => ({
+    id: entry.id,
+    model: entry.model,
+    firmware: demoFirmwareOf(entry.id),
+    boardVersion: DEMO_DEVICES[entry.id]?.boardVersion,
+  }));
+  return firmwareStatuses(miners, { releases: DEMO_SOURCES.releases, boards: DEMO_SOURCES.boards });
 }
 
 /* ---------- mise a jour simulee ---------- */

@@ -7,7 +7,7 @@
  * choix explicite.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowUpCircle, CheckCircle2, ExternalLink, HardDriveDownload, Loader2, RefreshCw, TriangleAlert, X } from 'lucide-react';
+import { ArrowUpCircle, CheckCircle2, ExternalLink, HardDriveDownload, Info, Loader2, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { useLang, useT } from '@/lib/i18n';
 import { SettingSection, useDialog } from '@/components/ui';
 import type { FirmwareStatus } from '@/server/firmware-releases';
@@ -162,7 +162,12 @@ export function FirmwareSection({ minerId, ota, onOpen }: { minerId: string; ota
                     <dd className="text-slate-300 break-words">{plan.board}</dd>
                   </>
                 )}
-                {plan.target && (
+                {plan.retiredBoard ? (
+                  <>
+                    <dt className="text-slate-500">{t('Dernière pour sa carte', 'Last for its board')}</dt>
+                    <dd className="font-mono text-slate-200">{plan.retiredBoard.lastVersion}</dd>
+                  </>
+                ) : plan.target && (
                   <>
                     <dt className="text-slate-500">{t('Publiée', 'Published')}</dt>
                     <dd className="font-mono text-slate-200">
@@ -209,6 +214,8 @@ export function FirmwareSection({ minerId, ota, onOpen }: { minerId: string; ota
               </div>
             ) : plan.upToDate ? (
               <p className="flex items-center gap-2 text-[13px] text-emerald-300"><CheckCircle2 className="w-4 h-4" /> {say(plan.reason)}</p>
+            ) : plan.retiredBoard ? (
+              <RetiredBoardNote plan={plan} />
             ) : (
               <div className="grid gap-2">
                 <div>
@@ -232,6 +239,24 @@ export function FirmwareSection({ minerId, ota, onOpen }: { minerId: string; ota
         ) : null}
       </div>
     </SettingSection>
+  );
+}
+
+/** Carte qu'AxeOS ne reconnait plus (GT carte 800) : pourquoi rien n'est propose, et ou en lire plus. */
+function RetiredBoardNote({ plan }: { plan: OtaPlan }) {
+  const t = useT();
+  const say = useSay();
+  if (!plan.retiredBoard) return null;
+  return (
+    <div className="grid gap-2 rounded-lg border border-sky-400/20 bg-sky-400/[0.05] px-3 py-2.5 text-[13px] leading-relaxed text-slate-300 max-w-[68ch]">
+      <p className="flex items-start gap-2">
+        <Info className="w-4 h-4 mt-0.5 shrink-0 text-sky-300" />
+        <span className="min-w-0">{say(plan.reason)}</span>
+      </p>
+      <a href={plan.retiredBoard.url} target="_blank" rel="noopener noreferrer" className="focus-ring ml-6 inline-flex w-fit items-center gap-1 text-[12.5px] text-sky-300 hover:text-sky-200">
+        {t('L’explication des mainteneurs d’AxeOS', 'The AxeOS maintainers’ explanation')} <ExternalLink className="w-3.5 h-3.5" />
+      </a>
+    </div>
   );
 }
 
@@ -351,18 +376,29 @@ function PlanView({ minerId, ota, onClose, onStarted }: { minerId: string; ota: 
         <dd className="text-slate-200 break-words">{plan.board || plan.family || '—'}</dd>
         <dt className="text-slate-500">{t('Version actuelle', 'Current version')}</dt>
         <dd className="font-mono text-slate-200 break-all">{plan.current ?? '—'}</dd>
-        <dt className="text-slate-500">{t('Version cible', 'Target version')}</dt>
-        <dd className="min-w-0 text-slate-100">
-          {plan.target ? (
-            <>
-              <span className="font-mono font-semibold text-btc-300 break-all">{plan.target}</span>
-              <span className="text-[12px] text-slate-500"> · {plan.family} · {plan.kind === 'test' ? t('version de test', 'test build') : t('version finale', 'final release')}</span>
-            </>
-          ) : '—'}
-        </dd>
+        {plan.retiredBoard ? (
+          <>
+            <dt className="text-slate-500">{t('Dernière pour sa carte', 'Last for its board')}</dt>
+            <dd className="font-mono text-slate-200">{plan.retiredBoard.lastVersion}</dd>
+          </>
+        ) : (
+          <>
+            <dt className="text-slate-500">{t('Version cible', 'Target version')}</dt>
+            <dd className="min-w-0 text-slate-100">
+              {plan.target ? (
+                <>
+                  <span className="font-mono font-semibold text-btc-300 break-all">{plan.target}</span>
+                  <span className="text-[12px] text-slate-500"> · {plan.family} · {plan.kind === 'test' ? t('version de test', 'test build') : t('version finale', 'final release')}</span>
+                </>
+              ) : '—'}
+            </dd>
+          </>
+        )}
       </dl>
 
-      {blocked ? (
+      {plan.retiredBoard ? (
+        <RetiredBoardNote plan={plan} />
+      ) : blocked ? (
         <p className={`text-[13px] leading-relaxed ${plan.upToDate ? 'text-emerald-300' : 'text-slate-300'}`}>{say(plan.reason)}</p>
       ) : (
         <>
@@ -417,7 +453,7 @@ function PlanView({ minerId, ota, onClose, onStarted }: { minerId: string; ota: 
       {startError && <p role="alert" className="text-[13px] text-rose-300 leading-relaxed">{say(startError)}</p>}
 
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {plan.notesUrl && (
+        {plan.notesUrl && !plan.retiredBoard && (
           <a href={plan.notesUrl} target="_blank" rel="noopener noreferrer" className="focus-ring mr-auto inline-flex items-center gap-1 text-[12.5px] text-sky-300 hover:text-sky-200">
             {t('Notes de version', 'Release notes')} <ExternalLink className="w-3.5 h-3.5" />
           </a>

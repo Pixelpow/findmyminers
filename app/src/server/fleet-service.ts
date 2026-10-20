@@ -390,6 +390,8 @@ async function buildFleetPayload(orgId: string) {
         fallbackPoolUrl: live?.fallbackPoolUrl || undefined,
         usingFallback: live?.usingFallback,
         firmware: live?.firmware || undefined,
+        // Carte AxeOS : une version plus recente peut ne pas la reconnaitre.
+        boardVersion: live?.boardVersion || undefined,
         mac: miner.mac || live?.mac || undefined,
         accountKey: live?.accountKey || undefined,
         latest,

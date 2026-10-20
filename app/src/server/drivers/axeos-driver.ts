@@ -68,6 +68,7 @@ export const axeosDriver: MinerDriver = {
       mac: result.mac,
       fallbackPoolUrl: result.fallbackPoolUrl,
       usingFallback: result.usingFallback,
+      boardVersion: result.boardVersion,
     };
   },
 

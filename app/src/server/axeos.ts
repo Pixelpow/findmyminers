@@ -40,6 +40,8 @@ export type AxeOsResult = {
   /** Pool de secours « hote:port », et s'il sert en ce moment. */
   fallbackPoolUrl?: string;
   usingFallback?: boolean;
+  /** Numero de carte (« 601 », « 800 »…). */
+  boardVersion?: string;
   /** raw /api/system/info response */
   raw: { info: any };
 };
@@ -230,6 +232,7 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
         ? `${info.fallbackStratumURL.trim()}:${Number(info.fallbackStratumPort) || 3333}`
         : undefined,
       usingFallback: info.isUsingFallbackStratum === undefined ? undefined : Boolean(Number(info.isUsingFallbackStratum)),
+      boardVersion: boardVersion || undefined,
       raw: { info },
     };
   } catch {

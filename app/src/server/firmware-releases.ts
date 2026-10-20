@@ -124,6 +124,78 @@ export function releasesOf(family: Family): Promise<RepoReleases> {
   return fetchReleases(family.repo);
 }
 
+/* ---------- cartes reconnues par une version d'AxeOS ---------- */
+
+export type BoardEntry = { family: string; asics: string[] };
+
+/**
+ * Table des cartes de main/device_config.h : numero de carte → famille
+ * (« Gamma », « GammaTurbo »…) et puce(s). Null si le format n'est plus reconnu.
+ */
+export function parseBoardTable(source: string): Map<string, BoardEntry> | null {
+  const asics = new Map<string, string[]>();
+  for (const match of source.matchAll(/static const AsicConfig\s+(\w+)\s*=\s*\{[^}]*?\.name\s*=\s*"([^"]+)"/g)) {
+    asics.set(match[1], match[2].toUpperCase().split('/'));
+  }
+  const families = new Map<string, BoardEntry>();
+  for (const match of source.matchAll(/static const FamilyConfig\s+(\w+)\s*=\s*\{[^}]*?\.name\s*=\s*"([^"]+)"[^}]*?\.asic\s*=\s*(\w+)/g)) {
+    families.set(match[1], { family: match[2], asics: asics.get(match[3]) ?? [] });
+  }
+  const boards = new Map<string, BoardEntry>();
+  for (const match of source.matchAll(/\.board_version\s*=\s*"([^"]+)"\s*,\s*\.family\s*=\s*(\w+)/g)) {
+    const family = families.get(match[2]);
+    if (family) boards.set(match[1], family);
+  }
+  return boards.size ? boards : null;
+}
+
+const boardTables = new Map<string, Promise<Map<string, BoardEntry> | null>>();
+
+/** Cartes que connait AxeOS a ce tag, lues une fois sur GitHub. */
+export function axeosBoards(tag: string): Promise<Map<string, BoardEntry> | null> {
+  let pending = boardTables.get(tag);
+  if (!pending) {
+    pending = fetch(`https://raw.githubusercontent.com/${FAMILIES.axeos.repo}/${encodeURIComponent(tag)}/main/device_config.h`, {
+      headers: { 'User-Agent': 'FindMyMiners' },
+      signal: AbortSignal.timeout(10_000),
+    })
+      .then(async (res) => (res.ok ? parseBoardTable(await res.text()) : null))
+      .catch(() => null)
+      .then((table) => {
+        // Un echec (hors ligne) se retente a la demande suivante.
+        if (!table) boardTables.delete(tag);
+        return table;
+      });
+    boardTables.set(tag, pending);
+  }
+  return pending;
+}
+
+/**
+ * Cartes qu'AxeOS a cesse de reconnaitre, et la derniere version qui les gere.
+ * 800 : carte de developpement du Bitaxe GT, vendue avant sa version publiee
+ * (801) ; ESP-Miner l'a renommee 801 le 2026-01-03 (PR #1479) et ne la prend
+ * pas en charge (tickets #1499, #1521).
+ */
+export const RETIRED_AXEOS_BOARDS: Record<string, { model: string; replacedBy: string; lastVersion: string; since: string; url: string }> = {
+  '800': { model: 'Bitaxe GT', replacedBy: '801', lastVersion: 'v2.12.0', since: 'v2.12.1', url: 'https://github.com/bitaxeorg/ESP-Miner/issues/1521' },
+};
+
+/** D'ou viennent versions et cartes (en demonstration : des donnees figees). */
+export type StatusSources = {
+  releases: (family: Family) => Promise<RepoReleases>;
+  boards: (tag: string) => Promise<Map<string, BoardEntry> | null>;
+};
+
+const LIVE_SOURCES: StatusSources = { releases: releasesOf, boards: axeosBoards };
+
+/** La version cible reconnait-elle cette carte ? Sans table lisible, on ne bloque pas ici : le plan refusera. */
+async function boardSupported(board: string, tag: string, sources: StatusSources): Promise<boolean> {
+  if (RETIRED_AXEOS_BOARDS[board]) return false;
+  const table = await sources.boards(tag);
+  return !table || table.has(board);
+}
+
 /**
  * La version a proposer : une version finale plus recente ; sinon, pour qui
  * est deja sur une version de test, la version de test suivante.
@@ -144,18 +216,28 @@ export type FirmwareStatus = {
   latestUrl?: string;
   /** stable : une version finale plus recente ; test : une alpha ou beta plus recente (pour qui est deja en test). */
   update: 'none' | 'stable' | 'test';
+  /** Une version plus recente existe, mais elle ne reconnait pas la carte du mineur : rien n'est propose. */
+  blocked?: 'board';
 };
 
-export async function firmwareStatuses(miners: Array<{ id: string; model?: string; firmware?: string }>): Promise<Record<string, FirmwareStatus>> {
+export async function firmwareStatuses(
+  miners: Array<{ id: string; model?: string; firmware?: string; boardVersion?: string }>,
+  sources: StatusSources = LIVE_SOURCES,
+): Promise<Record<string, FirmwareStatus>> {
   const out: Record<string, FirmwareStatus> = {};
   for (const miner of miners) {
     const family = familyOf(miner.model, miner.firmware);
     const current = parseVersion(miner.firmware || '');
     if (!family || !current) continue;
-    const update = pickUpdate(current, await fetchReleases(family.repo));
-    out[miner.id] = update
-      ? { current: miner.firmware as string, family: family.label, update: update.kind, latest: update.release.tag, latestUrl: update.release.url }
-      : { current: miner.firmware as string, family: family.label, update: 'none' };
+    const base = { current: miner.firmware as string, family: family.label };
+    const update = pickUpdate(current, await sources.releases(family));
+    if (update && family.id === 'axeos' && miner.boardVersion && !(await boardSupported(miner.boardVersion, update.release.tag, sources))) {
+      out[miner.id] = { ...base, update: 'none', blocked: 'board' };
+    } else {
+      out[miner.id] = update
+        ? { ...base, update: update.kind, latest: update.release.tag, latestUrl: update.release.url }
+        : { ...base, update: 'none' };
+    }
   }
   return out;
 }

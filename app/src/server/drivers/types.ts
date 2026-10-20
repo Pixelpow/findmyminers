@@ -113,6 +113,8 @@ export type PollResult = {
   /** Pool de secours configure sur le mineur (« hote:port »), et s'il sert en ce moment. */
   fallbackPoolUrl?: string;
   usingFallback?: boolean;
+  /** AxeOS : numero de carte (« 601 », « 800 »…), qui decide des firmwares possibles. */
+  boardVersion?: string;
 };
 
 export interface MinerDriver {

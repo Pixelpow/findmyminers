@@ -41,7 +41,23 @@ import type { MinerNode } from '@/server/miner-config';
 import { appendMinerEvent } from '@/server/event-history';
 import { isAutotuning } from '@/server/autotune';
 import { beginFirmwareUpdate, endFirmwareUpdate } from '@/server/firmware-lock';
-import { FAMILIES, parseVersion, pickUpdate, releasesOf, type Family, type Release, type ReleaseAsset, type RepoReleases } from '@/server/firmware-releases';
+import {
+  axeosBoards,
+  FAMILIES,
+  parseVersion,
+  pickUpdate,
+  releasesOf,
+  RETIRED_AXEOS_BOARDS,
+  type BoardEntry,
+  type Family,
+  type Release,
+  type ReleaseAsset,
+  type RepoReleases,
+} from '@/server/firmware-releases';
+
+// La table des cartes vit avec les versions publiees (les pastilles s'en servent aussi).
+export { parseBoardTable } from '@/server/firmware-releases';
+export type { BoardEntry } from '@/server/firmware-releases';
 
 /** Un texte dans les deux langues de l'interface. */
 export type Msg = { fr: string; en: string };
@@ -133,54 +149,6 @@ function identify(device: DeviceInfo): { family: Family; fork: boolean; nerdLabe
 }
 
 /* ------------------------------------------------------------------ */
-/*  Cartes reconnues par une version d'AxeOS                          */
-/* ------------------------------------------------------------------ */
-
-export type BoardEntry = { family: string; asics: string[] };
-
-/**
- * Table des cartes de main/device_config.h : numero de carte → famille
- * (« Gamma », « GammaTurbo »…) et puce(s). Null si le format n'est plus reconnu.
- */
-export function parseBoardTable(source: string): Map<string, BoardEntry> | null {
-  const asics = new Map<string, string[]>();
-  for (const match of source.matchAll(/static const AsicConfig\s+(\w+)\s*=\s*\{[^}]*?\.name\s*=\s*"([^"]+)"/g)) {
-    asics.set(match[1], match[2].toUpperCase().split('/'));
-  }
-  const families = new Map<string, BoardEntry>();
-  for (const match of source.matchAll(/static const FamilyConfig\s+(\w+)\s*=\s*\{[^}]*?\.name\s*=\s*"([^"]+)"[^}]*?\.asic\s*=\s*(\w+)/g)) {
-    families.set(match[1], { family: match[2], asics: asics.get(match[3]) ?? [] });
-  }
-  const boards = new Map<string, BoardEntry>();
-  for (const match of source.matchAll(/\.board_version\s*=\s*"([^"]+)"\s*,\s*\.family\s*=\s*(\w+)/g)) {
-    const family = families.get(match[2]);
-    if (family) boards.set(match[1], family);
-  }
-  return boards.size ? boards : null;
-}
-
-const boardTables = new Map<string, Promise<Map<string, BoardEntry> | null>>();
-
-function axeosBoards(tag: string): Promise<Map<string, BoardEntry> | null> {
-  let pending = boardTables.get(tag);
-  if (!pending) {
-    pending = fetch(`https://raw.githubusercontent.com/${FAMILIES.axeos.repo}/${encodeURIComponent(tag)}/main/device_config.h`, {
-      headers: { 'User-Agent': 'FindMyMiners' },
-      signal: AbortSignal.timeout(10_000),
-    })
-      .then(async (res) => (res.ok ? parseBoardTable(await res.text()) : null))
-      .catch(() => null)
-      .then((table) => {
-        // Un echec (hors ligne) se retente a la demande suivante.
-        if (!table) boardTables.delete(tag);
-        return table;
-      });
-    boardTables.set(tag, pending);
-  }
-  return pending;
-}
-
-/* ------------------------------------------------------------------ */
 /*  Plan : quoi envoyer, ou pourquoi rien                             */
 /* ------------------------------------------------------------------ */
 
@@ -208,6 +176,8 @@ export type OtaPlan = {
   /** Firmware derive en place : il faut choisir explicitement de le remplacer. */
   fork?: string;
   notes?: Msg[];
+  /** Carte qu'AxeOS ne reconnait plus : la derniere version qui la gere, et l'explication en ligne. */
+  retiredBoard?: { board: string; lastVersion: string; url: string };
 };
 
 type PlannedFile = { kind: 'www' | 'firmware'; asset: ReleaseAsset };
@@ -301,6 +271,16 @@ async function prepare(miner: MinerNode, sources: PlanSources = LIVE_SOURCES): P
     const entry = device.boardVersion ? boards.get(device.boardVersion) : undefined;
     const asic = device.asicModel?.toUpperCase() ?? '';
     base.board = [entry ? `Bitaxe ${entry.family}` : '', device.boardVersion, device.asicModel].filter(Boolean).join(' · ');
+    const retired = device.boardVersion ? RETIRED_AXEOS_BOARDS[device.boardVersion] : undefined;
+    if (!entry && retired && device.boardVersion) {
+      // Carte connue pour avoir ete abandonnee (800 : developpement du GT) : on dit pourquoi, et jusqu'ou elle va.
+      const installed = sameVersion(device.version, retired.lastVersion);
+      base.board = [retired.model, device.boardVersion, device.asicModel].filter(Boolean).join(' · ');
+      return refuse(msg(
+        `Carte ${device.boardVersion} : une carte de développement du ${retired.model}, vendue avant sa version officielle (${retired.replacedBy}). AxeOS ne la reconnaît plus depuis la ${retired.since} : ${retired.lastVersion} est la dernière version qui la prend en charge${installed ? ', c’est celle installée' : ''}. Aucune mise à jour n’est donc proposée. Une version plus récente ne pourrait venir que du vendeur, ou d’un reflash USB en carte ${retired.replacedBy} (non officiel, et qui remet tous les réglages à zéro).`,
+        `Board ${device.boardVersion}: a ${retired.model} development board, sold before its official release (${retired.replacedBy}). AxeOS no longer recognises it since ${retired.since}: ${retired.lastVersion} is the last version supporting it${installed ? ', and it is the one installed' : ''}. No update is offered. A newer version could only come from the seller, or from a USB reflash to board ${retired.replacedBy} (unofficial, and it resets every setting).`,
+      ), { retiredBoard: { board: device.boardVersion, lastVersion: retired.lastVersion, url: retired.url } });
+    }
     if (!entry) {
       return refuse(msg(
         `La carte ${device.boardVersion} n’est pas dans la liste des cartes d’AxeOS ${release.tag} : ce firmware ne la reconnaîtrait pas. Mise à jour refusée ; fais-la depuis l’interface du mineur seulement si son fabricant l’indique.`,
