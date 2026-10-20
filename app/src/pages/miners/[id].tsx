@@ -29,6 +29,7 @@ import { UndoTuningButton } from '@/components/undo-tuning';
 import { buildJournal, type JournalEntry } from '@/lib/miner-journal';
 import { ChipPanel } from '@/components/ChipPanel';
 import type { ChipReport } from '@/lib/chip-health';
+import { REJECT_ALERT_PCT, rejectPctLabel, rejectTone, shareStats } from '@/lib/shares';
 
 type MaintenanceInsight = {
   id: string;
@@ -360,11 +361,11 @@ function MinerDetail({ id }: { id: string }) {
   const activeCoin = coinOfPool(activePoolUrl);
   const elapsed = summary?.Elapsed || 0;
   const hrParts = summary?.['MHS 1m'] ? fmtHash(summary['MHS 1m'] / 1_000_000).split(' ') : null;
-  const accepted = summary?.Accepted ?? 0;
-  const rejected = summary?.Rejected ?? 0;
-  const stale = summary?.Stale ?? 0;
-  const total = accepted + rejected + stale;
-  const rejPct = total ? ((rejected / total) * 100).toFixed(1) : '0.0';
+  // Partages refuses : rejetes et perimes (lib/shares ; AxeOS range les
+  // perimes dans ses rejets, ses raisons de rejet les distinguent).
+  const shares = shareStats({ accepted: summary?.Accepted, rejected: summary?.Rejected, stale: summary?.Stale }, fleetEntry?.chips?.rejectReasons);
+  const rejectLabel = rejectPctLabel(shares, t);
+  const sharesTone = rejectTone(shares.pct);
   const tempAvg = hardware?.TAvg ?? 0;
   // Consommation mesuree par le mineur, ou rien : jamais d'estimation affichee
   // comme une mesure (avant : 90 W pour tout AxeOS et tout mineur hors ligne).
@@ -740,8 +741,8 @@ function MinerDetail({ id }: { id: string }) {
         ? { tone: 'bad', text: t(`Il chauffe trop (${tempAvg.toFixed(0)} °C) : vérifie la ventilation et la poussière, ou baisse son palier dans Overclock.`, `It is running too hot (${tempAvg.toFixed(0)} °C): check airflow and dust, or lower its tier in Overclock.`) }
         : tempAvg >= TEMP_WARN_C
           ? { tone: 'warn', text: t(`Un peu chaud (${tempAvg.toFixed(0)} °C), mais il tourne. À surveiller.`, `A bit warm (${tempAvg.toFixed(0)} °C), but running. Keep an eye on it.`) }
-          : Number(rejPct) >= 5
-            ? { tone: 'warn', text: t(`Beaucoup de partages rejetés (${rejPct} %) : la connexion au pool est peut-être instable.`, `Many rejected shares (${rejPct}%): the pool connection may be unstable.`) }
+          : shares.pct !== null && shares.pct >= REJECT_ALERT_PCT
+            ? { tone: 'warn', text: t(`Beaucoup de partages refusés par le pool (${rejectLabel}) : la connexion au pool est peut-être instable.`, `Many shares refused by the pool (${rejectLabel}): the pool connection may be unstable.`) }
             : yieldPct !== null && yieldPct < 85
               ? { tone: 'warn', text: t(`Il produit ${yieldPct.toFixed(0)} % de ce que sa fréquence promet : refroidissement, alimentation ou réglage trop poussé.`, `It delivers ${yieldPct.toFixed(0)}% of what its frequency promises: cooling, power supply or tuning pushed too far.`) }
               : { tone: 'ok', text: elapsed > 0 ? t(`Tourne normalement depuis ${fmtUptime(elapsed)}.`, `Running normally for ${fmtUptime(elapsed)}.`) : t('Tourne normalement.', 'Running normally.') };
@@ -884,8 +885,12 @@ function MinerDetail({ id }: { id: string }) {
                 </div>
               )}
               <div className="mt-1 text-[12px] text-slate-500">
-                {accepted > 0 ? t(`${accepted} partages acceptés`, `${accepted} shares accepted`) : '—'}
-                {(rejected + stale) > 0 && <span className={Number(rejPct) >= 5 ? 'text-amber-400' : ''}> · {rejPct} % {t('rejetés', 'rejected')}</span>}
+                {shares.accepted > 0 ? t(`${shares.accepted} partages acceptés`, `${shares.accepted} shares accepted`) : '—'}
+                {shares.refused > 0 && (
+                  <span className={sharesTone === 'bad' ? 'text-rose-400' : sharesTone === 'warn' ? 'text-amber-400' : ''}>
+                    {' · '}{t(`${shares.rejected} rejeté${shares.rejected > 1 ? 's' : ''} · ${shares.stale} périmé${shares.stale > 1 ? 's' : ''} (${rejectLabel})`, `${shares.rejected} rejected · ${shares.stale} stale (${rejectLabel})`)}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1317,6 +1322,8 @@ function MinerDetail({ id }: { id: string }) {
                     [t('Erreurs matérielles', 'Hardware errors'), summary?.['Hardware Errors']?.toString() || '0'],
                     [t('Difficulté acceptée', 'Difficulty accepted'), summary?.['Difficulty Accepted']?.toFixed(0) || '—'],
                     [t('Difficulté rejetée', 'Difficulty rejected'), summary?.['Difficulty Rejected']?.toFixed(0) || '—'],
+                    [t('Partages rejetés', 'Rejected shares'), String(shares.rejected)],
+                    [t('Partages périmés (stale)', 'Stale shares'), String(shares.stale)],
                     ['Firmware', data?.firmware || '—'],
                     ['Description', data?.description || '—'],
                   ].map(([label, value]) => (

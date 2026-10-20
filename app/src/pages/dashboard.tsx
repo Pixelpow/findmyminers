@@ -63,6 +63,10 @@ function modelLabelOf(miner: { model?: string; chipType?: string }): string {
 }
 import { UndoTuningButton } from '@/components/undo-tuning';
 import { analyseChips, ERROR_RATE_ALERT_PCT, ERROR_RATE_WARN_PCT, type ChipReport } from '@/lib/chip-health';
+import { rejectPctLabel, rejectTone, shareStats } from '@/lib/shares';
+
+/** Couleur des partages refuses (lib/shares). */
+const REJECT_TONE_CLASS = { ok: 'text-slate-400', warn: 'text-amber-400', bad: 'text-rose-400' } as const;
 
 /** Onglets de l'historique : une courbe a la fois, a la periode choisie. */
 const HISTORY_TABS = [
@@ -93,6 +97,7 @@ type FleetMiner = {
     bestShare?: number;
     accepted?: number;
     rejected?: number;
+    stale?: number;
   } | null;
   stats?: {
     healthScore?: number;
@@ -1624,6 +1629,7 @@ export default function DashboardPage() {
               const efficiency = hr > 0 && power > 0 ? power / hr : null;
               const diff = miner.latest?.bestShare || 0;
               const status = minerStatus(miner, t);
+              const shares = shareStats(miner.latest, miner.chips?.rejectReasons);
 
               return (
                 <div
@@ -1656,6 +1662,11 @@ export default function DashboardPage() {
                     <span>{power > 0 ? `${power.toFixed(0)} W` : '—'}</span>
                     {efficiency !== null && <span>{efficiency.toFixed(1)} J/TH</span>}
                     {diff > 0 && <span className="text-gold-400 font-semibold">{formatDiff(diff)}</span>}
+                    {miner.online && shares.refused > 0 && (
+                      <span className={REJECT_TONE_CLASS[rejectTone(shares.pct)]}>
+                        {t(`${shares.refused} rejet${shares.refused > 1 ? 's' : ''}`, `${shares.refused} reject${shares.refused > 1 ? 's' : ''}`)} · {rejectPctLabel(shares, t)}
+                      </span>
+                    )}
                     {modelLabelOf(miner) && <span className="font-sans truncate">{modelLabelOf(miner)}</span>}
                     <span className="inline-flex items-center gap-1 min-w-0">
                       {miner.poolUrl && <CoinLogo coin={coinOfPool(miner.poolUrl)} size={13} />}
@@ -1700,6 +1711,10 @@ export default function DashboardPage() {
                     ]],
                     ['temp', 'Temp', 'Temp', 'text-right'],
                     ['efficiency', 'Conso · Effic.', 'Power · Effic.', 'text-right'],
+                    [null, 'Rejets', 'Rejects', 'text-right', [
+                      'Partages refusés par le pool depuis le démarrage du mineur : rejetés, et périmés (stale, arrivés après un changement de travail). Quelques-uns sont normaux ; à partir de 2 % c’est à surveiller, de 5 % quelque chose cloche (pool, réseau ou réglage).',
+                      'Shares the pool refused since the miner started: rejected, and stale (sent after the pool moved to new work). A few are normal; from 2% keep an eye on it, from 5% something is wrong (pool, network or tuning).',
+                    ]],
                     [null, 'Meilleur diff', 'Best diff', 'text-right', [
                       'Le share le plus difficile jamais trouvé par ce mineur. Si un jour il dépasse la difficulté du réseau, c’est un bloc.',
                       'The hardest share this miner has ever found. If it ever beats the network difficulty, that’s a block.',
@@ -1729,7 +1744,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-white/[0.03]">
                   {[0, 1, 2, 3].map((i) => (
                     <tr key={i} className="nova-shimmer">
-                      <td className="py-4 px-4" colSpan={9}>
+                      <td className="py-4 px-4" colSpan={10}>
                         <div className={`h-4 bg-white/5 rounded ${i === 1 ? 'w-11/12' : i === 3 ? 'w-10/12' : 'w-full'}`} />
                       </td>
                     </tr>
@@ -1738,7 +1753,7 @@ export default function DashboardPage() {
               ) : total === 0 ? (
                 <tbody>
                   <tr>
-                    <td colSpan={9} className="py-24 text-center">
+                    <td colSpan={10} className="py-24 text-center">
                       <div className="inline-flex items-center justify-center w-12 h-12 rounded-full border border-dashed border-slate-600 mb-4 bg-obsidian-950">
                         <Radar className="w-5 h-5 text-slate-500" />
                       </div>
@@ -1774,7 +1789,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-white/[0.03]">
                   {visibleFleet.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-500 font-sans text-xs">
+                      <td colSpan={10} className="py-12 text-center text-slate-500 font-sans text-xs">
                         {t('Aucun mineur ne correspond à ce filtre.', 'No miner matches this filter.')}
                       </td>
                     </tr>
@@ -1801,6 +1816,7 @@ export default function DashboardPage() {
                     const share = miner.online && maxMinerHashrate > 0 ? Math.max(2, Math.round((hr / maxMinerHashrate) * 100)) : 0;
                     const modelLabel = modelLabelOf(miner);
                     const status = minerStatus(miner, t);
+                    const shares = shareStats(miner.latest, miner.chips?.rejectReasons);
 
                     return (
                       <tr
@@ -1879,6 +1895,19 @@ export default function DashboardPage() {
                               <span className={!miner.online ? 'text-slate-500' : effTone}>{efficiency.toFixed(1)}<span className="text-slate-600"> J/TH</span></span>
                             </>
                           )}
+                        </td>
+                        {/* Refus du pool depuis le demarrage : le nombre, puis la part. */}
+                        <td
+                          className="py-3 px-3 text-right"
+                          title={shares.pct !== null
+                            ? t(`${shares.rejected} rejeté${shares.rejected > 1 ? 's' : ''} · ${shares.stale} périmé${shares.stale > 1 ? 's' : ''} (stale) sur ${shares.accepted + shares.refused} partages, depuis le démarrage`, `${shares.rejected} rejected · ${shares.stale} stale out of ${shares.accepted + shares.refused} shares, since start`)
+                            : undefined}
+                        >
+                          {miner.online && shares.pct !== null ? (
+                            <span className={REJECT_TONE_CLASS[rejectTone(shares.pct)]}>
+                              {shares.refused}<span className="text-slate-600"> · </span>{rejectPctLabel(shares, t)}
+                            </span>
+                          ) : <span className="text-slate-500">—</span>}
                         </td>
                         <td className={`py-3 px-3 text-right font-semibold ${diff > 0 ? 'text-gold-400' : 'text-slate-500'}`}>{diff > 0 ? formatDiff(diff) : '—'}</td>
                         <td className="py-3 px-3 text-center">

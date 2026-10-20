@@ -1,4 +1,14 @@
-import { appendAlertEventRow, readAlertEventRows, readLastAlertEventTs, resolveAlertEventRows } from './app-store-db';
+import {
+  appendAlertEventRow,
+  clearAlertEventRows,
+  deleteAlertEventRows,
+  readAlertEventRows,
+  readLastAlertEventTs,
+  resolveAlertEventRows,
+  type AlertEventRef,
+} from './app-store-db';
+
+export type { AlertEventRef };
 
 export type AlertEvent = {
   ts: number;
@@ -28,4 +38,17 @@ export async function appendAlertEvent(event: AlertEvent, orgId = 'public'): Pro
 /** Marque comme resolues les alertes encore ouvertes de ce type, pour ce mineur. */
 export async function markAlertsResolved(orgId: string, minerId: string, type: AlertEvent['type']): Promise<void> {
   resolveAlertEventRows(orgId || 'public', minerId, type);
+}
+
+/**
+ * Efface des envois du journal (page Alertes). Les alertes continuent comme
+ * avant, et un rapport efface ne repart pas : lastAlertAt garde son envoi.
+ */
+export async function deleteAlertEvents(orgId: string, refs: AlertEventRef[]): Promise<number> {
+  return deleteAlertEventRows(orgId || 'public', refs);
+}
+
+/** Vide le journal d'alertes, aux memes conditions. */
+export async function clearAlertHistory(orgId: string): Promise<number> {
+  return clearAlertEventRows(orgId || 'public');
 }

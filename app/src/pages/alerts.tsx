@@ -1,13 +1,14 @@
 import { useState, useEffect, useMemo } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
-import { Bell, Search, ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { Bell, Search, ChevronLeft, ChevronRight, Download, Trash2 } from 'lucide-react';
 import { formatTime } from '@/lib/format';
 import { exportCsv } from '@/lib/export-csv';
 import { getPollCache, setPollCache, useSmartPolling } from '@/lib/use-smart-polling';
 import { useT, useLang } from '@/lib/i18n';
 import { InsightsTabs } from '@/components/PageTabs';
-import { feedItems, feedText, isStale, PROBLEM_TYPES, type AlertEvent } from '@/lib/alert-feed';
+import { useToast } from '@/components/ToastProvider';
+import { alertRefKey, feedItems, feedText, isStale, PROBLEM_TYPES, type AlertEvent, type AlertRef } from '@/lib/alert-feed';
 import { clockLabel, distinctNames } from '@/lib/use-fleet-history';
 
 const TYPE_META: Record<string, { label: string; labelEn: string; chip: string; dot: string }> = {
@@ -27,6 +28,8 @@ const TYPE_META: Record<string, { label: string; labelEn: string; chip: string; 
 const ALL_TYPES = Object.keys(TYPE_META);
 const CRITICAL_TYPES = new Set(['thermal', 'pool-down', 'offline', 'chip-hot']);
 const ROWS_PER_PAGE = 25;
+/** Un effacement se confirme d'un second clic dans ce delai. */
+const CONFIRM_MS = 4000;
 
 type FleetNames = { fleet: Array<{ id: string; name: string; ip?: string }> };
 
@@ -40,6 +43,9 @@ export default function AlertsPage() {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const { toast } = useToast();
+  const [deleting, setDeleting] = useState(false);
+  const [clearConfirm, setClearConfirm] = useState(false);
 
   // Les noms de la flotte departagent les homonymes (« Bitaxe .43 »).
   const { data: fleetData } = useSmartPolling<FleetNames>(
@@ -111,6 +117,34 @@ export default function AlertsPage() {
 
   const criticalCount = incidents.filter((row) => CRITICAL_TYPES.has(row.item.type)).length;
   const ongoingCount = incidents.filter((row) => PROBLEM_TYPES.has(row.item.type) && !row.past).length;
+  const filtering = Boolean(typeFilter || search);
+
+  /**
+   * Efface du journal une ligne (tous ses envois), ce que montrent le filtre et
+   * la recherche, ou tout. Les alertes continuent ; un rapport efface ne
+   * repart pas (voir server/alert-history).
+   */
+  const removeEvents = async (target: 'all' | AlertRef[], done: string) => {
+    setDeleting(true);
+    try {
+      const res = await fetch('/api/alerts/history', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(target === 'all' ? { all: true } : { events: target }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
+      const gone = target === 'all' ? null : new Set(target.map(alertRefKey));
+      const next = gone ? events.filter((event) => !gone.has(alertRefKey(event))) : [];
+      setEvents(next);
+      setPollCache('alerts-history', next);
+      toast('success', done);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      toast('error', t(`Effacement impossible : ${reason}`, `Could not delete: ${reason}`));
+    }
+    setDeleting(false);
+  };
 
   return (
     <>
@@ -183,7 +217,7 @@ export default function AlertsPage() {
               );
             })}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
@@ -218,6 +252,38 @@ export default function AlertsPage() {
               className="focus-ring text-xs font-semibold px-3 py-1.5 rounded bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50 flex items-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5" /> {t('Exporter CSV', 'Export CSV')}
+            </button>
+            {/* Ce que montrent le filtre et la recherche, ou tout le journal ;
+                second clic pour confirmer, comme la suppression d'un mineur. */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!clearConfirm) {
+                  setClearConfirm(true);
+                  setTimeout(() => setClearConfirm(false), CONFIRM_MS);
+                  return;
+                }
+                setClearConfirm(false);
+                const count = filtered.length;
+                void removeEvents(
+                  filtering ? filtered.flatMap((row) => row.item.refs) : 'all',
+                  filtering
+                    ? t(`${count} incident${count > 1 ? 's' : ''} effacé${count > 1 ? 's' : ''} du journal.`, `${count} incident${count > 1 ? 's' : ''} removed from the log.`)
+                    : t('Journal d’alertes vidé.', 'Alert log cleared.'),
+                );
+              }}
+              disabled={deleting || filtered.length === 0}
+              title={filtering
+                ? t('Efface du journal les incidents que montrent le filtre et la recherche', 'Removes the incidents shown by the filter and search from the log')
+                : t('Efface tout le journal d’alertes', 'Clears the whole alert log')}
+              className={`focus-ring text-xs font-semibold px-3 py-1.5 rounded border transition-colors disabled:opacity-50 flex items-center gap-1.5 ${
+                clearConfirm ? 'bg-rose-500/10 border-rose-500/30 text-rose-400' : 'bg-white/5 border-white/10 text-slate-300 hover:text-rose-300 hover:bg-white/10'
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {clearConfirm
+                ? t('Clique pour confirmer', 'Click to confirm')
+                : filtering ? t(`Effacer ces ${filtered.length}`, `Delete these ${filtered.length}`) : t('Tout effacer', 'Clear all')}
             </button>
           </div>
         </div>
@@ -278,6 +344,11 @@ export default function AlertsPage() {
                         </p>
                       )}
                     </div>
+                    <DeleteIncidentButton
+                      label={minerNames.length > 1 ? t(`${minerNames.length} mineurs`, `${minerNames.length} miners`) : minerNames[0] || t(meta.label, meta.labelEn)}
+                      disabled={deleting}
+                      onDelete={() => void removeEvents(item.refs, t('Incident effacé du journal.', 'Incident removed from the log.'))}
+                    />
                   </div>
                 );
               })}
@@ -316,5 +387,33 @@ export default function AlertsPage() {
         )}
       </div>
     </>
+  );
+}
+
+/** Efface une ligne du journal au second clic, comme la suppression d'un mineur. */
+function DeleteIncidentButton({ label, disabled, onDelete }: { label: string; disabled: boolean; onDelete: () => void }) {
+  const t = useT();
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => {
+        if (!confirm) {
+          setConfirm(true);
+          setTimeout(() => setConfirm(false), CONFIRM_MS);
+          return;
+        }
+        setConfirm(false);
+        onDelete();
+      }}
+      title={confirm ? t('Clique encore pour effacer', 'Click again to delete') : t('Effacer du journal', 'Remove from the log')}
+      aria-label={confirm ? t(`Confirmer l’effacement : ${label}`, `Confirm removal: ${label}`) : t(`Effacer du journal : ${label}`, `Remove from the log: ${label}`)}
+      className={`focus-ring shrink-0 self-start w-7 h-7 rounded border grid place-items-center transition-colors disabled:opacity-40 ${
+        confirm ? 'text-rose-400 bg-rose-500/10 border-rose-500/30' : 'text-slate-500 border-transparent hover:text-rose-300 hover:bg-white/5'
+      }`}
+    >
+      <Trash2 className="w-3.5 h-3.5" />
+    </button>
   );
 }

@@ -127,7 +127,37 @@ function getDb() {
 
   detectTelemetryExtras(db);
   ensureHourlyTable(db);
+  ensureMetaTable(db);
   return db;
+}
+
+/**
+ * Reperes durables, hors des tables d'evenements : l'ancien journal d'alertes
+ * deja importe (un journal vide, tout efface, ne le fait pas revenir) et la
+ * date du dernier envoi de chaque type d'alerte (un rapport efface du journal
+ * ne repart pas). Jamais cree ni ecrit en DEMO_MODE, comme telemetry_hourly.
+ */
+let hasMetaTable = false;
+
+function ensureMetaTable(database: DatabaseSync) {
+  if (process.env.DEMO_MODE !== '1') {
+    database.exec('CREATE TABLE IF NOT EXISTS store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  }
+  hasMetaTable = Boolean(
+    database.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'store_meta'`).get(),
+  );
+}
+
+function readMeta(key: string): string | null {
+  const database = getDb();
+  if (!hasMetaTable) return null;
+  return database.prepare('SELECT value FROM store_meta WHERE key = ?').get<{ value: string }>(key)?.value ?? null;
+}
+
+function writeMeta(key: string, value: string) {
+  const database = getDb();
+  if (!hasMetaTable || process.env.DEMO_MODE === '1') return;
+  database.prepare('INSERT INTO store_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
 }
 
 /**
@@ -370,11 +400,16 @@ function importAlertsIfNeeded(orgId: string) {
   importedAlertOrgs.add(orgId);
 
   const database = getDb();
+  // Une fois pour toutes : un journal vide parce qu'on l'a efface ne fait pas
+  // revenir l'ancien fichier au redemarrage suivant.
+  const marker = `alerts-imported:${orgId}`;
+  if (readMeta(marker)) return;
   const existingCount = database.prepare('SELECT COUNT(1) AS count FROM alert_events WHERE org_id = ?').get<{ count: number }>(orgId)?.count || 0;
-  if (existingCount > 0) return;
-
-  const events = readJsonFile<AlertEvent[]>(alertFileFor(orgId));
-  if (!Array.isArray(events) || !events.length) return;
+  const events = existingCount > 0 ? null : readJsonFile<AlertEvent[]>(alertFileFor(orgId));
+  if (!Array.isArray(events) || !events.length) {
+    writeMeta(marker, '1');
+    return;
+  }
 
   const insert = database.prepare(`
     INSERT INTO alert_events (org_id, ts, type, miner_id, miner_name, message, resolved)
@@ -391,6 +426,7 @@ function importAlertsIfNeeded(orgId: string) {
     database.exec('ROLLBACK');
     throw error;
   }
+  writeMeta(marker, '1');
 }
 
 type TelemetryRow = {
@@ -759,7 +795,10 @@ export function readAlertEventRows(orgId: string): AlertEvent[] {
 export function readLastAlertEventTs(orgId: string, type: AlertEvent['type']): number | null {
   importAlertsIfNeeded(orgId);
   const row = getDb().prepare(`SELECT MAX(ts) AS last FROM alert_events WHERE org_id = ? AND type = ?`).get<{ last: number | null }>(orgId, type);
-  return row?.last ?? null;
+  // Un envoi efface du journal compte toujours (voir store_meta).
+  const kept = Number(readMeta(`last-alert:${orgId}:${type}`)) || null;
+  const last = row?.last ?? null;
+  return last === null ? kept : kept === null ? last : Math.max(last, kept);
 }
 
 export function appendAlertEventRow(orgId: string, event: AlertEvent) {
@@ -769,6 +808,7 @@ export function appendAlertEventRow(orgId: string, event: AlertEvent) {
     INSERT INTO alert_events (org_id, ts, type, miner_id, miner_name, message, resolved)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(orgId, event.ts, event.type, event.minerId, event.minerName, event.message, event.resolved ? 1 : 0);
+  writeMeta(`last-alert:${orgId}:${event.type}`, String(event.ts));
 
   database.prepare(`
     DELETE FROM alert_events
@@ -779,6 +819,32 @@ export function appendAlertEventRow(orgId: string, event: AlertEvent) {
       LIMIT -1 OFFSET ?
     )
   `).run(orgId, MAX_EVENTS);
+}
+
+/** Un envoi du journal d'alertes : sa date, son type et son mineur le designent. */
+export type AlertEventRef = { ts: number; type: string; minerId: string };
+
+/** Efface ces envois du journal ; rend le nombre de lignes effacees. */
+export function deleteAlertEventRows(orgId: string, refs: AlertEventRef[]): number {
+  importAlertsIfNeeded(orgId);
+  const database = getDb();
+  const remove = database.prepare('DELETE FROM alert_events WHERE org_id = ? AND ts = ? AND type = ? AND miner_id = ?');
+  let deleted = 0;
+  database.exec('BEGIN');
+  try {
+    for (const ref of refs) deleted += Number(remove.run(orgId, ref.ts, ref.type, ref.minerId).changes);
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+  return deleted;
+}
+
+/** Vide le journal d'alertes de l'organisation ; rend le nombre de lignes effacees. */
+export function clearAlertEventRows(orgId: string): number {
+  importAlertsIfNeeded(orgId);
+  return Number(getDb().prepare('DELETE FROM alert_events WHERE org_id = ?').run(orgId).changes);
 }
 
 /** Ferme les alertes encore ouvertes d'un type, pour un mineur. */

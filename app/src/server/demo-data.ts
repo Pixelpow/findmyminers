@@ -360,15 +360,41 @@ export const DEMO_ALERTS = {
 
 /**
  * Ce que la demonstration a change, en memoire seulement : versions apres une
- * mise a jour de firmware simulee, et les evenements qu'elle a ajoutes au
- * journal fictif. Rien n'est ecrit sur le disque.
+ * mise a jour de firmware simulee, evenements qu'elle a ajoutes au journal
+ * fictif, alertes effacees du journal d'alertes. Rien n'est ecrit sur le disque.
  */
-type DemoState = { firmware: Map<string, string>; events: Array<Record<string, unknown>> };
+type DemoState = { firmware: Map<string, string>; events: Array<Record<string, unknown>>; deletedAlerts: Set<string> };
 
 function demoState(): DemoState {
-  const shared = globalThis as typeof globalThis & { __fmmDemoState?: DemoState };
-  shared.__fmmDemoState ??= { firmware: new Map(), events: [] };
-  return shared.__fmmDemoState;
+  const shared = globalThis as typeof globalThis & { __fmmDemoState?: Partial<DemoState> };
+  const state = (shared.__fmmDemoState ??= {});
+  state.firmware ??= new Map();
+  state.events ??= [];
+  state.deletedAlerts ??= new Set();
+  return state as DemoState;
+}
+
+const alertKey = (event: { ts: number; type: string; minerId: string }) => `${event.ts}:${event.type}:${event.minerId}`;
+
+/** Journal d'alertes de demonstration, sans ce qu'on y a efface. */
+export function demoAlerts() {
+  const deleted = demoState().deletedAlerts;
+  const events = DEMO_ALERTS.events.filter((event) => !deleted.has(alertKey(event)));
+  return { events, total: events.length };
+}
+
+/** Efface des alertes du journal de demonstration (tout, ou ces envois), en memoire seulement. */
+export function deleteDemoAlerts(target: 'all' | Array<{ ts: number; type: string; minerId: string }>): number {
+  const deleted = demoState().deletedAlerts;
+  const wanted = target === 'all' ? null : new Set(target.map(alertKey));
+  let count = 0;
+  for (const event of DEMO_ALERTS.events) {
+    const key = alertKey(event);
+    if (deleted.has(key) || (wanted && !wanted.has(key))) continue;
+    deleted.add(key);
+    count += 1;
+  }
+  return count;
 }
 
 /** Version de firmware d'un mineur de demo, mise a jour simulee comprise. */

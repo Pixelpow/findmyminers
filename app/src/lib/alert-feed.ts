@@ -31,7 +31,16 @@ export type FeedItem = {
   /** Nombre d'envois regroupes (alerte + rappels). */
   sends: number;
   resolved: boolean;
+  /** Les envois regroupes dans la ligne : de quoi les effacer du journal. */
+  refs: AlertRef[];
 };
+
+/** Un envoi du journal : sa date, son type et son mineur le designent. */
+export type AlertRef = { ts: number; type: string; minerId: string };
+
+export const alertRefKey = (ref: AlertRef) => `${ref.ts}:${ref.type}:${ref.minerId}`;
+
+const refOf = (event: AlertEvent): AlertRef => ({ ts: event.ts, type: event.type, minerId: event.minerId });
 
 export function feedItems(events: AlertEvent[], limit = Infinity): FeedItem[] {
   const sorted = [...events].sort((a, b) => b.ts - a.ts);
@@ -60,6 +69,7 @@ export function feedItems(events: AlertEvent[], limit = Infinity): FeedItem[] {
       item.since = Math.min(item.since, send.ts);
       item.sends += 1;
       item.resolved = item.resolved && resolved;
+      item.refs.push(...send.events.map(refOf));
       continue;
     }
     items.set(key, {
@@ -71,6 +81,7 @@ export function feedItems(events: AlertEvent[], limit = Infinity): FeedItem[] {
       message: send.events[0].message,
       sends: 1,
       resolved,
+      refs: send.events.map(refOf),
     });
   }
   return [...items.values()].sort((a, b) => b.ts - a.ts).slice(0, limit);
