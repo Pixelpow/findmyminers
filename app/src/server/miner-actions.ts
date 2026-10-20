@@ -10,6 +10,7 @@ import type { MinerNode } from '@/server/miner-config';
 import { appendMinerEvent } from '@/server/event-history';
 import { enqueueAgentCommand } from '@/server/command-queue';
 import { checkHardwareValue } from '@/server/hardware-limits';
+import { isFirmwareUpdating } from '@/server/firmware-lock';
 
 /** Action names accepted by the control endpoints (= driver capabilities). */
 export type MinerActionName = DriverActionName;
@@ -76,6 +77,11 @@ export async function executeMinerAction(args: {
 
   if (!isActionSupported(miner, action)) {
     throw new Error(unsupportedReason(miner, action));
+  }
+  // Pas de commande pendant que le mineur recoit son firmware : un
+  // redemarrage ou un reglage en plein envoi le ferait echouer.
+  if (isFirmwareUpdating(orgId, miner.id)) {
+    throw new Error(`Mise à jour du firmware en cours sur ${miner.name} : réessaie quand elle sera terminée.`);
   }
 
   // Bornes materielles : aucune valeur hors plage ne part vers un mineur,

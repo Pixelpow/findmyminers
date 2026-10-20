@@ -39,6 +39,7 @@ import type { PollResult } from '@/server/drivers/types';
 import { applyOverclock } from '@/server/overclock-apply';
 import { appendMinerEvent } from '@/server/event-history';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
+import { isFirmwareUpdating } from '@/server/firmware-lock';
 import { CHIP_MAX_VOLTAGE } from '@/lib/overclock';
 import {
   AUTOTUNE_TIMING,
@@ -608,6 +609,7 @@ export async function startAutotune(args: {
   const { orgId, miner, live, goal } = args;
   const fail = (error: string): StartResult => ({ minerId: miner.id, ok: false, error });
   if (isAutotuning(orgId, miner.id)) return fail('Un test tourne déjà sur ce mineur.');
+  if (isFirmwareUpdating(orgId, miner.id)) return fail('Mise à jour du firmware en cours sur ce mineur.');
   if (!live.online) return fail('Mineur hors ligne.');
   if (miner.managedBy === 'agent') return fail('Mineur piloté par un agent : test impossible à distance.');
   if (!isMinerActionSupported(miner, 'frequency') || !isMinerActionSupported(miner, 'voltage')) {

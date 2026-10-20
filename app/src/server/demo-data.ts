@@ -11,6 +11,72 @@ function sparkline(base: number, variance: number, points = 48): number[] {
 
 const NOW = Date.now();
 
+const SMALL_MINER_CAPABILITIES = ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage', 'setpool', 'setfallback'];
+
+/**
+ * Petit mineur du bureau (Bitaxe, NerdQAxe, THOR) : de quoi montrer la mise a
+ * jour de firmware et ses refus (firmware derive, carte inconnue, ThorOS).
+ */
+function smallMiner(spec: {
+  id: string;
+  name: string;
+  ip: string;
+  model: string;
+  protocol: 'axeos' | 'thoros';
+  firmware: string;
+  chipType: string;
+  hashrateTHs: number;
+  powerW: number;
+  tempAvg: number;
+  fanRpm: number;
+  frequencyMHz: number;
+  coreVoltageMV: number;
+  bestShare: number;
+  accepted: number;
+  healthScore: number;
+}) {
+  const elecEur = (spec.powerW / 1000) * 24 * 0.2;
+  return {
+    id: spec.id,
+    name: spec.name,
+    group: 'Bureau',
+    ip: spec.ip,
+    port: 80,
+    model: spec.model,
+    protocol: spec.protocol,
+    firmware: spec.firmware,
+    chipType: spec.chipType,
+    capabilities: SMALL_MINER_CAPABILITIES,
+    frequencyMHz: spec.frequencyMHz,
+    coreVoltageMV: spec.coreVoltageMV,
+    online: true,
+    poolUrl: 'stratum+tcp://public-pool.io:21496',
+    latest: {
+      ts: NOW,
+      hashrateTHs: spec.hashrateTHs,
+      tempAvg: spec.tempAvg,
+      tempMax: spec.tempAvg + 6,
+      powerW: spec.powerW,
+      bestShare: spec.bestShare,
+      lastDiff: 4096,
+      diffAccepted: spec.accepted,
+      diffRejected: 2,
+      stale: 0,
+      rejected: 2,
+      accepted: spec.accepted,
+      hardwareErrors: 0,
+      poolAlive: true,
+    },
+    fanRpm: spec.fanRpm,
+    noisedB: undefined,
+    luck: undefined,
+    sparkline24h: sparkline(spec.hashrateTHs, spec.hashrateTHs * 0.05),
+    daysSinceMaintenance: 12,
+    stats: { avgHashrate24h: spec.hashrateTHs, avgTemp24h: spec.tempAvg, uptimeRatio: 0.999, totalPoints24h: 48, healthScore: spec.healthScore },
+    profitability: { dailyNetEur: -Math.round(elecEur * 0.9 * 100) / 100, dailyBtc: spec.hashrateTHs * 0.0000003, dailyElecCostEur: Math.round(elecEur * 100) / 100 },
+  };
+}
+
 export const DEMO_FLEET = {
   fleet: [
     {
@@ -224,14 +290,39 @@ export const DEMO_FLEET = {
       stats: { avgHashrate24h: 125.2, avgTemp24h: 75, uptimeRatio: 0.996, totalPoints24h: 48, healthScore: 88 },
       profitability: { dailyNetEur: 1.8, dailyBtc: 0.000034, dailyElecCostEur: 18.1 },
     },
+    smallMiner({
+      id: 'demo-bitaxe-gamma', name: 'BITAXE-GAMMA', ip: '192.168.1.151', model: 'Bitaxe Gamma', protocol: 'axeos',
+      firmware: 'v2.13.1', chipType: 'BM1370', hashrateTHs: 1.07, powerW: 15.4, tempAvg: 52, fanRpm: 3600,
+      frequencyMHz: 525, coreVoltageMV: 1150, bestShare: 1_730_000_000, accepted: 8547, healthScore: 95,
+    }),
+    smallMiner({
+      id: 'demo-nerdqaxe', name: 'NERDQAXE-01', ip: '192.168.1.152', model: 'NerdQAxe++', protocol: 'axeos',
+      firmware: 'v1.1.0-alpha2', chipType: 'BM1370', hashrateTHs: 4.8, powerW: 76, tempAvg: 61, fanRpm: 2100,
+      frequencyMHz: 500, coreVoltageMV: 1080, bestShare: 4_120_000_000, accepted: 22310, healthScore: 93,
+    }),
+    smallMiner({
+      id: 'demo-bitaxe-serpentx', name: 'BITAXE-DUAL', ip: '192.168.1.153', model: 'Bitaxe Gamma', protocol: 'axeos',
+      firmware: 'SerpentX-DualPool-1.6', chipType: 'BM1370', hashrateTHs: 1.05, powerW: 15.2, tempAvg: 47, fanRpm: 1520,
+      frequencyMHz: 525, coreVoltageMV: 1080, bestShare: 1_170_000_000, accepted: 22459, healthScore: 96,
+    }),
+    smallMiner({
+      id: 'demo-gamma-gt', name: 'GAMMA-GT', ip: '192.168.1.154', model: 'Bitaxe GT', protocol: 'axeos',
+      firmware: 'v2.12.0', chipType: 'BM1370', hashrateTHs: 2.0, powerW: 44.2, tempAvg: 61, fanRpm: 1160,
+      frequencyMHz: 490, coreVoltageMV: 1100, bestShare: 12_400_000_000, accepted: 9055, healthScore: 90,
+    }),
+    smallMiner({
+      id: 'demo-thor-x1', name: 'THOR-X1', ip: '192.168.1.155', model: 'THOR X1', protocol: 'thoros',
+      firmware: '1.0.6', chipType: 'BM1373', hashrateTHs: 1.88, powerW: 19.3, tempAvg: 45, fanRpm: 3390,
+      frequencyMHz: 325, coreVoltageMV: 945, bestShare: 980_000_000, accepted: 4120, healthScore: 94,
+    }),
   ],
   totals: {
-    miners: 6,
-    online: 5,
+    miners: 11,
+    online: 10,
     offline: 1,
-    hashrateTHs: 602,
-    powerW: 15740,
-    dailyNetEur: 7.4,
+    hashrateTHs: 612.8,
+    powerW: 15910,
+    dailyNetEur: 7.1,
     dailyBtc: 0.000162,
     avgTempC: 72.4,
     totalDiffAccepted: 182700,
@@ -262,6 +353,33 @@ export const DEMO_ALERTS = {
 };
 
 /**
+ * Ce que la demonstration a change, en memoire seulement : versions apres une
+ * mise a jour de firmware simulee, et les evenements qu'elle a ajoutes au
+ * journal fictif. Rien n'est ecrit sur le disque.
+ */
+type DemoState = { firmware: Map<string, string>; events: Array<Record<string, unknown>> };
+
+function demoState(): DemoState {
+  const shared = globalThis as typeof globalThis & { __fmmDemoState?: DemoState };
+  shared.__fmmDemoState ??= { firmware: new Map(), events: [] };
+  return shared.__fmmDemoState;
+}
+
+/** Version de firmware d'un mineur de demo, mise a jour simulee comprise. */
+export function demoFirmwareOf(minerId: string): string | undefined {
+  const entry = DEMO_FLEET.fleet.find((m) => m.id === minerId);
+  return demoState().firmware.get(minerId) ?? (entry && 'firmware' in entry ? entry.firmware : undefined);
+}
+
+export function setDemoFirmware(minerId: string, version: string): void {
+  demoState().firmware.set(minerId, version);
+}
+
+export function pushDemoEvent(event: Record<string, unknown>): void {
+  demoState().events.push(event);
+}
+
+/**
  * Journal fictif d'un mineur de démo (/api/miner/events) : un réglage
  * annulable sur les trois premiers mineurs en ligne, une panne sur le mineur
  * hors ligne. `reverted` : le réglage de démonstration a été annulé.
@@ -289,6 +407,7 @@ export function demoMinerEvents(minerId: string, reverted: boolean) {
   if (!m.online) {
     events.push({ ...base, ts: now - 2 * 3_600_000 - 40 * 60_000, type: 'alert-offline', category: 'alert', severity: 'critical', message: `🔌 ${m.name} ne répond plus. Vérifie son alimentation, son câble ou son Wi-Fi.` });
   }
+  events.push(...demoState().events.filter((event) => event.minerId === minerId));
   return events.sort((a, b) => Number(b.ts) - Number(a.ts));
 }
 
@@ -308,8 +427,8 @@ export function demoMinerStatus(minerId: string) {
   return {
     miner,
     model: m.model,
-    firmware: 'demo',
-    source: 'cgminer',
+    firmware: demoFirmwareOf(m.id) ?? 'demo',
+    source: 'protocol' in m ? m.protocol : 'cgminer',
     summary: {
       'MHS 1m': latest.hashrateTHs * 1_000_000,
       Accepted: latest.accepted,

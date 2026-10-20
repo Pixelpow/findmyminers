@@ -22,6 +22,7 @@ import { cgminerQuery } from '@/server/drivers/transport';
 import type { MinerPowerMode } from '@/server/miner-power';
 import { analyseChips, ERROR_RATE_ALERT_PCT, type ChipReport } from '@/lib/chip-health';
 import { isAutotuneTesting } from '@/server/autotune';
+import { isFirmwareSettling } from '@/server/firmware-lock';
 import { buildMonthlyReport } from '@/server/monthly-report';
 import { warnFailure } from '@/server/log';
 
@@ -339,8 +340,9 @@ async function evaluateOffline(orgId: string, settings: AlertSettings, fleet: Fl
   const key = (id: string) => `${orgId}:${id}:offline`;
   // Hors ligne : seulement pour un mineur deja vu en ligne et cense miner.
   const steps = fleet.map((view) => {
-    // Banc d'essai : ThorOS redemarre a chaque point, la coupure est attendue.
-    const mining = (view.powerMode ?? 'mining') === 'mining' && !isAutotuneTesting(orgId, view.id);
+    // Banc d'essai : ThorOS redemarre a chaque point, la coupure est attendue ;
+    // mise a jour de firmware : envoi puis redemarrage, aussi.
+    const mining = (view.powerMode ?? 'mining') === 'mining' && !isAutotuneTesting(orgId, view.id) && !isFirmwareSettling(orgId, view.id);
     const offline = !view.online && mining && Boolean(view.latest);
     return { view, step: track(key(view.id), 'offline', offline) };
   });
@@ -494,9 +496,9 @@ async function notifyMany(args: {
 
 async function evaluateMiner(orgId: string, settings: AlertSettings, node: MinerNode, view: FleetMinerView): Promise<void> {
   const key = (kind: AlertKind) => `${orgId}:${view.id}:${kind}`;
-  // En plein banc d'essai, hashrate, pool et puces varient par construction ;
-  // la surchauffe, elle, reste surveillee.
-  const mining = (view.powerMode ?? 'mining') === 'mining' && !isAutotuneTesting(orgId, view.id);
+  // En plein banc d'essai ou juste apres une mise a jour de firmware, hashrate,
+  // pool et puces varient par construction ; la surchauffe, elle, reste surveillee.
+  const mining = (view.powerMode ?? 'mining') === 'mining' && !isAutotuneTesting(orgId, view.id) && !isFirmwareSettling(orgId, view.id);
   const name = view.name;
 
   if (!view.online || !view.latest) return;

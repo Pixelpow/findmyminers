@@ -13,6 +13,7 @@ import { useSmartPolling } from '@/lib/use-smart-polling';
 import { TimeChart, niceScale, type ChartMarker } from '@/components/charts';
 import { CoinLogo, COIN_NAMES, coinOfPool } from '@/components/CoinLogo';
 import FirmwareBadge, { useFirmwareStatuses } from '@/components/FirmwareBadge';
+import { FirmwareSection, FirmwareUpdateButton, FirmwareUpdateDialog, useFirmwareJob } from '@/components/FirmwareUpdate';
 import {
   bucketLabel,
   clockLabel,
@@ -290,8 +291,17 @@ function MinerDetail({ id }: { id: string }) {
   }, []);
   const { data: fleetData } = useSmartPolling(fetchFleet, { intervalMs: 30_000, cacheKey: 'fleet' });
   const fleetEntry = fleetData?.fleet?.find((m) => m.id === id);
-  // Mise a jour de firmware publiee, en pastille dans l'en-tete.
-  const firmwareStatuses = useFirmwareStatuses();
+  // Mise a jour du firmware : celle de ce mineur (en cours ou finie), et la
+  // version publiee, en pastille dans l'en-tete, relue a la fin d'un envoi.
+  const firmwareOta = useFirmwareJob(id);
+  const firmwareStatuses = useFirmwareStatuses(firmwareOta.job?.finishedAt);
+  const [firmwareOpen, setFirmwareOpen] = useState(false);
+  // Arrivee depuis la pastille du tableau de bord (?firmware=1) : la fenetre s'ouvre.
+  const firmwareFromLink = router.query.firmware === '1';
+  const closeFirmware = () => {
+    setFirmwareOpen(false);
+    if (firmwareFromLink) void router.replace(`/miners/${encodeURIComponent(id)}`, undefined, { shallow: true });
+  };
 
   // Courbes de ce seul mineur, detail compris.
   const { history, stale: historyStale, refetch: refetchHistory } = useFleetHistory(range, HISTORY_POINTS, id);
@@ -598,6 +608,7 @@ function MinerDetail({ id }: { id: string }) {
 
   const eventLabel = (event: MinerEvent) => {
     if (event.type === 'oc-apply' || event.type === 'oc-revert') return t('Réglage', 'Tuning');
+    if (event.type.startsWith('firmware-')) return 'Firmware';
     if (event.type === 'rename') return t('Identité', 'Identity');
     if (event.category === 'alert') return t('Alerte', 'Alert');
     if (event.category === 'maintenance') return t('Maintenance', 'Maintenance');
@@ -764,7 +775,7 @@ function MinerDetail({ id }: { id: string }) {
                 {(miner?.group || fleetEntry?.group) && (
                   <span className="inline-flex items-center h-6 px-2.5 rounded-full text-[11.5px] border border-white/10 text-slate-300">{miner?.group || fleetEntry?.group}</span>
                 )}
-                <FirmwareBadge status={firmwareStatuses[id]} />
+                <FirmwareBadge status={firmwareStatuses[id]} onClick={() => setFirmwareOpen(true)} />
                 {/* La monnaie minée, avec son vrai logo, d'après le pool actif. */}
                 {isOnline && activePoolUrl && activeCoin !== 'other' && (
                   <span className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11.5px] border border-white/10 text-slate-300" title={activePoolUrl}>
@@ -794,6 +805,7 @@ function MinerDetail({ id }: { id: string }) {
                   <ExternalLink className="w-4 h-4" /> {t('Interface web', 'Web interface')}
                 </a>
               )}
+              <FirmwareUpdateButton ota={firmwareOta} status={firmwareStatuses[id]} onOpen={() => setFirmwareOpen(true)} />
               <button
                 type="button"
                 onClick={() => void restart()}
@@ -1439,7 +1451,15 @@ function MinerDetail({ id }: { id: string }) {
             </form>
           </SettingSection>
         )}
+
+        {tab === 'settings' && (
+          <FirmwareSection minerId={id} ota={firmwareOta} onOpen={() => setFirmwareOpen(true)} />
+        )}
       </div>
+
+      {(firmwareOpen || firmwareFromLink) && (
+        <FirmwareUpdateDialog minerId={id} minerName={miner?.name || id} ota={firmwareOta} onClose={closeFirmware} />
+      )}
     </>
   );
 }

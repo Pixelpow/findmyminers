@@ -11,8 +11,11 @@ import { firmwareStatuses } from '@/server/firmware-releases';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
-  // La flotte de demonstration n'a que des ASIC : aucune famille suivie.
-  if (process.env.DEMO_MODE === '1') return res.status(200).json({ statuses: {} });
+  // Demonstration : les petits mineurs du bureau, face a des versions figees, sans reseau.
+  if (process.env.DEMO_MODE === '1') {
+    const { demoFirmwareStatuses } = await import('@/server/firmware-ota-demo');
+    return res.status(200).json({ statuses: demoFirmwareStatuses() });
+  }
 
   const auth = await requireAuth(req, res);
   if (!auth) return;

@@ -1641,7 +1641,7 @@ export default function DashboardPage() {
                       <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20 shrink-0">{t('PANNE', 'DOWN')}</span>
                     )}
                     <ChipBadge miner={miner} />
-                    <FirmwareBadge status={firmwareStatuses[miner.id]} compact />
+                    <FirmwareBadge status={firmwareStatuses[miner.id]} compact href={`/miners/${encodeURIComponent(miner.id)}?firmware=1`} />
                     <span className="ml-auto font-mono text-sm text-slate-100 shrink-0">{miner.online ? `${thsLabel(hr)} TH/s` : '—'}</span>
                   </div>
 
@@ -1823,7 +1823,7 @@ export default function DashboardPage() {
                               <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20">{t('PANNE', 'DOWN')}</span>
                             )}
                             <ChipBadge miner={miner} />
-                            <FirmwareBadge status={firmwareStatuses[miner.id]} compact />
+                            <FirmwareBadge status={firmwareStatuses[miner.id]} compact href={`/miners/${encodeURIComponent(miner.id)}?firmware=1`} />
                           </div>
                           {/* Groupe, modele (s'il differe du nom) et pool, sur une ligne. */}
                           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">

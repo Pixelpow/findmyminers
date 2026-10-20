@@ -28,6 +28,7 @@ import { rememberChipType } from '@/server/hardware-limits';
 import { fetchPoolWorkersFrom, poolApisForFleet, poolSightings, poolApiForHost } from '@/server/pool-workers';
 import { isAutotuneTesting, isAutotuning, maybeStartScheduledAutotune, tickAutotune } from '@/server/autotune';
 import { reconcileMinerIdentity } from '@/server/miner-identity';
+import { isFirmwareSettling, isFirmwareUpdating } from '@/server/firmware-lock';
 import { warnFailure } from '@/server/log';
 
 /* ------------------------------------------------------------------ */
@@ -87,6 +88,9 @@ const OFFLINE_RETRY_MS = 30_000;
 const unreachable = new Map<string, { failures: number; nextTryAt: number }>();
 
 async function pollWithBreaker(orgId: string, miner: MinerNode): Promise<PollResult | null> {
+  // En pleine mise a jour de firmware, le mineur ne sert qu'une requete a la
+  // fois : on ne le sonde pas (il apparait hors ligne, sans alerte).
+  if (isFirmwareUpdating(orgId, miner.id)) return null;
   const key = `${orgId}:${miner.id}`;
   const state = unreachable.get(key);
   if (state && state.failures >= 2 && Date.now() < state.nextTryAt) return null;
@@ -330,8 +334,9 @@ async function buildFleetPayload(orgId: string) {
         });
         await notifyRecordDiffChanges(orgId, diffChanges, config.alerts.language);
         recordChipSample(orgId, miner.id, live.chips, live.snapshot.ts);
-        // Pendant un banc d'essai, un point instable n'appelle pas de redemarrage.
-        maybeAutoReboot(orgId, config, miner, live, powerMode === 'mining' && !isAutotuneTesting(orgId, miner.id));
+        // Pendant un banc d'essai, un point instable n'appelle pas de redemarrage ;
+        // apres une mise a jour de firmware non plus, le temps que le hashrate remonte.
+        maybeAutoReboot(orgId, config, miner, live, powerMode === 'mining' && !isAutotuneTesting(orgId, miner.id) && !isFirmwareSettling(orgId, miner.id));
       } else {
         // Hors ligne : la derniere mesure connue, sans relire tout l'historique.
         latest = await readLatestTelemetry(miner.id, orgId);
