@@ -472,7 +472,7 @@ function PlanView({ minerId, ota, onClose, onStarted }: { minerId: string; ota: 
 
 const STEP_ORDER: OtaStep[] = ['download', 'verify', 'upload-www', 'upload-firmware', 'reboot', 'done'];
 
-function stepLabel(step: OtaStep, files: OtaFileView[], t: (fr: string, en: string) => string): string {
+export function stepLabel(step: OtaStep, files: OtaFileView[], t: (fr: string, en: string) => string): string {
   const firmware = files.find((file) => file.kind === 'firmware')?.name ?? 'esp-miner.bin';
   switch (step) {
     case 'download': return t('Téléchargement depuis GitHub', 'Download from GitHub');

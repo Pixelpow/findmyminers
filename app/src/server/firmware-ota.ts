@@ -606,12 +606,36 @@ export type OtaJob = {
 };
 
 type StoredJob = OtaJob & { orgId: string };
-type Store = { jobs: Map<string, StoredJob>; reserved: string | null };
+
+/** Mises a jour en serie : un mineur apres l'autre, arret au premier echec. */
+export type SeriesItemStatus = 'pending' | 'running' | 'done' | 'error' | 'skipped';
+export type OtaSeriesItem = {
+  minerId: string;
+  minerName: string;
+  from: string;
+  to: string;
+  status: SeriesItemStatus;
+  /** Pour le mineur en cours : son etape, la part envoyee et ses fichiers. */
+  step?: OtaStep;
+  progress?: number;
+  files?: OtaFileView[];
+  result?: Msg;
+};
+export type OtaSeries = {
+  startedAt: number;
+  finishedAt?: number;
+  items: OtaSeriesItem[];
+  /** Le mineur dont l'echec a arrete la serie. */
+  stoppedBy?: string;
+};
+type StoredSeries = OtaSeries & { orgId: string };
+
+type Store = { jobs: Map<string, StoredJob>; reserved: string | null; series?: StoredSeries | null };
 type Shared = typeof globalThis & { __fmmFirmwareOta?: Store };
 
 function store(): Store {
   const shared = globalThis as Shared;
-  shared.__fmmFirmwareOta ??= { jobs: new Map(), reserved: null };
+  shared.__fmmFirmwareOta ??= { jobs: new Map(), reserved: null, series: null };
   return shared.__fmmFirmwareOta;
 }
 
@@ -786,56 +810,181 @@ export async function startFirmwareUpdate(args: {
   target: string;
   allowFork: boolean;
 }): Promise<OtaJob> {
-  const { miner, orgId } = args;
   const s = store();
-  const running = runningFirmwareJob();
-  if (running || s.reserved) {
-    const name = running?.minerName ?? '';
-    throw new OtaError(msg(
-      `Une mise à jour est déjà en cours${name ? ` (${name})` : ''} : une seule à la fois.`,
-      `An update is already running${name ? ` (${name})` : ''}: one at a time.`,
-    ), 409);
-  }
-  if (isAutotuning(orgId, miner.id)) {
-    throw new OtaError(msg('Un réglage auto tourne sur ce mineur : attends sa fin.', 'An auto-tune is running on this miner: wait for it to finish.'), 409);
-  }
+  assertIdle(s);
   // Reserve tout de suite : deux clics rapproches ne lancent pas deux mises a jour.
-  s.reserved = miner.id;
+  s.reserved = args.miner.id;
   try {
-    const prepared = await prepare(miner);
-    const plan = prepared.view;
-    if (!plan.ok || !plan.target || !plan.current) {
-      throw new OtaError(plan.reason ?? msg('Mise à jour impossible.', 'Update not possible.'), plan.supported ? 409 : 400);
-    }
-    if (!sameVersion(plan.current, args.current) || !sameVersion(plan.target, args.target)) {
-      throw new OtaError(msg(
-        `Le mineur ou la version proposée a changé (${plan.current} → ${plan.target}) : vérifie puis relance.`,
-        `The miner or the offered version changed (${plan.current} → ${plan.target}): check, then start again.`,
-      ), 409);
-    }
-    if (plan.fork && !args.allowFork) {
-      throw new OtaError(msg(`${plan.fork} est un firmware dérivé : confirme explicitement son remplacement.`, `${plan.fork} is a derived firmware: confirm its replacement explicitly.`));
-    }
-    const now = Date.now();
-    const job: StoredJob = {
-      orgId,
-      minerId: miner.id,
-      minerName: miner.name,
-      family: plan.family ?? '',
-      board: plan.board,
-      from: plan.current,
-      to: plan.target,
-      files: plan.files ?? [],
-      step: 'download',
-      startedAt: now,
-      updatedAt: now,
-    };
-    s.jobs.set(keyOf(orgId, miner.id), job);
-    beginFirmwareUpdate(orgId, miner.id);
-    await journal(job, 'start');
-    void runJob(job, miner, prepared);
+    const prepared = await confirmedPlan(args.miner, args.orgId, args.current, args.target, args.allowFork);
+    const { job } = await launch(args.miner, args.orgId, prepared);
     return publicJob(job);
   } finally {
     s.reserved = null;
+  }
+}
+
+/** Une mise a jour, ou une serie, tourne deja : rien d'autre ne part. */
+function assertIdle(s: Store): void {
+  const running = runningFirmwareJob();
+  const series = s.series && !s.series.finishedAt ? s.series : null;
+  if (!running && !s.reserved && !series) return;
+  const name = running?.minerName ?? '';
+  throw new OtaError(series && !running
+    ? msg('Une série de mises à jour est en cours : une seule chose à la fois.', 'A series of updates is running: one thing at a time.')
+    : msg(
+      `Une mise à jour est déjà en cours${name ? ` (${name})` : ''} : une seule à la fois.`,
+      `An update is already running${name ? ` (${name})` : ''}: one at a time.`,
+    ), 409);
+}
+
+/** Le plan refait avec le mineur, tel que l'utilisateur l'a confirme ; sinon, rien ne part. */
+async function confirmedPlan(miner: MinerNode, orgId: string, current: string, target: string, allowFork: boolean): Promise<Prepared> {
+  if (isAutotuning(orgId, miner.id)) {
+    throw new OtaError(msg('Un réglage auto tourne sur ce mineur : attends sa fin.', 'An auto-tune is running on this miner: wait for it to finish.'), 409);
+  }
+  const prepared = await prepare(miner);
+  const plan = prepared.view;
+  if (!plan.ok || !plan.target || !plan.current) {
+    throw new OtaError(plan.reason ?? msg('Mise à jour impossible.', 'Update not possible.'), plan.supported ? 409 : 400);
+  }
+  if (!sameVersion(plan.current, current) || !sameVersion(plan.target, target)) {
+    throw new OtaError(msg(
+      `Le mineur ou la version proposée a changé (${plan.current} → ${plan.target}) : vérifie puis relance.`,
+      `The miner or the offered version changed (${plan.current} → ${plan.target}): check, then start again.`,
+    ), 409);
+  }
+  if (plan.fork && !allowFork) {
+    throw new OtaError(msg(`${plan.fork} est un firmware dérivé : confirme explicitement son remplacement.`, `${plan.fork} is a derived firmware: confirm its replacement explicitly.`));
+  }
+  return prepared;
+}
+
+/** Cree le travail et le lance ; `finished` se resout a la fin, reussie ou non. */
+async function launch(miner: MinerNode, orgId: string, prepared: Prepared): Promise<{ job: StoredJob; finished: Promise<void> }> {
+  const plan = prepared.view;
+  const now = Date.now();
+  const job: StoredJob = {
+    orgId,
+    minerId: miner.id,
+    minerName: miner.name,
+    family: plan.family ?? '',
+    board: plan.board,
+    from: plan.current ?? '',
+    to: plan.target ?? '',
+    files: plan.files ?? [],
+    step: 'download',
+    startedAt: now,
+    updatedAt: now,
+  };
+  store().jobs.set(keyOf(orgId, miner.id), job);
+  beginFirmwareUpdate(orgId, miner.id);
+  await journal(job, 'start');
+  return { job, finished: runJob(job, miner, prepared) };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Mises a jour en serie                                             */
+/* ------------------------------------------------------------------ */
+
+const SERIES_MAX = 20;
+/** Entre deux mineurs : le temps que le precedent reprenne et que le reseau se calme. */
+const SERIES_GAP_MS = 5_000;
+
+function publicSeries(series: StoredSeries): OtaSeries {
+  const { orgId, ...rest } = series;
+  return {
+    ...rest,
+    items: rest.items.map((item) => {
+      if (item.status !== 'running') return { ...item };
+      const job = store().jobs.get(keyOf(orgId, item.minerId));
+      return { ...item, step: job?.step, progress: job?.progress, files: job?.files };
+    }),
+  };
+}
+
+/** La serie en cours, ou la derniere, terminee depuis moins d'une heure. */
+export function firmwareSeriesOf(orgId: string): OtaSeries | null {
+  const series = store().series;
+  if (!series || series.orgId !== orgId) return null;
+  if (series.finishedAt && Date.now() - series.finishedAt > KEEP_FINISHED_MS) return null;
+  return publicSeries(series);
+}
+
+/**
+ * Lance une serie confirmee d'un seul geste : chaque mineur est verifie avant
+ * le premier envoi (versions vues par l'utilisateur, carte, fichiers), puis
+ * mis a jour l'un apres l'autre. Le premier echec arrete tout : les suivants
+ * ne sont pas touches. Les firmwares derives n'y entrent pas (choix explicite,
+ * un par un, depuis leur fiche).
+ */
+export async function startFirmwareSeries(args: {
+  orgId: string;
+  entries: Array<{ miner: MinerNode; current: string; target: string }>;
+}): Promise<OtaSeries> {
+  const { orgId, entries } = args;
+  if (!entries.length) throw new OtaError(msg('Aucun mineur choisi.', 'No miner selected.'));
+  if (entries.length > SERIES_MAX) throw new OtaError(msg(`Pas plus de ${SERIES_MAX} mineurs par série.`, `No more than ${SERIES_MAX} miners per series.`));
+  if (new Set(entries.map((entry) => entry.miner.id)).size !== entries.length) {
+    throw new OtaError(msg('Un mineur figure deux fois dans la série.', 'A miner appears twice in the series.'));
+  }
+  const s = store();
+  assertIdle(s);
+  s.reserved = 'series';
+  try {
+    const checked: Prepared[] = [];
+    for (const entry of entries) {
+      try {
+        checked.push(await confirmedPlan(entry.miner, orgId, entry.current, entry.target, false));
+      } catch (error) {
+        if (!(error instanceof OtaError)) throw error;
+        throw new OtaError(msg(`${entry.miner.name} : ${error.text.fr}`, `${entry.miner.name}: ${error.text.en}`), error.status);
+      }
+    }
+    const series: StoredSeries = {
+      orgId,
+      startedAt: Date.now(),
+      items: entries.map((entry, index) => ({
+        minerId: entry.miner.id,
+        minerName: entry.miner.name,
+        from: checked[index].view.current ?? entry.current,
+        to: checked[index].view.target ?? entry.target,
+        status: 'pending',
+      })),
+    };
+    s.series = series;
+    void runSeries(series, entries.map((entry) => entry.miner));
+    return publicSeries(series);
+  } finally {
+    s.reserved = null;
+  }
+}
+
+async function runSeries(series: StoredSeries, miners: MinerNode[]): Promise<void> {
+  try {
+    for (const [index, item] of series.items.entries()) {
+      if (index > 0) await sleep(SERIES_GAP_MS);
+      item.status = 'running';
+      try {
+        // Relu juste avant son tour : il a pu changer depuis la confirmation.
+        const prepared = await confirmedPlan(miners[index], series.orgId, item.from, item.to, false);
+        const { job, finished } = await launch(miners[index], series.orgId, prepared);
+        await finished;
+        item.status = job.step === 'done' ? 'done' : 'error';
+        item.result = job.result;
+      } catch (error) {
+        item.status = 'error';
+        item.result = error instanceof OtaError
+          ? msg(`${error.text.fr} Rien n’a été envoyé à ce mineur.`, `${error.text.en} Nothing was sent to this miner.`)
+          : msg(`Erreur inattendue : ${(error as Error).message}`, `Unexpected error: ${(error as Error).message}`);
+      }
+      if (item.status === 'error') break;
+    }
+  } finally {
+    const failed = series.items.find((item) => item.status === 'error');
+    if (failed) {
+      series.stoppedBy = failed.minerName;
+      for (const item of series.items) if (item.status === 'pending') item.status = 'skipped';
+    }
+    series.finishedAt = Date.now();
   }
 }

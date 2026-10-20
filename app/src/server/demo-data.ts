@@ -295,6 +295,12 @@ export const DEMO_FLEET = {
       firmware: 'v2.13.1', chipType: 'BM1370', hashrateTHs: 1.07, powerW: 15.4, tempAvg: 52, fanRpm: 3600,
       frequencyMHz: 525, coreVoltageMV: 1150, bestShare: 1_730_000_000, accepted: 8547, healthScore: 95,
     }),
+    // Sa mise a jour simulee echoue (le mineur refuse l'image) : voir server/firmware-ota-demo.
+    smallMiner({
+      id: 'demo-bitaxe-supra', name: 'BITAXE-SUPRA', ip: '192.168.1.156', model: 'Bitaxe Supra', protocol: 'axeos',
+      firmware: 'v2.13.1', chipType: 'BM1368', hashrateTHs: 0.7, powerW: 12.1, tempAvg: 50, fanRpm: 3300,
+      frequencyMHz: 490, coreVoltageMV: 1166, bestShare: 640_000_000, accepted: 6120, healthScore: 92,
+    }),
     smallMiner({
       id: 'demo-nerdqaxe', name: 'NERDQAXE-01', ip: '192.168.1.152', model: 'NerdQAxe++', protocol: 'axeos',
       firmware: 'v1.1.0-alpha2', chipType: 'BM1370', hashrateTHs: 4.8, powerW: 76, tempAvg: 61, fanRpm: 2100,
@@ -317,11 +323,11 @@ export const DEMO_FLEET = {
     }),
   ],
   totals: {
-    miners: 11,
-    online: 10,
+    miners: 12,
+    online: 11,
     offline: 1,
-    hashrateTHs: 612.8,
-    powerW: 15910,
+    hashrateTHs: 613.5,
+    powerW: 15922,
     dailyNetEur: 7.1,
     dailyBtc: 0.000162,
     avgTempC: 72.4,

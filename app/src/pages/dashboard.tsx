@@ -50,6 +50,7 @@ import { AvailabilityBar, computeAvailability } from '@/components/availability'
 import { CoinLogo, COIN_NAMES, coinOfPool, type Coin } from '@/components/CoinLogo';
 import { detectMinerModel } from '@/lib/miner-models';
 import FirmwareBadge, { useFirmwareStatuses } from '@/components/FirmwareBadge';
+import { FirmwareSeriesButton, FirmwareSeriesDialog, useFirmwareSeries } from '@/components/FirmwareSeries';
 
 /**
  * Modele affiche sous le nom de chaque mineur : la fiche reconnue (« Bitaxe
@@ -673,8 +674,12 @@ function AttentionBanner({
 }
 
 export default function DashboardPage() {
-  // Mises a jour de firmware publiees (pastille sur la ligne du mineur).
-  const firmwareStatuses = useFirmwareStatuses();
+  // Mises a jour de firmware publiees (pastille sur la ligne du mineur), relues
+  // a la fin d'une serie de mises a jour.
+  const firmwareSeries = useFirmwareSeries();
+  const firmwareStatuses = useFirmwareStatuses(firmwareSeries.series?.finishedAt);
+  const updatableCount = useMemo(() => Object.values(firmwareStatuses).filter((status) => status.update !== 'none').length, [firmwareStatuses]);
+  const [seriesOpen, setSeriesOpen] = useState(false);
   const router = useRouter();
   const { toast } = useToast();
   const t = useT();
@@ -1523,6 +1528,7 @@ export default function DashboardPage() {
                 <option value="name:asc">{t('Nom (A → Z)', 'Name (A → Z)')}</option>
               </select>
               <div className="hidden sm:block w-px h-5 bg-white/10 mx-0.5" />
+              <FirmwareSeriesButton state={firmwareSeries} available={updatableCount} onOpen={() => setSeriesOpen(true)} />
               <button
                 type="button"
                 onClick={() => setShowAdd(true)}
@@ -2303,6 +2309,8 @@ export default function DashboardPage() {
       </div>
 
       </div>
+
+      {seriesOpen && <FirmwareSeriesDialog state={firmwareSeries} onClose={() => setSeriesOpen(false)} />}
 
       {/* Modal d'ajout manuel d'un mineur par IP */}
       {showAdd && (
