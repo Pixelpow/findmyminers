@@ -24,7 +24,8 @@ import { useToast } from '@/components/ToastProvider';
 import { getPollCache } from '@/lib/use-smart-polling';
 import { useT } from '@/lib/i18n';
 import { Hint } from '@/components/ui';
-import { CoinLogo } from '@/components/CoinLogo';
+import { CoinLogo, type Coin } from '@/components/CoinLogo';
+import FallbackPoolsPanel from '@/components/FallbackPoolsPanel';
 
 type Pool = {
   id: string;
@@ -74,6 +75,7 @@ const KNOWN_SOLO_POOLS: Array<{
 }> = [
   { name: 'FindMyBlock · BTC', url: 'stratum+tcp://eu.findmyblock.xyz:3335', coin: 'BTC', region: 'FR', fees: '0 %', note: 'Solo Bitcoin — serveur hébergé en France, mineurs domestiques bienvenus', noteEn: 'Solo Bitcoin — server hosted in France, home miners welcome', featured: true, badge: { label: 'RECOMMANDÉ FR', tone: 'btc' } },
   { name: 'FindMyBlock · BCH', url: 'stratum+tcp://eu.bch.findmyblock.xyz:4335', coin: 'BCH', region: 'FR', fees: '0 %', note: 'Solo Bitcoin Cash — même infra française (secours : eu.molepool.com:5566)', noteEn: 'Solo Bitcoin Cash — same French infra (backup: eu.molepool.com:5566)', featured: true, badge: { label: 'RECOMMANDÉ FR', tone: 'btc' } },
+  { name: 'Molepool · BCH', url: 'stratum+tcp://eu.molepool.com:5566', coin: 'BCH', region: 'EU', fees: '—', note: 'Solo Bitcoin Cash en Europe — le secours conseillé de FindMyBlock BCH', noteEn: 'Solo Bitcoin Cash in Europe — the recommended backup for FindMyBlock BCH' },
   { name: 'Les Chauffagistes 🇫🇷', url: 'stratum+tcp://chauffagistes-pool.fr:3333', coin: 'BTC', region: 'FR', fees: '0 %', note: 'Pool communautaire français des mineurs-chauffagistes — financé par dons', noteEn: 'French community pool by the “heater miners” — donation-funded', featured: true, badge: { label: 'RECOMMANDÉ FR', tone: 'btc' } },
   { name: 'Public Pool', url: 'stratum+tcp://public-pool.io:21496', coin: 'BTC', region: 'Monde', fees: '0 %', note: 'Open source, le plus populaire chez les Bitaxe / NerdMiner (serveur US)', noteEn: 'Open source, the most popular among Bitaxe / NerdMiner (US server)' },
   { name: 'Braiins Solo', url: 'stratum+tcp://solo.stratum.braiins.com:3333', coin: 'BTC', region: 'EU', fees: '0,5 %', note: 'Infra pro Braiins (Tchéquie) — ports 3333, 443 ou 25', noteEn: 'Pro Braiins infra (Czech Republic) — ports 3333, 443 or 25' },
@@ -143,18 +145,22 @@ export default function PoolsPage() {
   const [perMinerWorker, setPerMinerWorker] = useState(true);
   const [applyBusy, setApplyBusy] = useState(false);
   const [applyResults, setApplyResults] = useState<ApplyResult[] | null>(null);
+  // Pool principal, ou pool de secours (panneau « Pools de secours »).
+  const [applySlot, setApplySlot] = useState<'primary' | 'fallback'>('primary');
 
-  const openApplyModal = async (pool: Pool) => {
+  const openApplyModal = async (pool: Pool, opts: { slot?: 'primary' | 'fallback'; minerIds?: string[] } = {}) => {
     setApplyPool(pool);
+    setApplySlot(opts.slot ?? 'primary');
     setApplyWorker(pool.username || '');
     setApplyResults(null);
     setApplyBusy(false);
+    const pick = (list: ApplyTarget[]) => new Set(list.filter((m) => !opts.minerIds || opts.minerIds.includes(m.id)).map((m) => m.id));
     // Le cache fleet donne noms + statut en ligne instantanément.
     const cachedFleet = getPollCache<{ fleet?: Array<{ id: string; name: string; model?: string; online?: boolean }> }>('fleet');
     const fromCache = (cachedFleet?.fleet || []).map((m) => ({ id: m.id, name: m.name, model: m.model, online: m.online }));
     if (fromCache.length) {
       setApplyTargets(fromCache);
-      setApplySelected(new Set(fromCache.map((m) => m.id)));
+      setApplySelected(pick(fromCache));
       return;
     }
     try {
@@ -163,8 +169,20 @@ export default function PoolsPage() {
       const json = await res.json();
       const list: ApplyTarget[] = (json.miners || []).map((m: { id: string; name: string; model?: string }) => ({ id: m.id, name: m.name, model: m.model }));
       setApplyTargets(list);
-      setApplySelected(new Set(list.map((m) => m.id)));
+      setApplySelected(pick(list));
     } catch { /* ignore */ }
+  };
+
+  /** Secours conseille : Molepool pour le BCH, CKPool Europe pour le Bitcoin. */
+  const fixFallback = ({ coin, minerIds, wallet }: { coin: Coin; minerIds: string[]; wallet?: string }) => {
+    const preset = coin === 'BCH'
+      ? KNOWN_SOLO_POOLS.find((pool) => pool.name.startsWith('Molepool'))
+      : KNOWN_SOLO_POOLS.find((pool) => pool.name === 'CKPool Solo (Europe)');
+    if (!preset) return;
+    void openApplyModal(
+      { id: `fallback-${coin}`, name: preset.name, algorithm: 'SHA256', url: preset.url, username: wallet ? `${wallet}.worker` : '', password: 'x' },
+      { slot: 'fallback', minerIds },
+    );
   };
 
   const runApply = async () => {
@@ -183,6 +201,7 @@ export default function PoolsPage() {
           minerIds: [...applySelected],
           pool: { url: applyPool.url, user: applyWorker.trim(), pass: applyPool.password || 'x' },
           perMinerWorker,
+          ...(applySlot === 'fallback' ? { slot: 'fallback' } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -371,6 +390,9 @@ export default function PoolsPage() {
           'A pool is the server your miners send their work to. In solo, if one of them finds a block, the whole reward goes to your address. Save your pools here, then apply one to the whole fleet in one click.',
         )}
       </p>
+
+      {/* Le secours de chaque mineur, face a son pool principal. */}
+      <FallbackPoolsPanel onFix={fixFallback} />
 
       {/* Dense KPI Row */}
       <section className="grid grid-cols-2 xl:grid-cols-3 gap-4 stagger">
@@ -805,7 +827,7 @@ export default function PoolsPage() {
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-base font-semibold text-slate-100 m-0 leading-tight truncate flex items-center gap-2">
-                    <CoinIcon coin={guessCoin(applyPool)} size={16} /> {t('Appliquer', 'Apply')} « {applyPool.name} »
+                    <CoinIcon coin={guessCoin(applyPool)} size={16} /> {t('Appliquer', 'Apply')} « {applyPool.name} »{applySlot === 'fallback' ? t(' comme secours', ' as backup') : ''}
                   </h2>
                   <p className="text-[11px] text-slate-500 font-mono m-0 truncate">{applyPool.url}</p>
                 </div>

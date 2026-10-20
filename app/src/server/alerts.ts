@@ -22,6 +22,7 @@ import { cgminerQuery } from '@/server/drivers/transport';
 import type { MinerPowerMode } from '@/server/miner-power';
 import { analyseChips, ERROR_RATE_ALERT_PCT, type ChipReport } from '@/lib/chip-health';
 import { isAutotuneTesting } from '@/server/autotune';
+import { buildMonthlyReport } from '@/server/monthly-report';
 
 /** Ce dont l'evaluation a besoin pour un mineur, tel que le poll le decrit. */
 export type FleetMinerView = {
@@ -35,6 +36,8 @@ export type FleetMinerView = {
   stats?: { avgHashrate24h: number; avgTemp24h: number; uptimeRatio: number };
   /** Detail par puce de la mesure en cours (lib/chip-health). */
   chips?: ChipReport | null;
+  /** Pool actuel : la monnaie minee, pour le bilan mensuel. */
+  poolUrl?: string;
 };
 
 const tr = (settings: AlertSettings, fr: string, en: string) => (settings.language === 'fr' ? fr : en);
@@ -730,6 +733,35 @@ async function maybeSendFleetDailyReport(orgId: string, settings: AlertSettings,
   await appendAlertEvent({ ts: Date.now(), type: 'daily-report', minerId: 'fleet', minerName: tr(settings, 'Flotte', 'Fleet'), message }, orgId);
 }
 
+/** Mois (AAAA-M local) du dernier bilan mensuel envoye, par organisation. */
+const monthlyReportSentOn = new Map<string, string>();
+
+/**
+ * Bilan du mois ecoule, le 1er a l'heure du rapport quotidien. Comme pour
+ * celui-ci, l'historique dit s'il est deja parti (redemarrage dans l'heure).
+ */
+async function maybeSendFleetMonthlyReport(orgId: string, settings: AlertSettings, fleet: FleetMinerView[]): Promise<void> {
+  const now = new Date();
+  if (now.getDate() !== 1 || now.getHours() !== settings.reportHourLocal || !fleet.length) return;
+  const month = `${now.getFullYear()}-${now.getMonth() + 1}`;
+  if (monthlyReportSentOn.get(orgId) === month) return;
+  monthlyReportSentOn.set(orgId, month);
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const last = await lastAlertAt(orgId, 'monthly-report').catch(() => null);
+  if (last != null && last >= monthStart) return;
+
+  const message = await buildMonthlyReport({
+    orgId,
+    t: (fr, en) => tr(settings, fr, en),
+    lang: settings.language === 'fr' ? 'fr' : 'en',
+    from: new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime(),
+    to: monthStart,
+    poolByMiner: Object.fromEntries(fleet.map((miner) => [miner.id, miner.poolUrl])),
+  });
+  await sendAlert(message, settings);
+  await appendAlertEvent({ ts: Date.now(), type: 'monthly-report', minerId: 'fleet', minerName: tr(settings, 'Flotte', 'Fleet'), message }, orgId);
+}
+
 /**
  * Evalue les alertes de toute la flotte a partir d'un poll. Appele par la
  * boucle serveur ; un mineur en erreur n'empeche pas les autres.
@@ -754,4 +786,5 @@ export async function evaluateFleetAlerts(orgId: string, config: DashboardConfig
     }
   }
   await maybeSendFleetDailyReport(orgId, settings, fleet).catch(() => {});
+  await maybeSendFleetMonthlyReport(orgId, settings, fleet).catch(() => {});
 }

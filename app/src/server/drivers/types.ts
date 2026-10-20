@@ -28,6 +28,8 @@ export type MinerCapability =
   | 'smart-speed'
   | 'switchpool'
   | 'setpool'
+  /** Pool de secours (value JSON { url, user, pass }, comme setpool). */
+  | 'setfallback'
   | 'led'
   | 'frequency'
   | 'voltage';
@@ -106,6 +108,11 @@ export type PollResult = {
   sessionBestDiff?: number;
   /** Detail par puce et erreurs, quand le firmware les publie. */
   chips?: ChipReport;
+  /** Adresse MAC, minuscules « aa:bb:cc:dd:ee:ff » : l'identite de la machine. */
+  mac?: string;
+  /** Pool de secours configure sur le mineur (« hote:port »), et s'il sert en ce moment. */
+  fallbackPoolUrl?: string;
+  usingFallback?: boolean;
 };
 
 export interface MinerDriver {

@@ -283,7 +283,7 @@ export default function OverclockPage() {
   const activeTier = fleetData?.ocActiveTier;
 
   // ---- Réglage auto (banc d'essai) ----------------------------------------
-  const { jobs: autotuneJobs, now: autotuneNow, refetch: refetchAutotune } = useAutotuneJobs();
+  const { jobs: autotuneJobs, now: autotuneNow, schedule: autotuneSchedule, refetch: refetchAutotune } = useAutotuneJobs();
   const jobByMiner = useMemo(() => new Map(autotuneJobs.map((job) => [job.minerId, job])), [autotuneJobs]);
   const [autoSelected, setAutoSelected] = useState<Set<string>>(new Set());
   const toggleAuto = (id: string) =>
@@ -370,6 +370,7 @@ export default function OverclockPage() {
           onToggle={toggleAuto}
           jobs={autotuneJobs}
           now={autotuneNow}
+          schedule={autotuneSchedule}
           refetch={refetchAutotune}
         />
 

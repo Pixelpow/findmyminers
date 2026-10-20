@@ -1,7 +1,8 @@
 /**
  * POST /api/pools/apply
  * Applique un pool (url + wallet/worker + mot de passe) à un ou plusieurs
- * mineurs de la flotte. Body: { minerIds: string[], pool: { url, user, pass? } }
+ * mineurs de la flotte. Body: { minerIds: string[], pool: { url, user, pass? },
+ * slot?: 'fallback' } — `fallback` : le pool de secours, pas le principal.
  * → { results: [{ minerId, name, ok, queued?, error? }] }
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
@@ -73,6 +74,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'pool.user (wallet.worker) requis' });
   }
 
+  // `slot: 'fallback'` : le pool de secours du mineur, pas son pool principal.
+  const action = body.slot === 'fallback' ? 'setfallback' : 'setpool';
   // Quand il est demande, chaque mineur recoit son propre nom de worker au
   // lieu du meme pour toute la flotte.
   const perMinerWorker = body.perMinerWorker === true;
@@ -90,15 +93,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!miner) {
         return { minerId, name: minerId, ok: false, error: 'Mineur introuvable' };
       }
-      if (!isMinerActionSupported(miner, 'setpool')) {
-        return { minerId, name: miner.name, ok: false, error: unsupportedReason(miner, 'setpool') };
+      if (!isMinerActionSupported(miner, action)) {
+        return { minerId, name: miner.name, ok: false, error: unsupportedReason(miner, action) };
       }
       try {
         const minerUser = perMinerWorker
           ? withWorker(user, workerNameFor(miner.name, miner.ip, taken))
           : user;
         const value = JSON.stringify({ url, user: minerUser, pass });
-        const outcome = await executeMinerAction({ miner, orgId, action: 'setpool', value });
+        const outcome = await executeMinerAction({ miner, orgId, action, value });
         return { minerId, name: miner.name, ok: true, queued: outcome.queued || false, worker: minerUser };
       } catch (error) {
         return {

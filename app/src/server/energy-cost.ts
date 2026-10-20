@@ -230,6 +230,26 @@ export function redDayIdleMissing(config: DashboardConfig): boolean {
   return !(tempo?.enabled && (!tempo.colours?.length || tempo.colours.includes('rouge')));
 }
 
+/**
+ * Energie et cout de toute la flotte sur [from, to[ (bilan mensuel) : meme
+ * calcul que le rapport du mois en cours, jour par jour, tarif et couleurs
+ * Tempo compris. Les points bruts sont gardes 31 jours.
+ */
+export async function getEnergyBetween(orgId: string, from: number, to: number): Promise<EnergyTotals> {
+  const config = await readDashboardConfig(orgId);
+  const settings = priceSettings(config);
+  const price = makePricer(settings, await coloursFor(settings, from, to));
+  const total = emptyTotals();
+  for (const miner of config.miners) {
+    for (let dayStart = from; dayStart < to;) {
+      const dayEnd = Math.min(dayBounds(dayStart)[1], to);
+      addTotals(total, integrate(readPowerSamples(orgId, miner.id, dayStart - MAX_GAP_MS, dayEnd), dayStart, dayEnd, price));
+      dayStart = dayEnd;
+    }
+  }
+  return total;
+}
+
 const REPORT_TTL_MS = 60_000;
 const reports = new Map<string, { at: number; report: EnergyReport }>();
 const reportsInFlight = new Map<string, Promise<EnergyReport>>();

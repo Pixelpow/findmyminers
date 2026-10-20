@@ -26,7 +26,8 @@ import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actio
 import { appendMinerEvent } from '@/server/event-history';
 import { rememberChipType } from '@/server/hardware-limits';
 import { fetchPoolWorkersFrom, poolApisForFleet, poolSightings, poolApiForHost } from '@/server/pool-workers';
-import { isAutotuneTesting, isAutotuning, tickAutotune } from '@/server/autotune';
+import { isAutotuneTesting, isAutotuning, maybeStartScheduledAutotune, tickAutotune } from '@/server/autotune';
+import { reconcileMinerIdentity } from '@/server/miner-identity';
 
 /* ------------------------------------------------------------------ */
 /*  Cache et mutualisation                                            */
@@ -287,6 +288,9 @@ async function buildFleetPayload(orgId: string) {
   // Tous les mineurs en parallele, chacun par son driver.
   markPolled(orgId);
   const liveResults = await Promise.all(enabledMiners.map((miner) => pollWithBreaker(orgId, miner)));
+  // Identite par MAC : retient la MAC de chaque mineur, et remet les noms
+  // d'aplomb quand la box a echange des adresses (miner-identity).
+  void reconcileMinerIdentity(orgId, enabledMiners, liveResults).catch(() => {});
   const statsById = await fleetStats(orgId, enabledMiners.map((miner) => miner.id));
 
   const fleet = await Promise.all(
@@ -375,6 +379,11 @@ async function buildFleetPayload(orgId: string) {
         chipType: live?.chipType || undefined,
         online: Boolean(live),
         poolUrl: live?.poolUrl || '',
+        // Pool de secours configure sur la machine, et s'il sert en ce moment.
+        fallbackPoolUrl: live?.fallbackPoolUrl || undefined,
+        usingFallback: live?.usingFallback,
+        firmware: live?.firmware || undefined,
+        mac: miner.mac || live?.mac || undefined,
         accountKey: live?.accountKey || undefined,
         latest,
         frequencyMHz: live?.frequencyMHz || undefined,
@@ -482,6 +491,8 @@ async function buildFleetPayload(orgId: string) {
     live: new Map(enabledMiners.map((miner, i) => [miner.id, liveResults[i]])),
   });
   const untunedMiners = enabledMiners.filter((miner) => !isAutotuning(orgId, miner.id));
+  // Reglage auto programme la nuit (Overclock › Programmer).
+  void maybeStartScheduledAutotune({ orgId, config, fleet }).catch(() => {});
 
   // Planning d'overclock : applique le palier actif (sans bloquer la reponse)
   // aux seuls mineurs censes miner, et expose le palier en cours.

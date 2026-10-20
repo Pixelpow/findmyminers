@@ -43,6 +43,14 @@ export function controlMessage(action: MinerActionName, value?: string): string 
         return 'Pool reconfiguré.';
       }
     }
+    case 'setfallback': {
+      try {
+        const pool = JSON.parse(value || '{}') as { url?: string };
+        return `Pool de secours réglé sur ${pool.url || 'endpoint inconnu'}.`;
+      } catch {
+        return 'Pool de secours reconfiguré.';
+      }
+    }
     case 'frequency':
       return `Frequency set to ${value ?? 'unknown'} MHz.`;
     case 'voltage':

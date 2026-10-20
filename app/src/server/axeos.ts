@@ -35,6 +35,11 @@ export type AxeOsResult = {
   sessionBestDiff?: number;
   /** Detail par puce et erreurs (voir lib/chip-health). */
   chips?: ChipReport;
+  /** Adresse MAC (identite de la machine), minuscules. */
+  mac?: string;
+  /** Pool de secours « hote:port », et s'il sert en ce moment. */
+  fallbackPoolUrl?: string;
+  usingFallback?: boolean;
   /** raw /api/system/info response */
   raw: { info: any };
 };
@@ -218,6 +223,11 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
       coreVoltageMV,
       sessionBestDiff,
       chips: chipReport(info),
+      mac: typeof info.macAddr === 'string' && info.macAddr.trim() ? info.macAddr.trim().toLowerCase() : undefined,
+      fallbackPoolUrl: typeof info.fallbackStratumURL === 'string' && info.fallbackStratumURL.trim()
+        ? `${info.fallbackStratumURL.trim()}:${Number(info.fallbackStratumPort) || 3333}`
+        : undefined,
+      usingFallback: info.isUsingFallbackStratum === undefined ? undefined : Boolean(Number(info.isUsingFallbackStratum)),
       raw: { info },
     };
   } catch {

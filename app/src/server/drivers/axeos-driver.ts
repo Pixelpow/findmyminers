@@ -17,7 +17,7 @@ export const axeosDriver: MinerDriver = {
   protocol: 'axeos',
   label: 'AxeOS HTTP',
   ports: [80],
-  capabilities: ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage', 'setpool'],
+  capabilities: ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage', 'setpool', 'setfallback'],
 
   async detect(ip, port = DEFAULT_AXEOS_PORT, timeoutMs = 700): Promise<MinerIdentity | null> {
     const info = await httpGetJson(`http://${ip}:${port}/api/system/info`, timeoutMs);
@@ -64,6 +64,9 @@ export const axeosDriver: MinerDriver = {
       uptime: result.uptime || undefined,
       sessionBestDiff: result.sessionBestDiff,
       chips: result.chips,
+      mac: result.mac,
+      fallbackPoolUrl: result.fallbackPoolUrl,
+      usingFallback: result.usingFallback,
     };
   },
 
@@ -108,6 +111,21 @@ export const axeosDriver: MinerDriver = {
           stratumPassword: pool.pass || 'x',
         });
         // AxeOS n'applique le nouveau stratum qu'après redémarrage.
+        await httpJsonRequest(`${base}/api/system/restart`, 'POST');
+        return;
+      }
+      case 'setfallback': {
+        // Pool de secours : AxeOS, SerpentX et NerdQAxe ont les memes champs.
+        const pool = parseSetPoolValue(value);
+        const endpoint = parseStratumUrl(pool.url);
+        if (!endpoint) throw new Error(`URL stratum invalide : ${pool.url}`);
+        await httpJsonRequest(`${base}/api/system`, 'PATCH', {
+          fallbackStratumURL: endpoint.host,
+          fallbackStratumPort: endpoint.port,
+          fallbackStratumUser: pool.user,
+          fallbackStratumPassword: pool.pass || 'x',
+        });
+        // Le firmware lit le secours au demarrage de sa tache stratum.
         await httpJsonRequest(`${base}/api/system/restart`, 'POST');
         return;
       }

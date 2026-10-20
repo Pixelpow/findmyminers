@@ -12,6 +12,7 @@ import { useToast } from '@/components/ToastProvider';
 import { useSmartPolling } from '@/lib/use-smart-polling';
 import { TimeChart, niceScale, type ChartMarker } from '@/components/charts';
 import { CoinLogo, COIN_NAMES, coinOfPool } from '@/components/CoinLogo';
+import FirmwareBadge, { useFirmwareStatuses } from '@/components/FirmwareBadge';
 import {
   bucketLabel,
   clockLabel,
@@ -285,6 +286,8 @@ function MinerDetail({ id }: { id: string }) {
   }, []);
   const { data: fleetData } = useSmartPolling(fetchFleet, { intervalMs: 30_000, cacheKey: 'fleet' });
   const fleetEntry = fleetData?.fleet?.find((m) => m.id === id);
+  // Mise a jour de firmware publiee, en pastille dans l'en-tete.
+  const firmwareStatuses = useFirmwareStatuses();
 
   // Courbes de ce seul mineur, detail compris.
   const { history, stale: historyStale, refetch: refetchHistory } = useFleetHistory(range, HISTORY_POINTS, id);
@@ -752,6 +755,7 @@ function MinerDetail({ id }: { id: string }) {
                 {(miner?.group || fleetEntry?.group) && (
                   <span className="inline-flex items-center h-6 px-2.5 rounded-full text-[11.5px] border border-white/10 text-slate-300">{miner?.group || fleetEntry?.group}</span>
                 )}
+                <FirmwareBadge status={firmwareStatuses[id]} />
                 {/* La monnaie minée, avec son vrai logo, d'après le pool actif. */}
                 {isOnline && activePoolUrl && activeCoin !== 'other' && (
                   <span className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11.5px] border border-white/10 text-slate-300" title={activePoolUrl}>

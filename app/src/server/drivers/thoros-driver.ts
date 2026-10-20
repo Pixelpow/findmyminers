@@ -128,7 +128,7 @@ export const thorosDriver: MinerDriver = {
   protocol: 'thoros',
   label: 'ThorOS HTTP',
   ports: [80],
-  capabilities: ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage', 'setpool'],
+  capabilities: ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage', 'setpool', 'setfallback'],
 
   async detect(ip, port = DEFAULT_THOROS_PORT, timeoutMs = 700): Promise<MinerIdentity | null> {
     const data = unwrap(await httpGetJson(`http://${ip}:${port}/v2/device/info`, timeoutMs));
@@ -216,6 +216,11 @@ export const thorosDriver: MinerDriver = {
       coreVoltageMV: num(miner.core_voltage_actual) ? Math.round(num(miner.core_voltage_actual) * 1000) : undefined,
       uptime: num(status.uptime_seconds) || undefined,
       chips: thorChipReport(miner),
+      mac: String(info.mac_address || '').trim().toLowerCase() || undefined,
+      fallbackPoolUrl: String(config.fallback_pool_url || '').trim()
+        ? `${String(config.fallback_pool_url).trim()}:${num(config.fallback_pool_port) || 3333}`
+        : undefined,
+      usingFallback: config.isUsingFallbackStratum === undefined ? undefined : Boolean(config.isUsingFallbackStratum),
     };
   },
 
@@ -266,6 +271,20 @@ export const thorosDriver: MinerDriver = {
           pool_port: target.port,
           worker_name: pool.user,
           worker_password: pool.pass,
+        });
+        restartSoon(base);
+        return;
+      }
+      case 'setfallback': {
+        const pool = parseSetPoolValue(value);
+        const target = parseStratumUrl(pool.url);
+        if (!target) throw new Error(`Adresse de pool illisible : ${pool.url}`);
+        // Champs du pool de secours, tels que l'interface ThorOS les envoie.
+        await putConfig(base, {
+          fallback_pool_url: target.host,
+          fallback_pool_port: target.port,
+          fallback_pool_worker: pool.user,
+          fallback_pool_password: pool.pass,
         });
         restartSoon(base);
         return;

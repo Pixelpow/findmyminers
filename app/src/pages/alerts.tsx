@@ -20,6 +20,7 @@ const TYPE_META: Record<string, { label: string; labelEn: string; chip: string; 
   'chip-weak': { label: 'PUCE FAIBLE', labelEn: 'WEAK CHIP', chip: 'bg-amber-500/10 text-amber-500 border-amber-500/20', dot: 'bg-amber-500 dot-glow-amber' },
   'chip-hot': { label: 'PUCE CHAUDE', labelEn: 'HOT CHIP', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   'daily-report': { label: 'RAPPORT', labelEn: 'REPORT', chip: 'bg-blue-500/10 text-blue-400 border-blue-500/20', dot: 'bg-blue-500' },
+  'monthly-report': { label: 'BILAN DU MOIS', labelEn: 'MONTHLY REPORT', chip: 'bg-blue-500/10 text-blue-400 border-blue-500/20', dot: 'bg-blue-500' },
   maintenance: { label: 'MAINTENANCE', labelEn: 'MAINTENANCE', chip: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-500 dot-glow-emerald' },
 };
 

@@ -49,6 +49,7 @@ import { TEMP_CRIT_C, TEMP_WARN_C, tempLevel } from '@/lib/temperature';
 import { AvailabilityBar, computeAvailability } from '@/components/availability';
 import { CoinLogo, COIN_NAMES, coinOfPool, type Coin } from '@/components/CoinLogo';
 import { detectMinerModel } from '@/lib/miner-models';
+import FirmwareBadge, { useFirmwareStatuses } from '@/components/FirmwareBadge';
 
 /**
  * Modele affiche sous le nom de chaque mineur : la fiche reconnue (« Bitaxe
@@ -150,6 +151,7 @@ const FEED_TONES: Record<string, { label: string; labelEn: string; chip: string;
   'chip-hot': { label: 'PUCE CHAUDE', labelEn: 'HOT CHIP', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   maintenance: { label: 'MAINTENANCE', labelEn: 'MAINTENANCE', chip: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-500 dot-glow-emerald' },
   'daily-report': { label: 'SYSTÈME', labelEn: 'SYSTEM', chip: 'bg-slate-500/10 text-slate-400 border-slate-500/20', dot: 'bg-slate-500' },
+  'monthly-report': { label: 'BILAN', labelEn: 'REPORT', chip: 'bg-slate-500/10 text-slate-400 border-slate-500/20', dot: 'bg-slate-500' },
 };
 
 
@@ -671,6 +673,8 @@ function AttentionBanner({
 }
 
 export default function DashboardPage() {
+  // Mises a jour de firmware publiees (pastille sur la ligne du mineur).
+  const firmwareStatuses = useFirmwareStatuses();
   const router = useRouter();
   const { toast } = useToast();
   const t = useT();
@@ -1590,6 +1594,7 @@ export default function DashboardPage() {
                       <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20 shrink-0">{t('PANNE', 'DOWN')}</span>
                     )}
                     <ChipBadge miner={miner} />
+                    <FirmwareBadge status={firmwareStatuses[miner.id]} compact />
                     <span className="ml-auto font-mono text-sm text-slate-100 shrink-0">{miner.online ? `${thsLabel(hr)} TH/s` : '—'}</span>
                   </div>
 
@@ -1771,6 +1776,7 @@ export default function DashboardPage() {
                               <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20">{t('PANNE', 'DOWN')}</span>
                             )}
                             <ChipBadge miner={miner} />
+                            <FirmwareBadge status={firmwareStatuses[miner.id]} compact />
                           </div>
                           {/* Groupe, modele (s'il differe du nom) et pool, sur une ligne. */}
                           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">

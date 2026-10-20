@@ -34,7 +34,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { MinerNode } from '@/server/miner-config';
+import { updateDashboardConfig, type DashboardConfig, type MinerNode } from '@/server/miner-config';
 import type { PollResult } from '@/server/drivers/types';
 import { applyOverclock } from '@/server/overclock-apply';
 import { appendMinerEvent } from '@/server/event-history';
@@ -635,6 +635,44 @@ export async function startAutotune(args: {
     message: `Auto-tune started (${goal}, ${spec.label}, power limit ${powerLimitW} W).`,
   }, orgId).catch(() => {});
   return { minerId: miner.id, ok: true };
+}
+
+type ScheduleGlobal = typeof globalThis & { __fmmAutotuneScheduling?: boolean };
+
+/**
+ * Reglage auto programme (Overclock › Programmer) : a l'heure choisie, la
+ * nuit, sur les mineurs en ligne et en minage, si aucun test ne tourne.
+ * Le resultat attend le clic « Appliquer » du matin, comme un test lance a
+ * la main. Appele a chaque poll de la flotte, sans await.
+ */
+export async function maybeStartScheduledAutotune(args: {
+  orgId: string;
+  config: DashboardConfig;
+  fleet: Array<{ id: string; online: boolean; model?: string; chipType?: string; powerMode?: string }>;
+}): Promise<void> {
+  const { orgId, config, fleet } = args;
+  const schedule = config.autotuneSchedule;
+  if (!schedule?.enabled || new Date().getHours() !== schedule.hour) return;
+  const now = Date.now();
+  const last = schedule.lastRunAt ?? 0;
+  // Une seule fois par nuit ; ensuite tous les 30 ou 90 jours.
+  if (now - last < Math.max(20 * 60 * 60_000, (schedule.everyDays - 0.5) * 24 * 60 * 60_000)) return;
+  const shared = globalThis as ScheduleGlobal;
+  if (shared.__fmmAutotuneScheduling) return;
+  if (Object.values(store().jobs).some((job) => job.orgId === orgId && ACTIVE.has(job.state))) return;
+  shared.__fmmAutotuneScheduling = true;
+  try {
+    // Note d'abord le lancement : un second poll ne relance rien.
+    await updateDashboardConfig({ autotuneSchedule: { ...schedule, lastRunAt: now, enabled: schedule.everyDays > 0 } }, orgId);
+    for (const miner of config.miners) {
+      if (!miner.enabled || (schedule.minerIds?.length && !schedule.minerIds.includes(miner.id))) continue;
+      const live = fleet.find((entry) => entry.id === miner.id);
+      if (!live?.online || (live.powerMode && live.powerMode !== 'mining')) continue;
+      await startAutotune({ orgId, miner, live: { online: true, model: live.model, chipType: live.chipType }, goal: schedule.goal }).catch(() => {});
+    }
+  } finally {
+    shared.__fmmAutotuneScheduling = false;
+  }
 }
 
 export async function cancelAutotune(orgId: string, minerId: string): Promise<boolean> {

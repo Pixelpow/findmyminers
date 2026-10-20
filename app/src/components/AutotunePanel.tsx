@@ -84,10 +84,83 @@ export function useAutotuneJobs() {
   const fetchJobs = useCallback(async () => {
     const res = await fetch('/api/overclock/autotune');
     if (!res.ok) throw new Error('Réglage auto indisponible');
-    return res.json() as Promise<{ jobs: AutotuneJobView[]; now: number }>;
+    return res.json() as Promise<{ jobs: AutotuneJobView[]; now: number; schedule?: AutotuneSchedule | null }>;
   }, []);
   const { data, refetch } = useSmartPolling(fetchJobs, { intervalMs: 15_000, cacheKey: 'autotune' });
-  return { jobs: data?.jobs ?? [], now: data?.now ?? 0, refetch };
+  return { jobs: data?.jobs ?? [], now: data?.now ?? 0, schedule: data?.schedule ?? null, refetch };
+}
+
+export type AutotuneSchedule = {
+  enabled: boolean;
+  goal: AutotuneGoal;
+  hour: number;
+  everyDays: 0 | 30 | 90;
+  lastRunAt?: number;
+  minerIds?: string[];
+};
+
+/**
+ * Programmer le test la nuit (heures creuses, personne pour entendre les
+ * ventilateurs) : une fois, chaque mois ou chaque trimestre — la température
+ * de la pièce change avec les saisons, et le meilleur point avec elle.
+ */
+function ScheduleRow({ goal, minerIds, schedule, refetch }: {
+  goal: AutotuneGoal;
+  minerIds: string[];
+  schedule: AutotuneSchedule | null;
+  refetch: () => Promise<unknown> | void;
+}) {
+  const t = useT();
+  const { toast } = useToast();
+  const [hour, setHour] = useState(schedule?.hour ?? 1);
+  const [everyDays, setEveryDays] = useState<0 | 30 | 90>(schedule?.everyDays ?? 0);
+  const [busy, setBusy] = useState(false);
+
+  const save = async (enabled: boolean) => {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/overclock/autotune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'schedule', schedule: { enabled, goal, hour, everyDays, minerIds } }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Échec');
+      toast('success', enabled ? t('Réglage auto programmé.', 'Auto-tune scheduled.') : t('Programmation retirée.', 'Schedule removed.'));
+      await refetch();
+    } catch (error) {
+      toast('error', error instanceof Error ? error.message : 'Échec');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const freqLabel = (days: number) => (days === 30 ? t('chaque mois', 'every month') : days === 90 ? t('chaque trimestre', 'every quarter') : t('une fois', 'once'));
+  return (
+    <div className="flex flex-wrap items-center gap-2 mt-3 text-[12px] text-slate-400">
+      <span>{t('Ou programmer la nuit, à', 'Or schedule at night, at')}</span>
+      <select value={hour} onChange={(event) => setHour(Number(event.target.value))} className="focus-ring bg-obsidian-950 border border-white/10 rounded px-2 py-1 text-slate-200" aria-label={t('Heure', 'Hour')}>
+        {[0, 1, 2, 3, 4, 5, 22, 23].map((h) => <option key={h} value={h} style={{ background: 'var(--background-elevated)' }}>{h} h</option>)}
+      </select>
+      <select value={everyDays} onChange={(event) => setEveryDays(Number(event.target.value) as 0 | 30 | 90)} className="focus-ring bg-obsidian-950 border border-white/10 rounded px-2 py-1 text-slate-200" aria-label={t('Fréquence', 'Frequency')}>
+        {[0, 30, 90].map((days) => <option key={days} value={days} style={{ background: 'var(--background-elevated)' }}>{freqLabel(days)}</option>)}
+      </select>
+      <span className="text-slate-500">{minerIds.length ? t(`${minerIds.length} mineur(s) cochés`, `${minerIds.length} ticked miner(s)`) : t('tous les mineurs reconnus', 'all recognised miners')}</span>
+      <button type="button" disabled={busy} onClick={() => void save(true)} className="focus-ring px-3 py-1 rounded-lg border border-white/10 text-slate-300 hover:bg-white/[0.04] disabled:opacity-50">
+        {t('Programmer', 'Schedule')}
+      </button>
+      {schedule?.enabled && (
+        <>
+          <span className="text-emerald-300">
+            {t(`Programmé : ${schedule.hour} h, ${freqLabel(schedule.everyDays)}`, `Scheduled: ${schedule.hour}:00, ${freqLabel(schedule.everyDays)}`)}
+          </span>
+          <button type="button" disabled={busy} onClick={() => void save(false)} className="focus-ring text-slate-500 hover:text-slate-200 underline-offset-2 hover:underline disabled:opacity-50">
+            {t('retirer', 'remove')}
+          </button>
+        </>
+      )}
+    </div>
+  );
 }
 
 /** Pourquoi un mineur ne peut pas être testé, ou null s'il le peut. */
@@ -108,6 +181,7 @@ export default function AutotunePanel({
   onToggle,
   jobs,
   now,
+  schedule = null,
   refetch,
 }: {
   miners: AutotuneMiner[];
@@ -116,6 +190,7 @@ export default function AutotunePanel({
   onToggle: (id: string) => void;
   jobs: AutotuneJobView[];
   now: number;
+  schedule?: AutotuneSchedule | null;
   refetch: () => Promise<unknown> | void;
 }) {
   const t = useT();
@@ -169,6 +244,32 @@ export default function AutotunePanel({
 
   const active = jobs.filter((job) => ACTIVE_STATES.includes(job.state));
   const finished = jobs.filter((job) => !ACTIVE_STATES.includes(job.state));
+  // Resultats a appliquer : un meilleur point qui n'est pas le reglage actuel.
+  const applicable = finished.filter((job) => job.state === 'done' && job.best && !job.best.isOriginal);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const armConfirmAll = () => {
+    setConfirmAll(true);
+    setTimeout(() => setConfirmAll(false), 4000);
+  };
+  const applyAll = async () => {
+    setConfirmAll(false);
+    setBusy(true);
+    let ok = 0;
+    for (const job of applicable) {
+      if (!job.best) continue;
+      try {
+        const res = await fetch('/api/overclock/apply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ minerIds: [job.minerId], custom: { freqMHz: job.best.freqMHz, coreVoltageMV: job.best.applyVoltageMV } }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && (json.results || [])[0]?.ok) ok += 1;
+      } catch { /* compte comme un echec */ }
+    }
+    setBusy(false);
+    toast(ok === applicable.length ? 'success' : 'warning', t(`${ok}/${applicable.length} réglages appliqués.`, `${ok}/${applicable.length} settings applied.`));
+  };
 
   return (
     <section id="reglage-auto" className="nova-glass rounded-2xl p-6 scroll-mt-20">
@@ -278,6 +379,26 @@ export default function AutotunePanel({
           'During the test: immediate stop above 65 °C on the chip (70 °C for the THOR) or 80 °C on the regulator, or above the max power. The overclock schedule, scheduled idle and auto-reboot leave this miner alone; overheating is still watched.',
         )}
       </p>
+
+      <ScheduleRow goal={goal} minerIds={chosen.map((row) => row.miner.id)} schedule={schedule} refetch={refetch} />
+
+      {/* Plusieurs resultats prets (un test de nuit, par exemple) : un seul clic. */}
+      {applicable.length >= 2 && (
+        <div className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.04] px-3 py-2.5">
+          <span className="text-[12.5px] text-slate-300">
+            {t(`${applicable.length} meilleurs réglages prêts.`, `${applicable.length} best settings ready.`)}
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => (confirmAll ? void applyAll() : armConfirmAll())}
+            className="focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-semibold bg-emerald-400/10 text-emerald-300 border border-emerald-400/30 hover:bg-emerald-400/20 disabled:opacity-50"
+          >
+            <Check className="w-3.5 h-3.5" />
+            {confirmAll ? t('Confirmer ?', 'Confirm?') : t(`Appliquer les ${applicable.length}`, `Apply all ${applicable.length}`)}
+          </button>
+        </div>
+      )}
 
       {(active.length > 0 || finished.length > 0) && (
         <div className="mt-5 space-y-3">

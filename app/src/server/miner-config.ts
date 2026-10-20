@@ -26,6 +26,11 @@ export type MinerNode = {
   agentId?: string;
   /** Groupe choisi par l'utilisateur (« Garage », « Bureau »…), pour filtrer la flotte. */
   group?: string;
+  /**
+   * Adresse MAC vue au premier poll : l'identite de la machine. L'IP peut
+   * changer (DHCP) ; la MAC permet de retrouver qui est qui (miner-identity).
+   */
+  mac?: string;
 };
 
 export const MINER_NAME_MAX = 40;
@@ -126,6 +131,18 @@ export type DashboardConfig = {
    * navigateur : absent du telephone et de la sauvegarde.
    */
   poolCatalog?: Array<{ id: string; name: string; algorithm: string; url: string; username: string; password: string }>;
+  /**
+   * Reglage auto programme (Overclock) : la nuit, a `hour`, sur les mineurs
+   * reconnus (ou `minerIds`). `everyDays` 0 = une seule fois, puis coupe.
+   */
+  autotuneSchedule?: {
+    enabled: boolean;
+    goal: 'efficiency' | 'balanced' | 'hashrate';
+    hour: number;
+    everyDays: 0 | 30 | 90;
+    lastRunAt?: number;
+    minerIds?: string[];
+  };
 };
 
 const DATA_DIR = path.join(process.cwd(), 'data');

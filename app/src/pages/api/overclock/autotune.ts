@@ -10,7 +10,7 @@
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireAuth } from '@/server/saas-auth';
-import { readDashboardConfig } from '@/server/miner-config';
+import { readDashboardConfig, updateDashboardConfig } from '@/server/miner-config';
 import { getFleetPayload } from '@/server/fleet-service';
 import {
   AUTOTUNE_GOALS,
@@ -31,7 +31,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // Demonstration : des tests fictifs, aucune machine touchee.
   if (process.env.DEMO_MODE === '1') {
-    if (req.method === 'GET') return res.status(200).json({ jobs: demoAutotuneJobs(Date.now()), now: Date.now() });
+    if (req.method === 'GET') return res.status(200).json({ jobs: demoAutotuneJobs(Date.now()), now: Date.now(), schedule: null });
     return res.status(200).json({ demo: true, results: [] });
   }
 
@@ -40,7 +40,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const orgId = auth.organization.id;
 
   if (req.method === 'GET') {
-    return res.status(200).json({ jobs: listAutotune(orgId), now: Date.now() });
+    const config = await readDashboardConfig(orgId);
+    return res.status(200).json({ jobs: listAutotune(orgId), now: Date.now(), schedule: config.autotuneSchedule ?? null });
   }
 
   const body = req.body || {};
@@ -89,8 +90,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const ok = dismissAutotune(orgId, body.minerId);
         return ok ? res.status(200).json({ ok }) : res.status(409).json({ error: 'Rien à effacer pour ce mineur.' });
       }
+      case 'schedule': {
+        // Programmation de nuit : { enabled, goal, hour, everyDays, minerIds? }.
+        const input = body.schedule && typeof body.schedule === 'object' ? body.schedule : {};
+        const goal: AutotuneGoal = AUTOTUNE_GOALS.includes(input.goal) ? input.goal : 'efficiency';
+        const hour = Number.isInteger(input.hour) && input.hour >= 0 && input.hour <= 23 ? input.hour : 1;
+        const everyDays = input.everyDays === 30 || input.everyDays === 90 ? input.everyDays : 0;
+        const minerIds = Array.isArray(input.minerIds) ? input.minerIds.filter((id: unknown): id is string => typeof id === 'string').slice(0, MAX_MINERS) : [];
+        const current = (await readDashboardConfig(orgId)).autotuneSchedule;
+        const schedule = { enabled: input.enabled === true, goal, hour, everyDays, minerIds, lastRunAt: current?.lastRunAt };
+        await updateDashboardConfig({ autotuneSchedule: schedule }, orgId);
+        return res.status(200).json({ schedule });
+      }
       default:
-        return res.status(400).json({ error: 'action inconnue (start, cancel ou dismiss)' });
+        return res.status(400).json({ error: 'action inconnue (start, cancel, dismiss ou schedule)' });
     }
   } catch (error) {
     return res.status(500).json({ error: error instanceof Error ? error.message : 'Réglage auto en échec' });
