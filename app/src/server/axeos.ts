@@ -42,6 +42,8 @@ export type AxeOsResult = {
   usingFallback?: boolean;
   /** Numero de carte (« 601 », « 800 »…). */
   boardVersion?: string;
+  /** Puce en pause (AxeOS 2.15+) ; absent des firmwares sans pause. */
+  miningPaused?: boolean;
   /** raw /api/system/info response */
   raw: { info: any };
 };
@@ -233,6 +235,7 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
         : undefined,
       usingFallback: info.isUsingFallbackStratum === undefined ? undefined : Boolean(Number(info.isUsingFallbackStratum)),
       boardVersion: boardVersion || undefined,
+      miningPaused: typeof info.miningPaused === 'boolean' ? info.miningPaused : undefined,
       raw: { info },
     };
   } catch {

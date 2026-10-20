@@ -1,10 +1,16 @@
 /**
  * Mise en veille et arret des mineurs, a la main ou selon un calendrier.
  *
- * AxeOS n'expose aucune commande « arrete de miner ». La veille consiste donc
- * a descendre la puce a sa frequence et a sa tension minimales : le hashrate
- * s'effondre, la consommation avec lui, et le retour est immediat puisqu'il
- * n'y a ni redemarrage ni reecriture de la configuration de pool.
+ * AxeOS 2.15 et ses derives (ceux qui publient `miningPaused`) savent arreter
+ * leur puce : POST /api/system/pause coupe sa tension et la tient en reset,
+ * /api/system/resume la relance avec les reglages que garde le firmware. La
+ * pause ne vit qu'en memoire du mineur : apres un redemarrage il mine de
+ * nouveau, et le poll suivant le remet en pause.
+ *
+ * Les autres firmwares n'ont pas cette commande : la veille descend alors la
+ * puce a sa frequence et a sa tension minimales. Le hashrate baisse d'environ
+ * un quart et la consommation d'un tiers, sans arret ; le retour est immediat
+ * puisqu'il n'y a ni redemarrage ni reecriture de la configuration de pool.
  *
  * Qui decide de l'etat, par ordre de priorite :
  *   1. `stopped` decide par l'utilisateur : aucun creneau ne le leve.
@@ -27,6 +33,9 @@ import type { TempoIdleConfig } from '@/server/tempo';
 
 export type MinerPowerMode = 'mining' | 'idle' | 'stopped';
 
+/** `pause` : puce arretee (AxeOS 2.15+) ; `slow` : frequence et tension au minimum. */
+export type PowerMethod = 'pause' | 'slow';
+
 /** Ce qu'il faut rendre au mineur quand il reprend. */
 export type PowerRestorePoint = {
   frequencyMHz?: number;
@@ -39,8 +48,10 @@ export type MinerPowerState = {
   since: number;
   /** Qui l'a decide : l'utilisateur, ou un creneau du calendrier. */
   by: 'user' | 'schedule';
-  /** Reglages d'avant la veille, a restaurer a la reprise. */
+  /** Reglages d'avant une veille ralentie, a restaurer a la reprise. */
   restore?: PowerRestorePoint;
+  /** Comment dort le mineur : puce arretee (pause AxeOS) ou ralentie au minimum. */
+  method?: PowerMethod;
   /**
    * Reprise manuelle pendant une veille programmee : elle tient jusqu'a cette
    * heure (ms), fin du creneau ou du jour Tempo en cours.
@@ -170,7 +181,25 @@ async function push(miner: MinerNode, orgId: string, freqMHz: number, coreVoltag
   }
 }
 
-export type PowerApplyResult = { ok: boolean; reason?: string };
+export type PowerApplyResult = { ok: boolean; reason?: string; method?: PowerMethod };
+
+/** Firmwares qui publient `miningPaused` sans avoir la route : ralentis a la place. */
+const pauseMissing = new Set<string>();
+
+/** Le firmware n'a pas la route (et non une panne passagere). */
+const isMissingRoute = (error: unknown) => /^HTTP (404|405|501)\b/.test(error instanceof Error ? error.message : '');
+
+/**
+ * La pause est-elle possible : le mineur publie son etat de pause, il est joint
+ * en direct (l'agent sur place ne connait pas ces commandes) et sa route n'a
+ * pas deja manque.
+ */
+function canPause(miner: MinerNode, orgId: string, paused: boolean | undefined): boolean {
+  return typeof paused === 'boolean'
+    && miner.managedBy !== 'agent'
+    && isMinerActionSupported(miner, 'pause')
+    && !pauseMissing.has(`${orgId}:${miner.id}`);
+}
 
 /** Amene un mineur dans l'etat demande. */
 export async function applyPowerMode(args: {
@@ -178,15 +207,31 @@ export async function applyPowerMode(args: {
   orgId: string;
   mode: MinerPowerMode;
   chipType?: string;
-  /** Reglages memorises lors de la mise en veille, pour la reprise. */
+  /** Reglages memorises lors d'une veille ralentie, pour la reprise. */
   restore?: PowerRestorePoint;
   /**
    * Palier du planning d'overclock en vigueur. A la reprise, il l'emporte sur
    * les reglages d'avant la veille, qui ont pu perimer pendant la nuit.
    */
   ocTier?: OcTier;
+  /** Etat de pause publie au dernier poll ; absent quand le firmware n'en a pas. */
+  paused?: boolean;
+  /** Comment le mineur a ete endormi, pour savoir comment le reveiller. */
+  method?: PowerMethod;
 }): Promise<PowerApplyResult> {
   const { miner, orgId, mode, chipType } = args;
+
+  if (mode !== 'mining' && canPause(miner, orgId, args.paused)) {
+    try {
+      // Deja en pause (relance de l'application, double demande) : rien a envoyer.
+      if (!args.paused) await executeMinerAction({ miner, orgId, action: 'pause' });
+      return { ok: true, method: 'pause' };
+    } catch (error) {
+      if (!isMissingRoute(error)) return { ok: false, reason: (error as Error).message };
+      // Le champ existe sans la route (firmware derive) : on le ralentit.
+      pauseMissing.add(`${orgId}:${miner.id}`);
+    }
+  }
 
   if (!isMinerActionSupported(miner, 'frequency') || !isMinerActionSupported(miner, 'voltage')) {
     return { ok: false, reason: 'unsupported' };
@@ -196,7 +241,17 @@ export async function applyPowerMode(args: {
   try {
     if (mode !== 'mining') {
       await push(miner, orgId, CHIP_FREQ_RANGE[chip].min, CHIP_MIN_VOLTAGE[chip], 'down');
-      return { ok: true };
+      return { ok: true, method: 'slow' };
+    }
+
+    // Reveil d'une pause : la puce repart avec les reglages que garde le firmware.
+    const wasPaused = args.paused === true || args.method === 'pause';
+    if (wasPaused && miner.managedBy !== 'agent' && isMinerActionSupported(miner, 'resume')) {
+      try {
+        await executeMinerAction({ miner, orgId, action: 'resume' });
+      } catch (error) {
+        if (!isMissingRoute(error)) throw error;
+      }
     }
 
     if (args.ocTier) {
@@ -204,15 +259,17 @@ export async function applyPowerMode(args: {
       return outcome.ok ? { ok: true } : { ok: false, reason: outcome.error };
     }
 
-    // Les reglages d'avant la veille, ramenes dans la plage sure de la puce.
-    // Sans eux, le palier Equilibre (proche de l'usine) : jamais le plancher,
-    // qui laissait le mineur en veille tout en l'affichant reparti.
+    // Les reglages d'avant une veille ralentie, ramenes dans la plage sure de
+    // la puce. Sans eux, apres une veille ralentie, le palier Equilibre (proche
+    // de l'usine) : jamais le plancher, qui laissait le mineur en veille tout en
+    // l'affichant reparti. Apres une pause, le firmware a deja tout rendu.
     const restored = args.restore ? clampToChip(chip, args.restore) : {};
-    const balanced = resolveProfile(chip, 'balanced', miner.model);
-    const target = restored.frequencyMHz && restored.coreVoltageMV
-      ? { freqMHz: restored.frequencyMHz, coreVoltageMV: restored.coreVoltageMV }
-      : { freqMHz: balanced.freqMHz, coreVoltageMV: balanced.coreVoltageMV };
-    await push(miner, orgId, target.freqMHz, target.coreVoltageMV, 'up');
+    if (restored.frequencyMHz && restored.coreVoltageMV) {
+      await push(miner, orgId, restored.frequencyMHz, restored.coreVoltageMV, 'up');
+    } else if (!wasPaused) {
+      const balanced = resolveProfile(chip, 'balanced', miner.model);
+      await push(miner, orgId, balanced.freqMHz, balanced.coreVoltageMV, 'up');
+    }
     return { ok: true };
   } catch (error) {
     return { ok: false, reason: (error as Error).message };
@@ -235,6 +292,8 @@ export async function enforceMinerPower(args: {
   tempoIdle?: boolean;
   /** Palier du planning d'overclock en vigueur, a retrouver a la reprise. */
   ocTier?: OcTier;
+  /** Etat de pause publie par chaque mineur (AxeOS 2.15+) ; absent sans pause. */
+  pausedByMiner?: Record<string, boolean | undefined>;
   /** Persiste l'etat mis a jour (mode, horodatage, point de restauration). */
   persist?: (minerId: string, state: MinerPowerState) => Promise<void>;
 }): Promise<void> {
@@ -244,11 +303,12 @@ export async function enforceMinerPower(args: {
     const key = `${args.orgId}:${miner.id}`;
     const stored = args.power?.states?.[miner.id];
     const known = lastApplied.get(key) ?? stored?.mode ?? 'mining';
-    if (known === wanted) continue;
-
-    // En descendant on retient les reglages du moment ; en remontant on rend
-    // ceux qu'on avait retenus (ou le palier du planning).
-    const restore = wanted === 'mining' ? stored?.restore : args.currentByMiner?.[miner.id];
+    const paused = args.pausedByMiner?.[miner.id];
+    // Un mineur qui sait s'arreter dit lui-meme s'il dort : apres une coupure
+    // de courant ou un redemarrage, il mine de nouveau. Une pause decidee sur
+    // le mineur lui-meme, elle, n'est pas levee d'ici.
+    const woke = wanted !== 'mining' && paused === false && canPause(miner, args.orgId, paused);
+    if (known === wanted && !woke) continue;
 
     const outcome = await applyPowerMode({
       miner,
@@ -257,15 +317,49 @@ export async function enforceMinerPower(args: {
       chipType: args.chipByMiner?.[miner.id],
       restore: wanted === 'mining' ? stored?.restore : undefined,
       ocTier: wanted === 'mining' ? args.ocTier : undefined,
+      paused,
+      method: stored?.method,
     });
     if (!outcome.ok) continue;
-
     lastApplied.set(key, wanted);
+
+    if (known === wanted) {
+      // Remis en pause : l'etat voulu ne change pas (ni qui l'a decide, ni depuis quand).
+      if (stored) await args.persist?.(miner.id, { ...stored, method: outcome.method ?? stored.method });
+      const restarted = stored?.method === 'pause';
+      await appendMinerEvent({
+        ts: Date.now(),
+        type: 'power-repause',
+        category: 'action',
+        severity: 'info',
+        minerId: miner.id,
+        minerName: miner.name,
+        message: restarted
+          ? 'Paused again: the miner had restarted and was mining.'
+          : 'Chip stopped: the idle now uses the AxeOS pause (it was only slowed down).',
+        metadata: {
+          messageFr: restarted
+            ? 'Remis en pause : le mineur avait redémarré et minait de nouveau.'
+            : 'Puce arrêtée : la veille passe à la pause d’AxeOS (elle n’était que ralentie).',
+        },
+      }, args.orgId, {
+        dedupeKey: `${miner.id}:power:repause`,
+        dedupeWindowMs: 60_000,
+      });
+      continue;
+    }
+
+    // En descendant au minimum, on retient les reglages du moment (une pause
+    // n'y touche pas) ; en remontant, on rend ceux qu'on avait retenus.
+    const restore = wanted === 'mining'
+      ? undefined
+      : outcome.method === 'slow' ? args.currentByMiner?.[miner.id] : stored?.restore;
     await args.persist?.(miner.id, {
       mode: wanted,
       since: Date.now(),
       by: 'schedule',
-      restore: wanted === 'mining' ? undefined : restore,
+      restore,
+      method: wanted === 'mining' ? undefined : outcome.method,
     });
 
     await appendMinerEvent({
@@ -276,6 +370,7 @@ export async function enforceMinerPower(args: {
       minerId: miner.id,
       minerName: miner.name,
       message: wanted === 'mining' ? 'Scheduled resume' : 'Scheduled idle',
+      metadata: wanted === 'mining' || !outcome.method ? undefined : { method: outcome.method },
     }, args.orgId, {
       dedupeKey: `${miner.id}:power:${wanted}`,
       dedupeWindowMs: 60_000,

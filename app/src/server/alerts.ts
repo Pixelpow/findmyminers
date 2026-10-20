@@ -40,6 +40,8 @@ export type FleetMinerView = {
   chips?: ChipReport | null;
   /** Pool actuel : la monnaie minee, pour le bilan mensuel. */
   poolUrl?: string;
+  /** Puce en pause (AxeOS 2.15+), meme decidee sur le mineur lui-meme. */
+  miningPaused?: boolean;
 };
 
 const tr = (settings: AlertSettings, fr: string, en: string) => (settings.language === 'fr' ? fr : en);
@@ -497,8 +499,9 @@ async function notifyMany(args: {
 async function evaluateMiner(orgId: string, settings: AlertSettings, node: MinerNode, view: FleetMinerView): Promise<void> {
   const key = (kind: AlertKind) => `${orgId}:${view.id}:${kind}`;
   // En plein banc d'essai ou juste apres une mise a jour de firmware, hashrate,
-  // pool et puces varient par construction ; la surchauffe, elle, reste surveillee.
-  const mining = (view.powerMode ?? 'mining') === 'mining' && !isAutotuneTesting(orgId, view.id) && !isFirmwareSettling(orgId, view.id);
+  // pool et puces varient par construction ; une puce en pause ne produit rien
+  // par choix. La surchauffe, elle, reste surveillee.
+  const mining = (view.powerMode ?? 'mining') === 'mining' && !view.miningPaused && !isAutotuneTesting(orgId, view.id) && !isFirmwareSettling(orgId, view.id);
   const name = view.name;
 
   if (!view.online || !view.latest) return;

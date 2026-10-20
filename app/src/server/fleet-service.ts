@@ -76,6 +76,12 @@ export function lastKnownSettings(orgId: string, minerId: string): PowerRestoreP
   return { frequencyMHz: miner.frequencyMHz, coreVoltageMV: miner.coreVoltageMV };
 }
 
+/** Etat de pause publie au dernier poll (AxeOS 2.15+) ; absent sans pause ou hors ligne. */
+export function lastKnownPause(orgId: string, minerId: string): boolean | undefined {
+  const miner = fleetCache.get(orgId)?.payload.fleet.find((entry) => entry.id === minerId);
+  return miner?.online ? miner.miningPaused : undefined;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Mineurs injoignables                                              */
 /* ------------------------------------------------------------------ */
@@ -335,8 +341,9 @@ async function buildFleetPayload(orgId: string) {
         await notifyRecordDiffChanges(orgId, diffChanges, config.alerts.language);
         recordChipSample(orgId, miner.id, live.chips, live.snapshot.ts);
         // Pendant un banc d'essai, un point instable n'appelle pas de redemarrage ;
-        // apres une mise a jour de firmware non plus, le temps que le hashrate remonte.
-        maybeAutoReboot(orgId, config, miner, live, powerMode === 'mining' && !isAutotuneTesting(orgId, miner.id) && !isFirmwareSettling(orgId, miner.id));
+        // apres une mise a jour de firmware non plus, le temps que le hashrate
+        // remonte ; ni une puce mise en pause sur le mineur lui-meme.
+        maybeAutoReboot(orgId, config, miner, live, powerMode === 'mining' && !live.miningPaused && !isAutotuneTesting(orgId, miner.id) && !isFirmwareSettling(orgId, miner.id));
       } else {
         // Hors ligne : la derniere mesure connue, sans relire tout l'historique.
         latest = await readLatestTelemetry(miner.id, orgId);
@@ -381,6 +388,8 @@ async function buildFleetPayload(orgId: string) {
         // Veille, arret ou minage : l'etat voulu maintenant, creneaux et
         // Tempo compris.
         powerMode,
+        // Puce en pause (AxeOS 2.15+) ; absent quand le firmware n'en a pas.
+        miningPaused: live?.miningPaused,
         managedBy: miner.managedBy || 'direct',
         model,
         chipType: live?.chipType || undefined,
@@ -533,8 +542,10 @@ async function buildFleetPayload(orgId: string) {
   // Veille et arret programmes. Le mode vacances prend la main sur tout.
   if (!config.vacationMode?.enabled) {
     const currentByMiner: Record<string, PowerRestorePoint> = {};
+    const pausedByMiner: Record<string, boolean | undefined> = {};
     for (const m of fleet) {
       currentByMiner[m.id] = { frequencyMHz: m.frequencyMHz, coreVoltageMV: m.coreVoltageMV };
+      pausedByMiner[m.id] = m.online ? m.miningPaused : undefined;
     }
     void enforceMinerPower({
       orgId,
@@ -542,6 +553,7 @@ async function buildFleetPayload(orgId: string) {
       miners: untunedMiners,
       chipByMiner,
       currentByMiner,
+      pausedByMiner,
       tempoIdle,
       ocTier: ocEnabled ? ocActive?.tier : undefined,
       persist: async (minerId, state) => {

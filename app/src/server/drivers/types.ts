@@ -32,7 +32,14 @@ export type MinerCapability =
   | 'setfallback'
   | 'led'
   | 'frequency'
-  | 'voltage';
+  | 'voltage'
+  /**
+   * AxeOS 2.15+ : arrete la puce (tension coupee, puce en reset) et la relance
+   * avec les reglages que garde le firmware. Seuls les firmwares qui publient
+   * `miningPaused` l'ont (voir PollResult).
+   */
+  | 'pause'
+  | 'resume';
 
 /**
  * Payload de l'action `setpool`, sérialisé en JSON dans `value`.
@@ -115,6 +122,11 @@ export type PollResult = {
   usingFallback?: boolean;
   /** AxeOS : numero de carte (« 601 », « 800 »…), qui decide des firmwares possibles. */
   boardVersion?: string;
+  /**
+   * AxeOS 2.15+ et derives : la puce est en pause. Absent quand le firmware ne
+   * sait pas s'arreter (il ne reste alors que la frequence au minimum).
+   */
+  miningPaused?: boolean;
 };
 
 export interface MinerDriver {

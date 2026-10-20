@@ -60,6 +60,10 @@ export function controlMessage(action: MinerActionName, value?: string): string 
       return 'LED toggled.';
     case 'reboot':
       return 'Miner reboot requested.';
+    case 'pause':
+      return 'Mining paused: chip powered down.';
+    case 'resume':
+      return 'Mining resumed.';
     default:
       return `Control action ${action} executed.`;
   }

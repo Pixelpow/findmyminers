@@ -361,9 +361,16 @@ export const DEMO_ALERTS = {
 /**
  * Ce que la demonstration a change, en memoire seulement : versions apres une
  * mise a jour de firmware simulee, evenements qu'elle a ajoutes au journal
- * fictif, alertes effacees du journal d'alertes. Rien n'est ecrit sur le disque.
+ * fictif, alertes effacees du journal d'alertes, veilles. Rien n'est ecrit sur
+ * le disque.
  */
-type DemoState = { firmware: Map<string, string>; events: Array<Record<string, unknown>>; deletedAlerts: Set<string> };
+type DemoPowerMode = 'mining' | 'idle' | 'stopped';
+type DemoState = {
+  firmware: Map<string, string>;
+  events: Array<Record<string, unknown>>;
+  deletedAlerts: Set<string>;
+  power: Map<string, DemoPowerMode>;
+};
 
 function demoState(): DemoState {
   const shared = globalThis as typeof globalThis & { __fmmDemoState?: Partial<DemoState> };
@@ -371,7 +378,69 @@ function demoState(): DemoState {
   state.firmware ??= new Map();
   state.events ??= [];
   state.deletedAlerts ??= new Set();
+  state.power ??= new Map();
   return state as DemoState;
+}
+
+/**
+ * Le firmware de ce mineur de demo sait-il arreter sa puce : AxeOS 2.15 et
+ * plus (BITAXE-GAMMA apres sa mise a jour simulee), et le derive SerpentX, qui
+ * publie lui aussi `miningPaused`.
+ */
+function demoCanPause(minerId: string): boolean {
+  const entry = DEMO_FLEET.fleet.find((m) => m.id === minerId);
+  if (!entry || !('protocol' in entry) || entry.protocol !== 'axeos') return false;
+  const firmware = demoFirmwareOf(minerId) ?? '';
+  if (/^serpentx/i.test(firmware)) return true;
+  const match = /^v?2\.(\d+)\.\d+/i.exec(firmware);
+  return Boolean(match && Number(match[1]) >= 15);
+}
+
+/**
+ * Veille simulee (/api/miner/power en DEMO_MODE) : `pause` quand la puce
+ * s'arrete, `slow` quand elle n'est que ralentie, `unsupported` pour un mineur
+ * sans reglage de frequence, null pour un identifiant inconnu.
+ */
+export function setDemoPower(minerId: string, mode: DemoPowerMode): 'pause' | 'slow' | 'unsupported' | null {
+  const entry = DEMO_FLEET.fleet.find((m) => m.id === minerId);
+  if (!entry) return null;
+  const canPause = demoCanPause(minerId);
+  const tunable = 'capabilities' in entry && entry.capabilities.includes('frequency');
+  if (mode !== 'mining' && !canPause && !tunable) return 'unsupported';
+  demoState().power.set(minerId, mode);
+  return canPause ? 'pause' : 'slow';
+}
+
+/**
+ * La flotte de demonstration, veilles simulees comprises : une puce en pause
+ * tombe a 0 TH/s et a quelques watts (ESP32 et ventilateur) ; une puce
+ * ralentie perd environ un quart de son hashrate et un tiers de sa conso.
+ */
+export function demoFleet() {
+  const power = demoState().power;
+  let lostTHs = 0;
+  let savedW = 0;
+  const fleet = DEMO_FLEET.fleet.map((entry) => {
+    const mode = power.get(entry.id) ?? 'mining';
+    const canPause = demoCanPause(entry.id);
+    const base = { ...entry, powerMode: mode, miningPaused: canPause ? mode !== 'mining' : undefined };
+    if (mode === 'mining' || !entry.online || !entry.latest) return base;
+    const hashrateTHs = canPause ? 0 : Math.round(entry.latest.hashrateTHs * 0.74 * 1000) / 1000;
+    const powerW = canPause ? 2.4 : Math.round(entry.latest.powerW * 0.67 * 10) / 10;
+    lostTHs += entry.latest.hashrateTHs - hashrateTHs;
+    savedW += entry.latest.powerW - powerW;
+    const slowed = canPause ? {} : { frequencyMHz: 400, coreVoltageMV: 1000 };
+    return { ...base, ...slowed, latest: { ...entry.latest, hashrateTHs, powerW } };
+  });
+  return {
+    ...DEMO_FLEET,
+    fleet,
+    totals: {
+      ...DEMO_FLEET.totals,
+      hashrateTHs: Math.round((DEMO_FLEET.totals.hashrateTHs - lostTHs) * 10) / 10,
+      powerW: Math.round(DEMO_FLEET.totals.powerW - savedW),
+    },
+  };
 }
 
 const alertKey = (event: { ts: number; type: string; minerId: string }) => `${event.ts}:${event.type}:${event.minerId}`;
@@ -449,7 +518,7 @@ export function demoMinerEvents(minerId: string, reverted: boolean) {
  * Renvoie null pour un identifiant inconnu.
  */
 export function demoMinerStatus(minerId: string) {
-  const m = DEMO_FLEET.fleet.find((entry) => entry.id === minerId);
+  const m = demoFleet().fleet.find((entry) => entry.id === minerId);
   if (!m) return null;
   const latest = m.latest;
   const miner = { id: m.id, name: m.name, group: m.group, ip: m.ip, port: m.port, model: m.model, enabled: true };

@@ -13,10 +13,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  // Demo mode: return mock fleet data
+  // Demo mode: return mock fleet data (veilles simulees comprises)
   if (process.env.DEMO_MODE === '1') {
-    const { DEMO_FLEET } = await import('@/server/demo-data');
-    return res.status(200).json(DEMO_FLEET);
+    const { demoFleet } = await import('@/server/demo-data');
+    return res.status(200).json(demoFleet());
   }
 
   const auth = await requireAuth(req, res);

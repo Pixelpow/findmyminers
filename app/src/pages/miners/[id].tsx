@@ -111,6 +111,8 @@ type FleetEntry = {
   group?: string;
   online: boolean;
   powerMode?: 'mining' | 'idle' | 'stopped';
+  /** Puce en pause (AxeOS 2.15+) ; absent quand le firmware ne sait pas s'arreter. */
+  miningPaused?: boolean;
   capabilities?: string[];
   frequencyMHz?: number;
   coreVoltageMV?: number;
@@ -654,6 +656,10 @@ function MinerDetail({ id }: { id: string }) {
     return t(`${Math.floor(hours / 24)} j ${hours % 24} h`, `${Math.floor(hours / 24)} d ${hours % 24} h`);
   };
 
+  /** Comment la veille a ete obtenue (metadata.method des evenements de veille). */
+  const howFr = (event: MinerEvent) => (event.metadata?.method === 'pause' ? ' : puce arrêtée' : event.metadata?.method === 'slow' ? ' : ralenti au minimum' : '');
+  const howEn = (event: MinerEvent) => (event.metadata?.method === 'pause' ? ': chip stopped' : event.metadata?.method === 'slow' ? ': slowed to the minimum' : '');
+
   /** Une ligne du journal, dans la langue de l'interface pour ce que l'application ecrit. */
   const describeEntry = (entry: JournalEntry<MinerEvent>): string => {
     const { event, tuning } = entry;
@@ -678,14 +684,18 @@ function MinerDetail({ id }: { id: string }) {
           : t('De nouveau en ligne.', 'Back online.');
       case 'control-reboot':
         return t('Redémarrage demandé.', 'Reboot requested.');
+      case 'control-pause':
+        return t('Puce arrêtée (pause d’AxeOS).', 'Chip stopped (AxeOS pause).');
+      case 'control-resume':
+        return t('Puce relancée.', 'Chip restarted.');
       case 'power-schedule':
         return event.message === 'Scheduled resume'
           ? t('Reprise programmée : fin de la veille.', 'Scheduled resume: idle is over.')
-          : t('Mise en veille programmée.', 'Scheduled idle.');
+          : t(`Mise en veille programmée${howFr(event)}.`, `Scheduled idle${howEn(event)}.`);
       case 'power':
         if (event.message === 'Resumed by user') return t('Minage repris à la main.', 'Mining resumed by hand.');
-        if (event.message === 'Set idle by user') return t('Mis en veille à la main.', 'Set idle by hand.');
-        if (event.message === 'Stopped by user') return t('Arrêté à la main.', 'Stopped by hand.');
+        if (event.message === 'Set idle by user') return t(`Mis en veille à la main${howFr(event)}.`, `Set idle by hand${howEn(event)}.`);
+        if (event.message === 'Stopped by user') return t(`Arrêté à la main${howFr(event)}.`, `Stopped by hand${howEn(event)}.`);
         return event.message;
       default:
         return describeEvent(event);
@@ -732,8 +742,13 @@ function MinerDetail({ id }: { id: string }) {
     ? (powerMode === 'stopped'
       ? { tone: 'warn', text: t('Arrêté par un créneau programmé : il reprendra seul.', 'Stopped by a schedule: it will resume on its own.') }
       : { tone: 'bad', text: t('Hors ligne : le mineur ne répond plus. Vérifie son alimentation et son câble réseau.', 'Offline: the miner no longer answers. Check its power supply and network cable.') })
-    : powerMode === 'idle'
-      ? { tone: 'warn', text: t('En veille : il ne mine pas, comme demandé (créneau, Tempo ou commande).', 'Idle: it is not mining, as requested (schedule, Tempo or command).') }
+    // Veille : puce arretee (pause AxeOS 2.15+) ou seulement ralentie.
+    : powerMode !== 'mining'
+      ? { tone: 'warn', text: fleetEntry?.miningPaused
+        ? t(`${powerMode === 'idle' ? 'En veille' : 'Arrêté'} : puce arrêtée, il ne mine pas (créneau, Tempo ou commande).`, `${powerMode === 'idle' ? 'Idle' : 'Stopped'}: chip stopped, it is not mining (schedule, Tempo or command).`)
+        : t(`${powerMode === 'idle' ? 'En veille' : 'Arrêté'} : ralenti au minimum de sa puce, il mine encore un peu. Ce firmware ne sait pas arrêter sa puce.`, `${powerMode === 'idle' ? 'Idle' : 'Stopped'}: slowed to its chip minimum, it still mines a little. This firmware cannot stop its chip.`) }
+      : fleetEntry?.miningPaused
+        ? { tone: 'warn', text: t('En pause depuis le mineur lui-même : sa puce est arrêtée.', 'Paused from the miner itself: its chip is stopped.') }
       // Même échelle que l'icône de cette fiche et le reste de l'appli : à
       // 80 / 90 °C, un mineur « critique » au tableau de bord tournait ici
       // « normalement ».
@@ -766,11 +781,14 @@ function MinerDetail({ id }: { id: string }) {
               <div className="flex items-center gap-2.5 flex-wrap">
                 <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11.5px] font-semibold border ${
                   !isOnline ? 'bg-rose-400/10 border-rose-400/25 text-rose-400'
-                    : powerMode !== 'mining' ? 'bg-slate-400/10 border-slate-400/25 text-slate-300'
+                    : powerMode !== 'mining' || fleetEntry?.miningPaused ? 'bg-slate-400/10 border-slate-400/25 text-slate-300'
                       : 'bg-emerald-400/10 border-emerald-400/25 text-emerald-400'
                 }`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${!isOnline ? 'bg-rose-400' : powerMode !== 'mining' ? 'bg-slate-400' : 'bg-emerald-400'}`} />
-                  {!isOnline ? t('Hors ligne', 'Offline') : powerMode === 'idle' ? t('En veille', 'Idle') : powerMode === 'stopped' ? t('Arrêté', 'Stopped') : t('En ligne', 'Online')}
+                  <span className={`w-1.5 h-1.5 rounded-full ${!isOnline ? 'bg-rose-400' : powerMode !== 'mining' || fleetEntry?.miningPaused ? 'bg-slate-400' : 'bg-emerald-400'}`} />
+                  {!isOnline ? t('Hors ligne', 'Offline')
+                    : powerMode === 'idle' ? t('En veille', 'Idle')
+                      : powerMode === 'stopped' ? t('Arrêté', 'Stopped')
+                        : fleetEntry?.miningPaused ? t('En pause', 'Paused') : t('En ligne', 'Online')}
                 </span>
                 <h2 className="text-[22px] font-semibold tracking-tight text-slate-100 truncate">{miner?.name || id}</h2>
                 {(miner?.group || fleetEntry?.group) && (

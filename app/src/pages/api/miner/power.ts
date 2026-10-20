@@ -1,18 +1,20 @@
 /**
  * POST /api/miner/power — met un mineur en veille, l'arrete, ou le reprend.
  *
- * `idle` et `stopped` descendent la puce a son minimum et tiennent jusqu'a ce
+ * `idle` et `stopped` arretent la puce quand le firmware sait le faire (pause
+ * d'AxeOS 2.15+), la descendent a son minimum sinon, et tiennent jusqu'a ce
  * que l'utilisateur reprenne la main : aucun creneau ne les leve. `mining`
- * rend les reglages d'avant la veille, ou le palier du planning d'overclock
- * s'il est actif. Une reprise pendant une veille programmee tient jusqu'a la
- * fin du creneau en cours, puis le calendrier reprend la main.
+ * relance la puce et rend les reglages d'avant la veille, ou le palier du
+ * planning d'overclock s'il est actif. Une reprise pendant une veille
+ * programmee tient jusqu'a la fin du creneau en cours, puis le calendrier
+ * reprend la main. Reponse : { ok, minerId, mode, method } (`pause` ou `slow`).
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { readDashboardConfig, updateDashboardConfig } from '@/server/miner-config';
 import { applyPowerMode, forgetAppliedState, scheduledIdleEndsAt, type MinerPowerMode } from '@/server/miner-power';
 import { activeTierForSchedule } from '@/server/overclock-scheduler';
 import { reportedChipType } from '@/server/hardware-limits';
-import { lastKnownSettings } from '@/server/fleet-service';
+import { lastKnownPause, lastKnownSettings } from '@/server/fleet-service';
 import { tempoWantsIdle } from '@/server/tempo';
 import { appendMinerEvent } from '@/server/event-history';
 import { requireAuth } from '@/server/saas-auth';
@@ -22,14 +24,23 @@ const MODES: MinerPowerMode[] = ['mining', 'idle', 'stopped'];
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const auth = await requireAuth(req, res);
-  if (!auth) return;
-  const orgId = auth.organization.id;
-
   const { minerId, mode, frequencyMHz, coreVoltageMV } = req.body || {};
   if (typeof minerId !== 'string' || !MODES.includes(mode)) {
     return res.status(400).json({ error: 'minerId et mode (mining | idle | stopped) requis' });
   }
+
+  // Demonstration : la veille est simulee en memoire, aucun mineur n'est contacte.
+  if (process.env.DEMO_MODE === '1') {
+    const { setDemoPower } = await import('@/server/demo-data');
+    const method = setDemoPower(minerId, mode);
+    if (method === null) return res.status(404).json({ error: 'Mineur inconnu' });
+    if (method === 'unsupported') return res.status(400).json({ error: UNSUPPORTED });
+    return res.status(200).json({ ok: true, minerId, mode, method: mode === 'mining' ? undefined : method });
+  }
+
+  const auth = await requireAuth(req, res);
+  if (!auth) return;
+  const orgId = auth.organization.id;
 
   const config = await readDashboardConfig(orgId);
   const miner = config.miners.find((m) => m.id === minerId);
@@ -57,13 +68,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     chipType: reportedChipType(orgId, minerId),
     restore: mode === 'mining' ? stored?.restore : undefined,
     ocTier,
+    paused: lastKnownPause(orgId, minerId),
+    method: stored?.method,
   });
 
   if (!outcome.ok) {
     return res.status(outcome.reason === 'unsupported' ? 400 : 502).json({
-      error: outcome.reason === 'unsupported'
-        ? 'Ce mineur ne permet pas de régler sa fréquence : la mise en veille lui est impossible.'
-        : outcome.reason || 'Échec de la commande',
+      error: outcome.reason === 'unsupported' ? UNSUPPORTED : outcome.reason || 'Échec de la commande',
     });
   }
 
@@ -75,9 +86,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     until = scheduledIdleEndsAt(config.minerPower, minerId, new Date(), tempoIdle) ?? undefined;
   }
 
+  // Une pause ne touche pas aux reglages : rien a retenir, sauf ceux d'une
+  // veille ralentie precedente.
+  const method = mode === 'mining' ? undefined : outcome.method;
   forgetAppliedState(orgId, minerId);
   await updateDashboardConfig({
-    minerPower: { states: { [minerId]: { mode, since: Date.now(), by: 'user', restore, until } } },
+    minerPower: {
+      states: {
+        [minerId]: { mode, since: Date.now(), by: 'user', restore: method === 'pause' ? stored?.restore : restore, until, method },
+      },
+    },
   }, orgId);
 
   await appendMinerEvent({
@@ -88,7 +106,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     minerId,
     minerName: miner.name,
     message: mode === 'mining' ? 'Resumed by user' : mode === 'idle' ? 'Set idle by user' : 'Stopped by user',
+    metadata: method ? { method } : undefined,
   }, orgId);
 
-  res.status(200).json({ ok: true, minerId, mode });
+  res.status(200).json({ ok: true, minerId, mode, method });
 }
+
+const UNSUPPORTED = 'Ce mineur ne permet pas de régler sa fréquence : la mise en veille lui est impossible.';

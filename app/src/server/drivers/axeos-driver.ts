@@ -5,6 +5,8 @@
  * `server/axeos.ts`) and — new — controls the device via the AxeOS REST API:
  *   - PATCH /api/system           (fan, autofan, frequency, core voltage)
  *   - POST  /api/system/restart   (reboot)
+ *   - POST  /api/system/pause     (AxeOS 2.15+ : puce arretee, tension coupee)
+ *   - POST  /api/system/resume    (relance avec les reglages du firmware)
  */
 import { pollAxeOs } from '@/server/axeos';
 import { normaliseName } from './device-names';
@@ -17,7 +19,7 @@ export const axeosDriver: MinerDriver = {
   protocol: 'axeos',
   label: 'AxeOS HTTP',
   ports: [80],
-  capabilities: ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage', 'setpool', 'setfallback'],
+  capabilities: ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage', 'setpool', 'setfallback', 'pause', 'resume'],
 
   async detect(ip, port = DEFAULT_AXEOS_PORT, timeoutMs = 700): Promise<MinerIdentity | null> {
     const info = await httpGetJson(`http://${ip}:${port}/api/system/info`, timeoutMs);
@@ -69,6 +71,7 @@ export const axeosDriver: MinerDriver = {
       fallbackPoolUrl: result.fallbackPoolUrl,
       usingFallback: result.usingFallback,
       boardVersion: result.boardVersion,
+      miningPaused: result.miningPaused,
     };
   },
 
@@ -79,6 +82,13 @@ export const axeosDriver: MinerDriver = {
     switch (action) {
       case 'reboot':
         await httpJsonRequest(`${base}/api/system/restart`, 'POST');
+        return;
+      // AxeOS 2.15+ : la pause ne vit qu'en memoire, un redemarrage la leve.
+      case 'pause':
+        await httpJsonRequest(`${base}/api/system/pause`, 'POST');
+        return;
+      case 'resume':
+        await httpJsonRequest(`${base}/api/system/resume`, 'POST');
         return;
       case 'fan': {
         const pct = Number(value);
