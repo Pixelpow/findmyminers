@@ -302,8 +302,10 @@ export async function applyPowerMode(args: {
     // Carte NerdQAxe coupee : seul un redemarrage la relance, avec les reglages
     // qu'elle garde. Le palier du planning (ou ceux d'avant une veille
     // ralentie) part donc avant ; pendant le redemarrage, ni alerte ni
-    // redemarrage automatique (firmware-lock).
-    const wasShutdown = args.shutdown === true || (args.shutdown === undefined && args.method === 'shutdown');
+    // redemarrage automatique (firmware-lock). Une carte que l'appli a coupee
+    // redemarre meme si le dernier poll la voyait allumee : il a pu passer
+    // juste avant la coupure.
+    const wasShutdown = args.shutdown === true || args.method === 'shutdown';
     if (wasShutdown && miner.managedBy !== 'agent' && isMinerActionSupported(miner, 'reboot')) {
       if (args.ocTier) {
         const outcome = await applyOverclock({ miner, orgId, tier: args.ocTier, chipType });
