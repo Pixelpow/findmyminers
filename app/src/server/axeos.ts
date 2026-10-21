@@ -58,9 +58,12 @@ const finite = (value: unknown): number | undefined => {
  * (firmware NerdQAxe, 0 tant qu'il ne la mesure pas), taux d'erreurs et
  * raisons des rejets. Rien d'utile : pas de rapport.
  */
-function chipReport(info: Record<string, any>): ChipReport | undefined {
-  const monitor: Array<Record<string, unknown>> = Array.isArray(info.hashrateMonitor?.asics) ? info.hashrateMonitor.asics : [];
-  const temps: unknown[] = Array.isArray(info.asicTemps) ? info.asicTemps : [];
+function chipReport(info: Record<string, any>, paused = false): ChipReport | undefined {
+  // En pause (AxeOS 2.15+), la puce est eteinte : ses mesures et le taux
+  // d'erreurs restent figes a leur derniere valeur. Seules les raisons de
+  // rejet, des compteurs, gardent un sens.
+  const monitor: Array<Record<string, unknown>> = !paused && Array.isArray(info.hashrateMonitor?.asics) ? info.hashrateMonitor.asics : [];
+  const temps: unknown[] = !paused && Array.isArray(info.asicTemps) ? info.asicTemps : [];
   const chips: ChipReading[] = Array.from({ length: Math.max(monitor.length, temps.length) }, (_, i) => {
     const asic = monitor[i] || {};
     const chip: ChipReading = {};
@@ -74,7 +77,7 @@ function chipReport(info: Record<string, any>): ChipReport | undefined {
     return chip;
   });
   const measured = chips.some((chip) => Object.keys(chip).length > 0);
-  const errorRatePct = finite(info.errorPercentage);
+  const errorRatePct = paused ? undefined : finite(info.errorPercentage);
   const rejectReasons = Array.isArray(info.sharesRejectedReasons)
     ? info.sharesRejectedReasons
       .filter((reason: { message?: unknown; count?: unknown }) => typeof reason?.message === 'string' && finite(reason.count) !== undefined)
@@ -110,6 +113,7 @@ function parseDiff(value: unknown): number {
 function extraReadings(
   info: Record<string, unknown>,
   live: { fanRpm: number; frequencyMHz: number; coreVoltageMV: number; vrTemp: number },
+  paused = false,
 ): Partial<MinerSnapshot> {
   const reported = Number(info.expectedHashrate) || 0;
   const cores = Number(info.smallCoreCount) || 0;
@@ -122,7 +126,8 @@ function extraReadings(
   if (live.frequencyMHz > 0) out.frequencyMHz = live.frequencyMHz;
   if (live.coreVoltageMV > 0) out.coreVoltageMV = live.coreVoltageMV;
   if (live.vrTemp > 0) out.vrTemp = live.vrTemp;
-  if (expectedTHs > 0) out.expectedTHs = Math.round(expectedTHs * 1000) / 1000;
+  // Puce en pause : rien n'est attendu d'elle.
+  if (expectedTHs > 0 && !paused) out.expectedTHs = Math.round(expectedTHs * 1000) / 1000;
   return out;
 }
 
@@ -153,7 +158,10 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
       || rawModel || hostname || 'AxeOS';
 
     /* --- hashrate (AxeOS reports in GH/s → divide by 1000 for TH/s) --- */
-    const hashGHs = Number(info.hashRate || info.hashRate_1m || 0) || 0;
+    // En pause (AxeOS 2.15+), hashRate tombe a 0 mais hashRate_1m reste fige a
+    // sa derniere valeur : la puce ne produit rien.
+    const paused = info.miningPaused === true;
+    const hashGHs = paused ? 0 : Number(info.hashRate || info.hashRate_1m || 0) || 0;
     const hashrateTHs = hashGHs / 1000;
 
     /* --- temperature --- */
@@ -213,7 +221,7 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
       accepted,
       hardwareErrors: 0,
       poolAlive,
-      ...extraReadings(info, { fanRpm, frequencyMHz, coreVoltageMV, vrTemp }),
+      ...extraReadings(info, { fanRpm, frequencyMHz, coreVoltageMV, vrTemp }, paused),
     };
 
     return {
@@ -228,7 +236,7 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
       frequencyMHz,
       coreVoltageMV,
       sessionBestDiff,
-      chips: chipReport(info),
+      chips: chipReport(info, paused),
       mac: typeof info.macAddr === 'string' && info.macAddr.trim() ? info.macAddr.trim().toLowerCase() : undefined,
       fallbackPoolUrl: typeof info.fallbackStratumURL === 'string' && info.fallbackStratumURL.trim()
         ? `${info.fallbackStratumURL.trim()}:${Number(info.fallbackStratumPort) || 3333}`
