@@ -44,6 +44,8 @@ export type AxeOsResult = {
   boardVersion?: string;
   /** Puce en pause (AxeOS 2.15+) ; absent des firmwares sans pause. */
   miningPaused?: boolean;
+  /** Carte coupee (firmware NerdQAxe) ; absent ailleurs. */
+  shutdown?: boolean;
   /** raw /api/system/info response */
   raw: { info: any };
 };
@@ -159,8 +161,9 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
 
     /* --- hashrate (AxeOS reports in GH/s → divide by 1000 for TH/s) --- */
     // En pause (AxeOS 2.15+), hashRate tombe a 0 mais hashRate_1m reste fige a
-    // sa derniere valeur : la puce ne produit rien.
-    const paused = info.miningPaused === true;
+    // sa derniere valeur : la puce ne produit rien. Une carte NerdQAxe coupee
+    // non plus.
+    const paused = info.miningPaused === true || info.shutdown === true;
     const hashGHs = paused ? 0 : Number(info.hashRate || info.hashRate_1m || 0) || 0;
     const hashrateTHs = hashGHs / 1000;
 
@@ -244,6 +247,7 @@ export async function pollAxeOs(ip: string, httpPort = 80, timeoutMs = 5000): Pr
       usingFallback: info.isUsingFallbackStratum === undefined ? undefined : Boolean(Number(info.isUsingFallbackStratum)),
       boardVersion: boardVersion || undefined,
       miningPaused: typeof info.miningPaused === 'boolean' ? info.miningPaused : undefined,
+      shutdown: typeof info.shutdown === 'boolean' ? info.shutdown : undefined,
       raw: { info },
     };
   } catch {

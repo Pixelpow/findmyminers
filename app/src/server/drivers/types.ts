@@ -39,7 +39,12 @@ export type MinerCapability =
    * `miningPaused` l'ont (voir PollResult).
    */
   | 'pause'
-  | 'resume';
+  | 'resume'
+  /**
+   * Firmware NerdQAxe : coupe la carte (puces et alimentation de coeur), le
+   * serveur web restant joignable. Seul un redemarrage (`reboot`) la relance.
+   */
+  | 'shutdown';
 
 /**
  * Payload de l'action `setpool`, sérialisé en JSON dans `value`.
@@ -127,6 +132,11 @@ export type PollResult = {
    * sait pas s'arreter (il ne reste alors que la frequence au minimum).
    */
   miningPaused?: boolean;
+  /**
+   * Firmware NerdQAxe : la carte est coupee (commande d'arret, ou protection
+   * contre la surchauffe). Absent des autres firmwares.
+   */
+  shutdown?: boolean;
 };
 
 export interface MinerDriver {

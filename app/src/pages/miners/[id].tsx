@@ -113,6 +113,8 @@ type FleetEntry = {
   powerMode?: 'mining' | 'idle' | 'stopped';
   /** Puce en pause (AxeOS 2.15+) ; absent quand le firmware ne sait pas s'arreter. */
   miningPaused?: boolean;
+  /** Carte coupee (firmware NerdQAxe : commande d'arret ou surchauffe) ; absent ailleurs. */
+  shutdown?: boolean;
   capabilities?: string[];
   frequencyMHz?: number;
   coreVoltageMV?: number;
@@ -657,8 +659,12 @@ function MinerDetail({ id }: { id: string }) {
   };
 
   /** Comment la veille a ete obtenue (metadata.method des evenements de veille). */
-  const howFr = (event: MinerEvent) => (event.metadata?.method === 'pause' ? ' : puce arrêtée' : event.metadata?.method === 'slow' ? ' : ralenti au minimum' : '');
-  const howEn = (event: MinerEvent) => (event.metadata?.method === 'pause' ? ': chip stopped' : event.metadata?.method === 'slow' ? ': slowed to the minimum' : '');
+  const howFr = (event: MinerEvent) => (event.metadata?.method === 'pause' ? ' : puce arrêtée'
+    : event.metadata?.method === 'shutdown' ? ' : carte coupée'
+      : event.metadata?.method === 'slow' ? ' : ralenti au minimum' : '');
+  const howEn = (event: MinerEvent) => (event.metadata?.method === 'pause' ? ': chip stopped'
+    : event.metadata?.method === 'shutdown' ? ': board powered down'
+      : event.metadata?.method === 'slow' ? ': slowed to the minimum' : '');
 
   /** Une ligne du journal, dans la langue de l'interface pour ce que l'application ecrit. */
   const describeEntry = (entry: JournalEntry<MinerEvent>): string => {
@@ -688,6 +694,8 @@ function MinerDetail({ id }: { id: string }) {
         return t('Puce arrêtée (pause d’AxeOS).', 'Chip stopped (AxeOS pause).');
       case 'control-resume':
         return t('Puce relancée.', 'Chip restarted.');
+      case 'control-shutdown':
+        return t('Carte coupée (arrêt du NerdQAxe).', 'Board powered down (NerdQAxe shutdown).');
       case 'power-schedule':
         return event.message === 'Scheduled resume'
           ? t('Reprise programmée : fin de la veille.', 'Scheduled resume: idle is over.')
@@ -734,19 +742,29 @@ function MinerDetail({ id }: { id: string }) {
   // Ce que le mineur produit, rapporte a ce que sa frequence promet.
   const yieldPct = isOnline && hashrateTHs > 0 && expectedNow ? (hashrateTHs / expectedNow) * 100 : null;
   const powerMode = fleetEntry?.powerMode ?? 'mining';
+  // Carte NerdQAxe coupee sans qu'on le demande : le firmware se protege d'une surchauffe.
+  const stoppedByMiner = powerMode === 'mining' && fleetEntry?.shutdown === true;
   const tunable = Boolean(fleetEntry?.capabilities?.includes('frequency') && fleetEntry.capabilities.includes('voltage'));
   const minerEnergy = energy?.miners[id];
 
   // L'état en une phrase, du plus grave au plus rassurant.
+  const powerState = powerMode === 'idle' ? t('En veille', 'Idle') : t('Arrêté', 'Stopped');
   const status: { tone: 'ok' | 'warn' | 'bad'; text: string } = !isOnline
     ? (powerMode === 'stopped'
       ? { tone: 'warn', text: t('Arrêté par un créneau programmé : il reprendra seul.', 'Stopped by a schedule: it will resume on its own.') }
       : { tone: 'bad', text: t('Hors ligne : le mineur ne répond plus. Vérifie son alimentation et son câble réseau.', 'Offline: the miner no longer answers. Check its power supply and network cable.') })
-    // Veille : puce arretee (pause AxeOS 2.15+) ou seulement ralentie.
+    // Veille : puce arretee (pause AxeOS 2.15+), carte coupee (NerdQAxe) ou
+    // seulement ralentie. Entre la commande et le poll suivant, il mine encore.
     : powerMode !== 'mining'
       ? { tone: 'warn', text: fleetEntry?.miningPaused
-        ? t(`${powerMode === 'idle' ? 'En veille' : 'Arrêté'} : puce arrêtée, il ne mine pas (créneau, Tempo ou commande).`, `${powerMode === 'idle' ? 'Idle' : 'Stopped'}: chip stopped, it is not mining (schedule, Tempo or command).`)
-        : t(`${powerMode === 'idle' ? 'En veille' : 'Arrêté'} : ralenti au minimum de sa puce, il mine encore un peu. Ce firmware ne sait pas arrêter sa puce.`, `${powerMode === 'idle' ? 'Idle' : 'Stopped'}: slowed to its chip minimum, it still mines a little. This firmware cannot stop its chip.`) }
+        ? t(`${powerState} : puce arrêtée, il ne mine pas (créneau, Tempo ou commande).`, `${powerState}: chip stopped, it is not mining (schedule, Tempo or command).`)
+        : fleetEntry?.shutdown
+          ? t(`${powerState} : carte coupée, il ne mine pas (créneau, Tempo ou commande). Il redémarrera pour reprendre.`, `${powerState}: board powered down, it is not mining (schedule, Tempo or command). It will restart to resume.`)
+          : fleetEntry?.miningPaused === false || fleetEntry?.shutdown === false
+            ? t(`${powerState} : arrêt demandé, il mine encore quelques secondes.`, `${powerState}: stop requested, it is still mining for a few seconds.`)
+            : t(`${powerState} : ralenti au minimum de sa puce, il mine encore un peu. Ce firmware ne sait pas arrêter sa puce.`, `${powerState}: slowed to its chip minimum, it still mines a little. This firmware cannot stop its chip.`) }
+      : stoppedByMiner
+        ? { tone: 'bad', text: t('Arrêté par le mineur lui-même : sa carte est coupée, sans doute après une surchauffe. Vérifie la ventilation, puis redémarre-le.', 'Stopped by the miner itself: its board is powered down, probably after overheating. Check the airflow, then restart it.') }
       : fleetEntry?.miningPaused
         ? { tone: 'warn', text: t('En pause depuis le mineur lui-même : sa puce est arrêtée.', 'Paused from the miner itself: its chip is stopped.') }
       // Même échelle que l'icône de cette fiche et le reste de l'appli : à
@@ -780,15 +798,16 @@ function MinerDetail({ id }: { id: string }) {
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11.5px] font-semibold border ${
-                  !isOnline ? 'bg-rose-400/10 border-rose-400/25 text-rose-400'
+                  !isOnline || stoppedByMiner ? 'bg-rose-400/10 border-rose-400/25 text-rose-400'
                     : powerMode !== 'mining' || fleetEntry?.miningPaused ? 'bg-slate-400/10 border-slate-400/25 text-slate-300'
                       : 'bg-emerald-400/10 border-emerald-400/25 text-emerald-400'
                 }`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${!isOnline ? 'bg-rose-400' : powerMode !== 'mining' || fleetEntry?.miningPaused ? 'bg-slate-400' : 'bg-emerald-400'}`} />
+                  <span className={`w-1.5 h-1.5 rounded-full ${!isOnline || stoppedByMiner ? 'bg-rose-400' : powerMode !== 'mining' || fleetEntry?.miningPaused ? 'bg-slate-400' : 'bg-emerald-400'}`} />
                   {!isOnline ? t('Hors ligne', 'Offline')
                     : powerMode === 'idle' ? t('En veille', 'Idle')
                       : powerMode === 'stopped' ? t('Arrêté', 'Stopped')
-                        : fleetEntry?.miningPaused ? t('En pause', 'Paused') : t('En ligne', 'Online')}
+                        : stoppedByMiner ? t('Arrêté par le mineur', 'Stopped by the miner')
+                          : fleetEntry?.miningPaused ? t('En pause', 'Paused') : t('En ligne', 'Online')}
                 </span>
                 <h2 className="text-[22px] font-semibold tracking-tight text-slate-100 truncate">{miner?.name || id}</h2>
                 {(miner?.group || fleetEntry?.group) && (

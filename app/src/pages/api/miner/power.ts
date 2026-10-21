@@ -2,19 +2,21 @@
  * POST /api/miner/power — met un mineur en veille, l'arrete, ou le reprend.
  *
  * `idle` et `stopped` arretent la puce quand le firmware sait le faire (pause
- * d'AxeOS 2.15+), la descendent a son minimum sinon, et tiennent jusqu'a ce
- * que l'utilisateur reprenne la main : aucun creneau ne les leve. `mining`
- * relance la puce et rend les reglages d'avant la veille, ou le palier du
- * planning d'overclock s'il est actif. Une reprise pendant une veille
- * programmee tient jusqu'a la fin du creneau en cours, puis le calendrier
- * reprend la main. Reponse : { ok, minerId, mode, method } (`pause` ou `slow`).
+ * d'AxeOS 2.15+, arret de la carte NerdQAxe), la descendent a son minimum
+ * sinon, et tiennent jusqu'a ce que l'utilisateur reprenne la main : aucun
+ * creneau ne les leve. `mining` relance la puce (une carte NerdQAxe coupee
+ * redemarre) et rend les reglages d'avant la veille, ou le palier du planning
+ * d'overclock s'il est actif. Une reprise pendant une veille programmee tient
+ * jusqu'a la fin du creneau en cours, puis le calendrier reprend la main.
+ * Reponse : { ok, minerId, mode, method } (`pause`, `shutdown` ou `slow`), et
+ * `restarted` quand la reprise passe par un redemarrage.
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { readDashboardConfig, updateDashboardConfig } from '@/server/miner-config';
 import { applyPowerMode, forgetAppliedState, scheduledIdleEndsAt, type MinerPowerMode } from '@/server/miner-power';
 import { activeTierForSchedule } from '@/server/overclock-scheduler';
 import { reportedChipType } from '@/server/hardware-limits';
-import { lastKnownPause, lastKnownSettings } from '@/server/fleet-service';
+import { lastKnownPause, lastKnownSettings, lastKnownShutdown } from '@/server/fleet-service';
 import { tempoWantsIdle } from '@/server/tempo';
 import { appendMinerEvent } from '@/server/event-history';
 import { requireAuth } from '@/server/saas-auth';
@@ -35,7 +37,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const method = setDemoPower(minerId, mode);
     if (method === null) return res.status(404).json({ error: 'Mineur inconnu' });
     if (method === 'unsupported') return res.status(400).json({ error: UNSUPPORTED });
-    return res.status(200).json({ ok: true, minerId, mode, method: mode === 'mining' ? undefined : method });
+    return res.status(200).json({
+      ok: true,
+      minerId,
+      mode,
+      method: mode === 'mining' ? undefined : method,
+      restarted: mode === 'mining' && method === 'shutdown' ? true : undefined,
+    });
   }
 
   const auth = await requireAuth(req, res);
@@ -61,14 +69,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ? activeTierForSchedule(config.ocSchedule)?.tier
     : undefined;
 
+  // Les reglages d'avant une veille ralentie servent a la reprise, ou partent
+  // juste avant de couper une carte NerdQAxe (elle redemarrera avec eux).
   const outcome = await applyPowerMode({
     miner,
     orgId,
     mode,
     chipType: reportedChipType(orgId, minerId),
-    restore: mode === 'mining' ? stored?.restore : undefined,
+    restore: stored?.restore,
     ocTier,
     paused: lastKnownPause(orgId, minerId),
+    shutdown: lastKnownShutdown(orgId, minerId),
     method: stored?.method,
   });
 
@@ -87,13 +98,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   // Une pause ne touche pas aux reglages : rien a retenir, sauf ceux d'une
-  // veille ralentie precedente.
+  // veille ralentie precedente. Avant un arret, ceux-la ont deja ete rendus.
   const method = mode === 'mining' ? undefined : outcome.method;
   forgetAppliedState(orgId, minerId);
   await updateDashboardConfig({
     minerPower: {
       states: {
-        [minerId]: { mode, since: Date.now(), by: 'user', restore: method === 'pause' ? stored?.restore : restore, until, method },
+        [minerId]: {
+          mode,
+          since: Date.now(),
+          by: 'user',
+          restore: method === 'slow' ? restore : method === 'pause' ? stored?.restore : undefined,
+          until,
+          method,
+        },
       },
     },
   }, orgId);
@@ -109,7 +127,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     metadata: method ? { method } : undefined,
   }, orgId);
 
-  res.status(200).json({ ok: true, minerId, mode, method });
+  res.status(200).json({ ok: true, minerId, mode, method, restarted: outcome.restarted });
 }
 
 const UNSUPPORTED = 'Ce mineur ne permet pas de régler sa fréquence : la mise en veille lui est impossible.';

@@ -82,6 +82,12 @@ export function lastKnownPause(orgId: string, minerId: string): boolean | undefi
   return miner?.online ? miner.miningPaused : undefined;
 }
 
+/** Etat d'arret publie au dernier poll (firmware NerdQAxe) ; absent ailleurs ou hors ligne. */
+export function lastKnownShutdown(orgId: string, minerId: string): boolean | undefined {
+  const miner = fleetCache.get(orgId)?.payload.fleet.find((entry) => entry.id === minerId);
+  return miner?.online ? miner.shutdown : undefined;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Mineurs injoignables                                              */
 /* ------------------------------------------------------------------ */
@@ -390,6 +396,8 @@ async function buildFleetPayload(orgId: string) {
         powerMode,
         // Puce en pause (AxeOS 2.15+) ; absent quand le firmware n'en a pas.
         miningPaused: live?.miningPaused,
+        // Carte coupee (firmware NerdQAxe : commande d'arret ou surchauffe).
+        shutdown: live?.shutdown,
         managedBy: miner.managedBy || 'direct',
         model,
         chipType: live?.chipType || undefined,
@@ -543,9 +551,11 @@ async function buildFleetPayload(orgId: string) {
   if (!config.vacationMode?.enabled) {
     const currentByMiner: Record<string, PowerRestorePoint> = {};
     const pausedByMiner: Record<string, boolean | undefined> = {};
+    const shutdownByMiner: Record<string, boolean | undefined> = {};
     for (const m of fleet) {
       currentByMiner[m.id] = { frequencyMHz: m.frequencyMHz, coreVoltageMV: m.coreVoltageMV };
       pausedByMiner[m.id] = m.online ? m.miningPaused : undefined;
+      shutdownByMiner[m.id] = m.online ? m.shutdown : undefined;
     }
     void enforceMinerPower({
       orgId,
@@ -554,6 +564,7 @@ async function buildFleetPayload(orgId: string) {
       chipByMiner,
       currentByMiner,
       pausedByMiner,
+      shutdownByMiner,
       tempoIdle,
       ocTier: ocEnabled ? ocActive?.tier : undefined,
       persist: async (minerId, state) => {

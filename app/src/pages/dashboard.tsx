@@ -109,6 +109,8 @@ type FleetMiner = {
   powerMode?: 'mining' | 'idle' | 'stopped';
   /** Puce en pause (AxeOS 2.15+) ; absent quand le firmware ne sait pas s'arreter. */
   miningPaused?: boolean;
+  /** Carte coupee (firmware NerdQAxe : commande d'arret ou surchauffe) ; absent ailleurs. */
+  shutdown?: boolean;
   /** Detail par puce de la derniere mesure (lib/chip-health). */
   chips?: ChipReport | null;
   frequencyMHz?: number;
@@ -213,14 +215,19 @@ function minerStatus(miner: FleetMiner, t: (fr: string, en: string) => string): 
   const withScore = (state: string) => (health > 0 ? `${state} · ${t('santé', 'health')} ${health}/100` : state);
   if (level === 'crit') return { dot: 'bg-rose-500 dot-glow-rose', label: withScore(t('Température critique', 'Critical temperature')) };
   // Une veille voulue n'est pas une panne, meme si le hashrate tombe a zero.
-  // Elle arrete la puce (pause AxeOS 2.15+) ou, a defaut, la ralentit.
+  // Elle arrete la puce (pause AxeOS 2.15+), coupe la carte (NerdQAxe) ou, a
+  // defaut, la ralentit.
   if (miner.powerMode === 'idle' || miner.powerMode === 'stopped') {
     const state = miner.powerMode === 'idle' ? t('En veille', 'Idle') : t('Arrêté', 'Stopped');
     const how = miner.miningPaused
       ? t('puce arrêtée', 'chip stopped')
-      : miner.miningPaused === undefined ? t('ralenti au minimum', 'slowed to the minimum') : '';
+      : miner.shutdown
+        ? t('carte coupée', 'board off')
+        : miner.miningPaused === undefined && miner.shutdown === undefined ? t('ralenti au minimum', 'slowed to the minimum') : '';
     return { dot: 'bg-slate-400', label: how ? `${state} · ${how}` : state };
   }
+  // Un NerdQAxe coupe sa carte de lui-meme quand il surchauffe.
+  if (miner.shutdown) return { dot: 'bg-rose-500 dot-glow-rose', label: t('Arrêté par le mineur (surchauffe ?)', 'Stopped by the miner (overheating?)') };
   if (miner.miningPaused) return { dot: 'bg-slate-400', label: t('En pause sur le mineur', 'Paused on the miner') };
   if (health > 0 && health < 70) return { dot: 'bg-rose-500 dot-glow-rose', label: withScore(t('À vérifier', 'Needs a check')) };
   if (level === 'warn') return { dot: 'bg-amber-500 dot-glow-amber', label: withScore(t('Température à surveiller', 'Temperature to watch')) };
@@ -266,8 +273,8 @@ function PowerButton({ miner, onChange }: { miner: FleetMiner; onChange: (m: Fle
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const mode = miner.powerMode || 'mining';
-  // Pause decidee sur le mineur lui-meme : le bouton la leve.
-  const pausedOnMiner = mode === 'mining' && miner.miningPaused === true;
+  // Pause ou arret decides sur le mineur lui-meme : le bouton les leve.
+  const pausedOnMiner = mode === 'mining' && (miner.miningPaused === true || miner.shutdown === true);
   const next = pausedOnMiner ? 'mining' : mode === 'mining' ? 'idle' : mode === 'idle' ? 'stopped' : 'mining';
 
   const label = confirm
@@ -275,7 +282,9 @@ function PowerButton({ miner, onChange }: { miner: FleetMiner; onChange: (m: Fle
       ? t(`Toucher encore pour mettre ${miner.name} en veille`, `Tap again to set ${miner.name} idle`)
       : t(`Toucher encore pour arrêter ${miner.name}`, `Tap again to stop ${miner.name}`)
     : pausedOnMiner
-      ? t(`${miner.name} en pause sur le mineur — toucher pour reprendre`, `${miner.name} paused on the miner — tap to resume`)
+      ? miner.shutdown
+        ? t(`${miner.name} arrêté par le mineur — toucher pour le redémarrer`, `${miner.name} stopped by the miner — tap to restart it`)
+        : t(`${miner.name} en pause sur le mineur — toucher pour reprendre`, `${miner.name} paused on the miner — tap to resume`)
       : mode === 'mining'
         ? t(`Mettre ${miner.name} en veille`, `Set ${miner.name} idle`)
         : mode === 'idle'
@@ -856,12 +865,17 @@ export default function DashboardPage() {
         toast('error', json.error || t('Commande refusée', 'Command refused'));
         return;
       }
-      // Puce arretee (pause AxeOS 2.15+) ou seulement ralentie : le dire.
+      // Puce arretee (pause AxeOS 2.15+), carte coupee (NerdQAxe) ou seulement
+      // ralentie : le dire. Une carte coupee reprend en redemarrant.
       const how = json.method === 'pause'
         ? t(' : puce arrêtée', ': chip stopped')
-        : json.method === 'slow' ? t(' : ralenti au minimum, ce firmware ne sait pas s’arrêter', ': slowed to the minimum, this firmware cannot stop') : '';
+        : json.method === 'shutdown'
+          ? t(' : carte coupée', ': board powered down')
+          : json.method === 'slow' ? t(' : ralenti au minimum, ce firmware ne sait pas s’arrêter', ': slowed to the minimum, this firmware cannot stop') : '';
       toast('success', mode === 'mining'
-        ? t(`${miner.name} reprend`, `${miner.name} resuming`)
+        ? json.restarted
+          ? t(`${miner.name} redémarre pour reprendre (environ 1 min)`, `${miner.name} is restarting to resume (about 1 min)`)
+          : t(`${miner.name} reprend`, `${miner.name} resuming`)
         : mode === 'idle'
           ? t(`${miner.name} en veille${how}`, `${miner.name} idle${how}`)
           : t(`${miner.name} arrêté${how}`, `${miner.name} stopped${how}`));
@@ -1284,6 +1298,7 @@ export default function DashboardPage() {
   const unitTone = (m: FleetMiner) => {
     if (!m.online) return { cls: 'bg-rose-500', label: t('hors ligne', 'offline') };
     if (m.powerMode && m.powerMode !== 'mining') return { cls: 'bg-slate-600', label: m.powerMode === 'idle' ? t('en veille', 'idle') : t('arrêté', 'stopped') };
+    if (m.shutdown) return { cls: 'bg-rose-500', label: t('arrêté par le mineur', 'stopped by the miner') };
     if (m.miningPaused) return { cls: 'bg-slate-600', label: t('en pause sur le mineur', 'paused on the miner') };
     const level = tempLevel(m.latest?.tempAvg || 0);
     if (level === 'crit') return { cls: 'bg-rose-500', label: t('température critique', 'critical temperature') };

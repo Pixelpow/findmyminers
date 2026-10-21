@@ -383,38 +383,42 @@ function demoState(): DemoState {
 }
 
 /**
- * Le firmware de ce mineur de demo sait-il arreter sa puce : AxeOS 2.15 et
- * plus (BITAXE-GAMMA apres sa mise a jour simulee), et le derive SerpentX, qui
- * publie lui aussi `miningPaused`.
+ * Comment ce mineur de demo s'arrete : `pause` pour AxeOS 2.15 et plus
+ * (BITAXE-GAMMA apres sa mise a jour simulee) et le derive SerpentX, qui
+ * publient `miningPaused` ; `shutdown` pour le firmware NerdQAxe, qui coupe sa
+ * carte et publie `shutdown` ; null s'il ne sait que ralentir.
  */
-function demoCanPause(minerId: string): boolean {
+function demoStandby(minerId: string): 'pause' | 'shutdown' | null {
   const entry = DEMO_FLEET.fleet.find((m) => m.id === minerId);
-  if (!entry || !('protocol' in entry) || entry.protocol !== 'axeos') return false;
+  if (!entry || !('protocol' in entry) || entry.protocol !== 'axeos') return null;
   const firmware = demoFirmwareOf(minerId) ?? '';
-  if (/^serpentx/i.test(firmware)) return true;
+  if (/^serpentx/i.test(firmware)) return 'pause';
+  if (/nerd/i.test(entry.model) && /^v?1\./i.test(firmware)) return 'shutdown';
   const match = /^v?2\.(\d+)\.\d+/i.exec(firmware);
-  return Boolean(match && Number(match[1]) >= 15);
+  return match && Number(match[1]) >= 15 ? 'pause' : null;
 }
 
 /**
  * Veille simulee (/api/miner/power en DEMO_MODE) : `pause` quand la puce
- * s'arrete, `slow` quand elle n'est que ralentie, `unsupported` pour un mineur
- * sans reglage de frequence, null pour un identifiant inconnu.
+ * s'arrete, `shutdown` quand la carte est coupee, `slow` quand elle n'est que
+ * ralentie, `unsupported` pour un mineur sans reglage de frequence, null pour
+ * un identifiant inconnu.
  */
-export function setDemoPower(minerId: string, mode: DemoPowerMode): 'pause' | 'slow' | 'unsupported' | null {
+export function setDemoPower(minerId: string, mode: DemoPowerMode): 'pause' | 'shutdown' | 'slow' | 'unsupported' | null {
   const entry = DEMO_FLEET.fleet.find((m) => m.id === minerId);
   if (!entry) return null;
-  const canPause = demoCanPause(minerId);
+  const standby = demoStandby(minerId);
   const tunable = 'capabilities' in entry && entry.capabilities.includes('frequency');
-  if (mode !== 'mining' && !canPause && !tunable) return 'unsupported';
+  if (mode !== 'mining' && !standby && !tunable) return 'unsupported';
   demoState().power.set(minerId, mode);
-  return canPause ? 'pause' : 'slow';
+  return standby ?? 'slow';
 }
 
 /**
  * La flotte de demonstration, veilles simulees comprises : une puce en pause
- * tombe a 0 TH/s et a quelques watts (ESP32 et ventilateur) ; une puce
- * ralentie perd environ un quart de son hashrate et un tiers de sa conso.
+ * ou une carte coupee tombe a 0 TH/s et a quelques watts (ESP32 et
+ * ventilateur) ; une puce ralentie perd environ un quart de son hashrate et un
+ * tiers de sa conso.
  */
 export function demoFleet() {
   const power = demoState().power;
@@ -422,14 +426,19 @@ export function demoFleet() {
   let savedW = 0;
   const fleet = DEMO_FLEET.fleet.map((entry) => {
     const mode = power.get(entry.id) ?? 'mining';
-    const canPause = demoCanPause(entry.id);
-    const base = { ...entry, powerMode: mode, miningPaused: canPause ? mode !== 'mining' : undefined };
+    const standby = demoStandby(entry.id);
+    const base = {
+      ...entry,
+      powerMode: mode,
+      miningPaused: standby === 'pause' ? mode !== 'mining' : undefined,
+      shutdown: standby === 'shutdown' ? mode !== 'mining' : undefined,
+    };
     if (mode === 'mining' || !entry.online || !entry.latest) return base;
-    const hashrateTHs = canPause ? 0 : Math.round(entry.latest.hashrateTHs * 0.74 * 1000) / 1000;
-    const powerW = canPause ? 2.4 : Math.round(entry.latest.powerW * 0.67 * 10) / 10;
+    const hashrateTHs = standby ? 0 : Math.round(entry.latest.hashrateTHs * 0.74 * 1000) / 1000;
+    const powerW = standby === 'shutdown' ? 3.5 : standby ? 2.4 : Math.round(entry.latest.powerW * 0.67 * 10) / 10;
     lostTHs += entry.latest.hashrateTHs - hashrateTHs;
     savedW += entry.latest.powerW - powerW;
-    const slowed = canPause ? {} : { frequencyMHz: 400, coreVoltageMV: 1000 };
+    const slowed = standby ? {} : { frequencyMHz: 400, coreVoltageMV: 1000 };
     return { ...base, ...slowed, latest: { ...entry.latest, hashrateTHs, powerW } };
   });
   return {

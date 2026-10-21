@@ -64,6 +64,8 @@ export function controlMessage(action: MinerActionName, value?: string): string 
       return 'Mining paused: chip powered down.';
     case 'resume':
       return 'Mining resumed.';
+    case 'shutdown':
+      return 'Board powered down (NerdQAxe shutdown).';
     default:
       return `Control action ${action} executed.`;
   }

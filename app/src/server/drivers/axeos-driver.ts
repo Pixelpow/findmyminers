@@ -7,6 +7,8 @@
  *   - POST  /api/system/restart   (reboot)
  *   - POST  /api/system/pause     (AxeOS 2.15+ : puce arretee, tension coupee)
  *   - POST  /api/system/resume    (relance avec les reglages du firmware)
+ *   - POST  /api/system/shutdown  (firmware NerdQAxe : carte coupee jusqu'au
+ *                                  prochain redemarrage)
  */
 import { pollAxeOs } from '@/server/axeos';
 import { normaliseName } from './device-names';
@@ -19,7 +21,7 @@ export const axeosDriver: MinerDriver = {
   protocol: 'axeos',
   label: 'AxeOS HTTP',
   ports: [80],
-  capabilities: ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage', 'setpool', 'setfallback', 'pause', 'resume'],
+  capabilities: ['reboot', 'fan', 'smart-speed', 'frequency', 'voltage', 'setpool', 'setfallback', 'pause', 'resume', 'shutdown'],
 
   async detect(ip, port = DEFAULT_AXEOS_PORT, timeoutMs = 700): Promise<MinerIdentity | null> {
     const info = await httpGetJson(`http://${ip}:${port}/api/system/info`, timeoutMs);
@@ -72,6 +74,7 @@ export const axeosDriver: MinerDriver = {
       usingFallback: result.usingFallback,
       boardVersion: result.boardVersion,
       miningPaused: result.miningPaused,
+      shutdown: result.shutdown,
     };
   },
 
@@ -89,6 +92,11 @@ export const axeosDriver: MinerDriver = {
         return;
       case 'resume':
         await httpJsonRequest(`${base}/api/system/resume`, 'POST');
+        return;
+      // Firmware NerdQAxe : la carte s'eteint une seconde apres la reponse ;
+      // POST /api/system/restart (`reboot`) la relance.
+      case 'shutdown':
+        await httpJsonRequest(`${base}/api/system/shutdown`, 'POST');
         return;
       case 'fan': {
         const pct = Number(value);

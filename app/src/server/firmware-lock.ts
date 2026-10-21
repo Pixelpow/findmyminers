@@ -38,3 +38,13 @@ export function beginFirmwareUpdate(orgId: string, minerId: string): void {
 export function endFirmwareUpdate(orgId: string, minerId: string): void {
   locks().set(keyOf(orgId, minerId), { active: false, quietUntil: Date.now() + SETTLE_AFTER_MS });
 }
+
+/**
+ * Redemarrage voulu hors mise a jour (reprise d'un NerdQAxe arrete, voir
+ * server/miner-power) : la coupure et le hashrate qui remonte sont attendus,
+ * comme apres un firmware.
+ */
+export function expectRestart(orgId: string, minerId: string): void {
+  if (isFirmwareUpdating(orgId, minerId)) return;
+  locks().set(keyOf(orgId, minerId), { active: false, quietUntil: Date.now() + SETTLE_AFTER_MS });
+}
