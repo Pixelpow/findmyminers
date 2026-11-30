@@ -7,6 +7,7 @@
  * le compte l'a activé : le serveur le dit par `code: 'totp_required'`.
  */
 import Head from 'next/head';
+import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useState } from 'react';
 import { useT } from '@/lib/i18n';
@@ -92,8 +93,8 @@ export default function LoginPage() {
           </label>
           {needsTotp && !signup && (
             <label style={labelStyle} htmlFor="login-totp">
-              {t('Code de ton appli d’authentification', 'Code from your authenticator app')}
-              <input id="login-totp" style={{ ...fieldStyle, fontFamily: 'var(--font-jb-mono), ui-monospace, monospace', letterSpacing: '0.3em', fontSize: 20 }} inputMode="numeric" pattern="[0-9 ]*" maxLength={7} required autoFocus autoComplete="one-time-code" value={totp} onChange={(e) => setTotp(e.target.value)} />
+              {t('Code de ton appli d’authentification, ou code de secours', 'Code from your authenticator app, or a backup code')}
+              <input id="login-totp" style={{ ...fieldStyle, fontFamily: 'var(--font-jb-mono), ui-monospace, monospace', letterSpacing: '0.15em', fontSize: 20 }} maxLength={12} required autoFocus autoComplete="one-time-code" value={totp} onChange={(e) => setTotp(e.target.value)} />
             </label>
           )}
 
@@ -102,6 +103,11 @@ export default function LoginPage() {
           <button type="submit" disabled={busy} className="focus-ring" style={{ minHeight: 48, border: 0, borderRadius: 4, background: 'var(--accent)', color: '#FFFFFF', fontSize: 16, fontWeight: 600, cursor: 'pointer', opacity: busy ? 0.6 : 1 }}>
             {signup ? t('Créer mon compte', 'Create my account') : t('Se connecter', 'Sign in')}
           </button>
+          {!signup && (
+            <Link href="/reset" className="focus-ring" style={{ minHeight: 44, display: 'grid', placeItems: 'center', color: 'var(--text-strong)', fontSize: 14, textDecoration: 'underline', textUnderlineOffset: 3 }}>
+              {t('Mot de passe oublié ?', 'Forgot your password?')}
+            </Link>
+          )}
           <button
             type="button"
             className="focus-ring"

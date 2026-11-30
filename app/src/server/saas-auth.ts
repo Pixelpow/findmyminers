@@ -17,6 +17,10 @@ export type SaasUser = {
   totpEnabled?: boolean;
   /** Dernier pas de 30 s accepte : un code ne sert qu'une fois. */
   totpLastStep?: number;
+  /** Codes de secours restants (empreintes SHA-256) : chacun ne sert qu'une fois. */
+  backupCodes?: string[];
+  /** Lien « mot de passe oublie » en cours : empreinte du jeton et echeance. */
+  reset?: { tokenHash: string; expiresAt: number };
 };
 
 export type SaasOrganization = {
@@ -235,12 +239,41 @@ const samePassword = (password: string, user: SaasUser) => {
   return expected.length === known.length && crypto.timingSafeEqual(expected, known);
 };
 
-/** Verifie et consomme un code du second facteur. Modifie `user` : a ecrire ensuite. */
+const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
+/** Lettres et chiffres sans ambiguite a la lecture (ni 0/O, ni 1/I/L). */
+const BACKUP_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const BACKUP_CODE_COUNT = 8;
+const normaliseBackupCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** Huit codes de secours neufs (« ABCDE-FGHJK ») ; seules leurs empreintes sont gardees. */
+function issueBackupCodes(user: SaasUser): string[] {
+  const codes = Array.from({ length: BACKUP_CODE_COUNT }, () => {
+    const raw = Array.from(crypto.randomBytes(10), (byte) => BACKUP_ALPHABET[byte % BACKUP_ALPHABET.length]).join('');
+    return `${raw.slice(0, 5)}-${raw.slice(5)}`;
+  });
+  user.backupCodes = codes.map((code) => sha256(normaliseBackupCode(code)));
+  return codes;
+}
+
+/**
+ * Verifie et consomme un code du second facteur : les six chiffres de l'appli
+ * d'authentification, ou un code de secours (telephone perdu). Modifie
+ * `user` : a ecrire ensuite.
+ */
 function consumeTotp(user: SaasUser, code: string): boolean {
   if (!user.totpSecret) return false;
-  const step = verifyTotp(user.totpSecret, code, Date.now(), user.totpLastStep ?? -1);
-  if (step === null) return false;
-  user.totpLastStep = step;
+  if (/^\s*\d{3}\s?\d{3}\s*$/.test(code)) {
+    const step = verifyTotp(user.totpSecret, code, Date.now(), user.totpLastStep ?? -1);
+    if (step === null) return false;
+    user.totpLastStep = step;
+    return true;
+  }
+  const candidate = normaliseBackupCode(code);
+  if (candidate.length !== 10 || !user.backupCodes?.length) return false;
+  const hash = Buffer.from(sha256(candidate), 'hex');
+  const index = user.backupCodes.findIndex((known) => crypto.timingSafeEqual(Buffer.from(known, 'hex'), hash));
+  if (index < 0) return false;
+  user.backupCodes.splice(index, 1);
   return true;
 }
 
@@ -287,9 +320,9 @@ async function userOfRequest(req: NextApiRequest): Promise<{ store: SaasStore; u
   return user ? { store, user } : null;
 }
 
-export async function totpStatus(req: NextApiRequest): Promise<{ enabled: boolean } | null> {
+export async function totpStatus(req: NextApiRequest): Promise<{ enabled: boolean; backupCodesLeft: number } | null> {
   const found = await userOfRequest(req);
-  return found ? { enabled: Boolean(found.user.totpEnabled) } : null;
+  return found ? { enabled: Boolean(found.user.totpEnabled), backupCodesLeft: found.user.backupCodes?.length ?? 0 } : null;
 }
 
 /** Prepare l'activation : un secret neuf, a recopier dans l'appli d'authentification. */
@@ -303,14 +336,70 @@ export async function beginTotpSetup(req: NextApiRequest): Promise<{ secret: str
   return { secret: found.user.totpSecret, uri: totpUri(found.user.totpSecret, found.user.email) };
 }
 
-/** Active le second facteur une fois un premier code confirme. */
-export async function enableTotp(req: NextApiRequest, code: string): Promise<void> {
+/**
+ * Active le second facteur une fois un premier code confirme, et rend les
+ * codes de secours : ils ne sont montres que cette fois.
+ */
+export async function enableTotp(req: NextApiRequest, code: string): Promise<string[]> {
   const found = await userOfRequest(req);
   if (!found) throw new Error('Session requise.');
   if (!found.user.totpSecret) throw new Error('Commence par préparer l’activation.');
   if (!consumeTotp(found.user, code)) throw new Error('Code incorrect. Vérifie l’heure de ton téléphone et réessaie.');
   found.user.totpEnabled = true;
+  const codes = issueBackupCodes(found.user);
   await writeStore(found.store);
+  return codes;
+}
+
+/** Remplace les codes de secours : un code en cours de l'appli est exige. */
+export async function regenerateBackupCodes(req: NextApiRequest, code: string): Promise<string[]> {
+  const found = await userOfRequest(req);
+  if (!found) throw new Error('Session requise.');
+  if (!found.user.totpEnabled) throw new Error('Active d’abord la double authentification.');
+  if (!/^\s*\d{3}\s?\d{3}\s*$/.test(code) || !consumeTotp(found.user, code)) throw new Error('Code incorrect ou déjà utilisé.');
+  const codes = issueBackupCodes(found.user);
+  await writeStore(found.store);
+  return codes;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Mot de passe oublie                                                */
+/* ------------------------------------------------------------------ */
+
+const RESET_TTL_MS = 30 * 60_000;
+
+/**
+ * Prepare un lien de reinitialisation. Rend le jeton a envoyer par e-mail, ou
+ * null si l'adresse n'a pas de compte (l'appelant repond pareil dans les deux cas).
+ */
+export async function requestPasswordReset(rawEmail: string): Promise<{ email: string; token: string } | null> {
+  const store = await readStore();
+  const email = rawEmail.trim().toLowerCase();
+  const user = store.users.find((u) => u.email === email);
+  if (!user) return null;
+  const token = crypto.randomBytes(32).toString('hex');
+  user.reset = { tokenHash: sha256(token), expiresAt: Date.now() + RESET_TTL_MS };
+  await writeStore(store);
+  return { email: user.email, token };
+}
+
+/**
+ * Change le mot de passe avec le jeton recu. Le jeton ne sert qu'une fois, et
+ * toutes les sessions du compte sont fermees. Le second facteur reste actif.
+ */
+export async function resetPassword(token: string, password: string): Promise<void> {
+  if (password.length < 10) throw new Error('Mot de passe trop court : 10 caractères au moins.');
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('Lien invalide ou expiré. Refais une demande.');
+  const store = await readStore();
+  const hash = Buffer.from(sha256(token), 'hex');
+  const now = Date.now();
+  const user = store.users.find((u) => u.reset && u.reset.expiresAt > now && crypto.timingSafeEqual(Buffer.from(u.reset.tokenHash, 'hex'), hash));
+  if (!user) throw new Error('Lien invalide ou expiré. Refais une demande.');
+  user.passwordSalt = crypto.randomBytes(16).toString('hex');
+  user.passwordHash = hashPassword(password, user.passwordSalt);
+  user.reset = undefined;
+  store.sessions = store.sessions.filter((s) => s.userId !== user.id);
+  await writeStore(store);
 }
 
 /** Retire le second facteur : mot de passe ET code en cours exiges. */
@@ -322,6 +411,7 @@ export async function disableTotp(req: NextApiRequest, password: string, code: s
   found.user.totpEnabled = false;
   found.user.totpSecret = undefined;
   found.user.totpLastStep = undefined;
+  found.user.backupCodes = undefined;
   await writeStore(found.store);
 }
 

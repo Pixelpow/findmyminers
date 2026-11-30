@@ -2,12 +2,13 @@
  * /api/auth/totp : la double authentification du compte connecté.
  *   GET                                    → { enabled }
  *   POST { action: 'setup' }               → { secret, uri }   secret à recopier dans l'appli d'authentification
- *   POST { action: 'enable', code }        → { enabled: true } après un premier code correct
+ *   POST { action: 'enable', code }        → { enabled: true, backupCodes } après un premier code correct
+ *   POST { action: 'backup', code }        → { backupCodes }   remplace les codes de secours
  *   POST { action: 'disable', password, code } → { enabled: false }
  * Sans objet en mode local, où il n'y a pas de compte.
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { beginTotpSetup, disableTotp, enableTotp, totpStatus } from '@/server/saas-auth';
+import { beginTotpSetup, disableTotp, enableTotp, regenerateBackupCodes, totpStatus } from '@/server/saas-auth';
 import { isRateLimited } from '@/server/rate-limit';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -30,8 +31,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       case 'setup':
         return res.status(200).json(await beginTotpSetup(req));
       case 'enable':
-        await enableTotp(req, text(body.code));
-        return res.status(200).json({ enabled: true });
+        // Les codes de secours ne sont rendus que cette fois.
+        return res.status(200).json({ enabled: true, backupCodes: await enableTotp(req, text(body.code)) });
+      case 'backup':
+        return res.status(200).json({ enabled: true, backupCodes: await regenerateBackupCodes(req, text(body.code)) });
       case 'disable':
         await disableTotp(req, text(body.password), text(body.code));
         return res.status(200).json({ enabled: false });
