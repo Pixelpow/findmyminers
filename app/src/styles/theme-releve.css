@@ -1,0 +1,359 @@
+/* ── Relevé : façon instrument de mesure, en clair et en sombre ──
+   Le thème par défaut depuis décembre 2026. Cartes à angles presque droits,
+   filets fins. Les chiffres sont en chasse fixe (JetBrains Mono), les titres
+   en Space Grotesk, le texte en Inter. Trois états, trois formes : bleu plein
+   pour ce qui tourne, orange pour ce qui demande un geste, étiquette pleine
+   (encre en clair, papier en sombre) pour ce qui est tombé. Un seul orange.
+   Menu en haut, comme l’Observatoire (mise en page dans globals.css).
+
+   Deux identifiants : `releve` (clair) et `releve-nuit` (sombre). Chacun ne
+   définit que ses couleurs (variables --rv-*) ; toutes les règles sont
+   communes et ne lisent que ces variables. */
+:root[data-theme="releve"] {
+  color-scheme: light;
+  --rv-paper: #F2F3EF;
+  --rv-card: #FFFFFF;
+  --rv-ink: #14171A;
+  --rv-text: #2B3035;
+  --rv-graphite: #50575E;
+  --rv-graphite-2: #646A71;
+  --rv-faint: #9AA0A6;
+  --rv-line: #D5D8D2;
+  --rv-line-2: #B9BDB6;
+  --rv-track: #E4E6E0;
+  --rv-on-ink: #FFFFFF;
+  --rv-orange: #B93A08;
+  --rv-orange-hover: #9A2F06;
+  --rv-orange-text: #8A2B05;
+  --rv-orange-soft: #FFE4D3;
+  --rv-blue: #1F4FD8;
+  --rv-blue-text: #1A3FB0;
+  --rv-blue-soft: #DCE4FA;
+  --rv-tint: 20, 23, 26;
+  --accent-mark: #FF7A2E;
+  --color-white: #14171A;
+  --color-slate-50: #0B0D0F;
+  --color-slate-100: #14171A;
+  --color-slate-200: #1E2226;
+  --color-slate-300: #2B3035;
+  --color-slate-400: #50575E;
+  --color-slate-500: #50575E;
+  --color-slate-600: #646A71;
+  --color-slate-700: #9AA0A6;
+  --color-slate-800: #D5D8D2;
+  --color-slate-900: #E4E6E0;
+  --color-slate-950: #F2F3EF;
+}
+:root[data-theme="releve-nuit"] {
+  color-scheme: dark;
+  --rv-paper: #0F1113;
+  --rv-card: #171A1D;
+  --rv-ink: #F2F3EF;
+  --rv-text: #D9DCD6;
+  --rv-graphite: #A8AEB4;
+  --rv-graphite-2: #8F959B;
+  --rv-faint: #5C6269;
+  --rv-line: #2A2F34;
+  --rv-line-2: #3A4046;
+  --rv-track: #262B30;
+  --rv-on-ink: #14171A;
+  --rv-orange: #C2410C;
+  --rv-orange-hover: #D9480F;
+  --rv-orange-text: #FF9A62;
+  --rv-orange-soft: #3A1D0E;
+  --rv-blue: #5B8DEF;
+  --rv-blue-text: #8FB0F5;
+  --rv-blue-soft: #16233F;
+  --rv-tint: 242, 243, 239;
+  --accent-mark: #C2410C;
+  --color-white: #FFFFFF;
+  --color-slate-50: #FAFAF8;
+  --color-slate-100: #F2F3EF;
+  --color-slate-200: #E1E3DE;
+  --color-slate-300: #D9DCD6;
+  --color-slate-400: #A8AEB4;
+  --color-slate-500: #A8AEB4;
+  --color-slate-600: #8F959B;
+  --color-slate-700: #5C6269;
+  --color-slate-800: #2A2F34;
+  --color-slate-900: #1E2226;
+  --color-slate-950: #14171A;
+}
+:root:is([data-theme="releve"], [data-theme="releve-nuit"]) {
+  --ink: var(--rv-ink);
+  --background: var(--rv-paper);
+  --background-elevated: var(--rv-card);
+  --obsidian-700: var(--rv-track);
+  --surface-1: rgba(var(--rv-tint), 0.02);
+  --surface-2: rgba(var(--rv-tint), 0.03);
+  --surface-3: rgba(var(--rv-tint), 0.06);
+  --surface-soft: rgba(var(--rv-tint), 0.02);
+  --border-1: var(--rv-line);
+  --border-2: var(--rv-line-2);
+  --border-strong: var(--rv-ink);
+  --foreground: var(--rv-text);
+  --muted: var(--rv-graphite);
+  --muted-2: var(--rv-graphite);
+  --muted-3: var(--rv-graphite-2);
+  --text-strong: var(--rv-ink);
+  --text-soft: var(--rv-text);
+  --accent: var(--rv-orange);
+  --accent-strong: var(--rv-orange-text);
+  --accent-soft: var(--rv-orange-soft);
+  --accent-border: var(--rv-orange);
+  --copper: var(--rv-graphite);
+  --copper-soft: rgba(var(--rv-tint), 0.05);
+  --copper-border: var(--rv-line);
+  --info: var(--rv-blue);
+  --info-soft: var(--rv-blue-soft);
+  --info-border: var(--rv-blue);
+  --accent-blue: var(--rv-blue);
+  --accent-blue-soft: var(--rv-blue-soft);
+  --success: var(--rv-blue);
+  --success-soft: var(--rv-blue-soft);
+  --success-border: var(--rv-blue);
+  --warning: var(--rv-orange);
+  --warning-soft: var(--rv-orange-soft);
+  --warning-border: var(--rv-orange);
+  --danger: var(--rv-ink);
+  --danger-soft: rgba(var(--rv-tint), 0.08);
+  --danger-border: var(--rv-ink);
+  --gold: var(--rv-ink);
+  --hairline: var(--rv-line);
+  --surface-raised: var(--rv-card);
+  --on-accent: #FFFFFF;
+  --card-bg: var(--rv-card);
+  --card-border: var(--rv-line);
+  --card-border-hover: var(--rv-ink);
+  --shadow-card: none;
+  --shadow-glow: none;
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.22);
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --focus-ring-color: var(--rv-ink);
+  --color-obsidian-900: var(--rv-card);
+  --color-obsidian-950: var(--rv-card);
+  --color-btc: var(--rv-orange);
+  --color-btc-200: var(--rv-orange-text);
+  --color-btc-300: var(--rv-orange-text);
+  --color-btc-400: var(--rv-orange-text);
+  --color-btc-500: var(--rv-orange);
+  --color-btc-600: var(--rv-orange-hover);
+  --color-gold-300: var(--rv-ink);
+  --color-gold-400: var(--rv-ink);
+  --color-gold-500: var(--rv-text);
+  --color-copper: var(--rv-graphite);
+  --color-copper-400: var(--rv-text);
+  --color-copper-500: var(--rv-graphite);
+  --color-copper-600: var(--rv-text);
+  --color-emerald-100: var(--rv-blue-text);
+  --color-emerald-200: var(--rv-blue-text);
+  --color-emerald-300: var(--rv-blue-text);
+  --color-emerald-400: var(--rv-blue-text);
+  --color-emerald-500: var(--rv-blue);
+  --color-blue-200: var(--rv-blue-text);
+  --color-blue-300: var(--rv-blue-text);
+  --color-blue-400: var(--rv-blue-text);
+  --color-blue-500: var(--rv-blue);
+  --color-amber-100: var(--rv-orange-text);
+  --color-amber-200: var(--rv-orange-text);
+  --color-amber-300: var(--rv-orange-text);
+  --color-amber-400: var(--rv-orange-text);
+  --color-amber-500: var(--rv-orange);
+  --color-rose-100: var(--rv-ink);
+  --color-rose-200: var(--rv-ink);
+  --color-rose-300: var(--rv-ink);
+  --color-rose-400: var(--rv-ink);
+  --color-rose-500: var(--rv-ink);
+}
+
+/* Tout ce qui suit vaut pour les deux modes. */
+:root:is([data-theme="releve"], [data-theme="releve-nuit"]) {
+  :focus-visible { outline-color: var(--rv-ink); }
+  ::selection { background: var(--rv-orange-soft); }
+  .fmm-root {
+    --font-space-mono: var(--font-jb-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Rien ne brille : ni verre, ni lueur, ni dégradé. */
+  .nova-glass,
+  .setting-section,
+  .miner-tile {
+    background: var(--rv-card);
+    border-color: var(--rv-line);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-radius: 4px;
+    transition: border-color 0.18s ease;
+  }
+  .dot-glow-emerald,
+  .dot-glow-btc,
+  .dot-glow-amber,
+  .dot-glow-rose { box-shadow: none; border-radius: 0; }
+  .glow-btc,
+  .glow-emerald,
+  .glow-amber,
+  .glow-rose { text-shadow: none; }
+
+  /* La marque remplace la pioche dans le tiroir du menu. */
+  .logo-mark { display: none; }
+  .brand-only { display: inline-flex; }
+
+  /* Libellés : petites capitales espacées, en graphite. */
+  .kicker,
+  .kicker-sm {
+    font-family: var(--font-inter), system-ui, sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--rv-graphite);
+  }
+  /* Titres en Space Grotesk, chiffres en chasse fixe. */
+  .panel-title,
+  header h1,
+  main h1,
+  main h2,
+  main h3 {
+    font-family: var(--font-space-grotesk), var(--font-inter), sans-serif;
+    letter-spacing: -0.01em;
+    color: var(--rv-ink);
+  }
+  .panel-title { font-size: 20px; font-weight: 700; }
+  .num-hero {
+    font-family: var(--font-jb-mono), ui-monospace, monospace;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    color: var(--rv-ink);
+  }
+  .num-hero-unit { font-family: var(--font-jb-mono), ui-monospace, monospace; font-size: 16px; color: var(--rv-graphite); }
+  .kpi-card .num-hero { font-size: 34px; }
+  .kpi-hero .num-hero { font-size: 64px; }
+
+  /* Chiffres clés : un seul bandeau, les cases séparées par un filet. */
+  section:has(> .kpi-card) {
+    gap: 0;
+    background: var(--rv-card);
+    border: 1px solid var(--rv-line);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  section:has(> .kpi-card) > .kpi-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: 0 0 0 1px var(--rv-line);
+  }
+
+  /* Tableaux : en-têtes en petites capitales, filets fins, chiffres alignés. */
+  .nova-table { font-variant-numeric: tabular-nums; }
+  .nova-table th {
+    background: var(--rv-card);
+    color: var(--rv-graphite);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .nova-table tbody tr { transition: background-color 0.15s ease; }
+
+  /* Boutons : un orange plein pour l'action, un contour d'encre pour le reste. */
+  .btn-primary {
+    background: var(--rv-orange);
+    color: #FFFFFF;
+    border-color: var(--rv-orange);
+    border-radius: 4px;
+    box-shadow: none;
+  }
+  .btn-primary:hover { background: var(--rv-orange-hover); }
+  .btn-secondary { background: var(--rv-card); color: var(--rv-ink); border-color: var(--rv-ink); border-radius: 4px; }
+  .bg-btc-500.text-obsidian-950,
+  .bg-btc-500.text-obsidian-900 { color: #FFFFFF; }
+  button[aria-pressed="true"].bg-btc-500\/15 { background: var(--rv-ink); color: var(--rv-on-ink); }
+  [role="group"] button.uppercase,
+  a.uppercase { text-transform: none; letter-spacing: 0; }
+  .save-bar { background: var(--rv-card); border-color: var(--rv-ink); }
+  .hint-bubble { background: var(--rv-ink); color: var(--rv-on-ink); border-color: var(--rv-ink); }
+  .ui-switch-thumb,
+  .ui-switch.is-on .ui-switch-thumb { background: #FFFFFF; }
+  .ui-input { background: var(--rv-card); color: var(--rv-ink); border-color: var(--rv-line-2); border-radius: 4px; }
+
+  /* En-tête : filet dessous ; la page active est soulignée d'encre. */
+  .shell-header { background: var(--rv-card); border-bottom: 1px solid var(--rv-line); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .topnav-link { border-radius: 0; font-size: 14px; color: var(--rv-graphite); border-bottom: 3px solid transparent; padding: 10px 12px; transition: color 0.15s ease, border-color 0.2s ease; }
+  .topnav-link:hover { color: var(--rv-ink); background: transparent; border-bottom-color: var(--rv-line-2); }
+  .topnav-link[aria-current="page"] { background: transparent; color: var(--rv-ink); font-weight: 600; border-bottom-color: var(--rv-ink); }
+  .theme-toggle { transition: color 0.15s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+  .theme-toggle:hover { transform: rotate(18deg); }
+
+  /* Angles : 4 px partout, y compris sur les utilitaires Tailwind arrondis. */
+  :is(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) { border-radius: 4px; }
+
+  /* Étiquettes d'état. Tombé : étiquette pleine. À surveiller : orange doux. */
+  :is(.bg-rose-500\/10, .bg-rose-500\/15).border { background: var(--rv-ink); color: var(--rv-on-ink); border-color: var(--rv-ink); font-weight: 600; padding-left: 6px; padding-right: 6px; border-radius: 2px; }
+  :is(.bg-amber-500\/10, .bg-amber-500\/15).border { background: var(--rv-orange-soft); color: var(--rv-orange-text); border-color: var(--rv-orange-soft); font-weight: 600; border-radius: 2px; }
+
+  /* « À traiter » : un filet entre les problèmes. */
+  .attention-lines > p + p { border-top: 1px solid var(--rv-line); padding-top: 10px; }
+}
+
+/* La marque du tiroir est masquée hors des thèmes Relevé. */
+.brand-only { display: none; }
+
+/* ── Animations du thème Relevé ──
+   Discrètes, et toutes coupées si le système demande moins de mouvement. */
+@keyframes rvBlockBlink {
+  0%, 82%, 100% { opacity: 1; }
+  88% { opacity: 0.25; }
+  94% { opacity: 1; }
+  97% { opacity: 0.55; }
+}
+@keyframes rvLivePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.82); }
+}
+@keyframes rvBarGrow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes rvTagIn {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:is([data-theme="releve"], [data-theme="releve-nuit"]) {
+    /* Le bloc de la marque clignote comme un témoin, toutes les six secondes. */
+    .brand-block { animation: rvBlockBlink 6s steps(1, end) infinite; }
+    .brand-mark { transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+    a:hover > .brand-mark { transform: rotate(-6deg) scale(1.06); }
+    /* Le carré bleu d'un mineur en ligne respire : la mesure est vivante. */
+    .dot-glow-emerald { animation: rvLivePulse 2.4s ease-in-out infinite; }
+    /* Cartes et lignes : le filet passe à l'encre au survol. */
+    .nova-glass:hover,
+    .miner-tile:hover { border-color: var(--rv-line-2); }
+    /* Boutons : un léger enfoncement au clic. */
+    .btn-primary,
+    .btn-secondary,
+    .attention-lines :is(a, button) { transition: background-color 0.15s ease, transform 0.08s ease; }
+    :is(.btn-primary, .btn-secondary, .attention-lines :is(a, button)):active { transform: translateY(1px) scale(0.985); }
+    /* Étiquettes d'état : elles se posent au lieu d'apparaître d'un coup. */
+    .attention-lines > p > span:first-child { animation: rvTagIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .attention-lines > p:nth-of-type(2) > span:first-child { animation-delay: 60ms; }
+    .attention-lines > p:nth-of-type(3) > span:first-child { animation-delay: 120ms; }
+    .attention-lines > p:nth-of-type(4) > span:first-child { animation-delay: 180ms; }
+    /* Barres de mesure (disponibilité, hashrate) : elles se remplissent. */
+    .nova-table [role="img"] > div > div,
+    .nova-table .h-1\.5 > div { transform-origin: left center; animation: rvBarGrow 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  }
+}
+/* Changement de mode : les couleurs glissent au lieu de sauter. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:is([data-theme="releve"], [data-theme="releve-nuit"]) :is(body, .shell-header, .nova-glass, .kpi-card) {
+    transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+  }
+}

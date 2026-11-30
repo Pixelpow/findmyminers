@@ -124,7 +124,9 @@ export function feedText(
   state: { resolved: boolean; past: boolean },
   t: (fr: string, en: string) => string,
 ): string {
-  if (item.type !== 'offline') return item.message;
+  // L'emoji de tete sert a Telegram et Discord ; dans l'appli, l'etiquette
+  // de type le remplace.
+  if (item.type !== 'offline') return item.message.replace(/^[\p{Extended_Pictographic}️‍\s]+/u, '');
   const list = names.join(', ');
   if (state.past) {
     return names.length > 1

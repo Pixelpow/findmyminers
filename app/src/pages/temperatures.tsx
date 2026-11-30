@@ -219,8 +219,8 @@ function RangeBullet({ row, label }: { row: Row; label: string }) {
 export default function TemperaturesPage() {
   const { t, lang } = useLang();
   const { theme } = useTheme();
-  // Titane est le seul theme clair : les echelles de couleur s'y inversent.
-  const light = theme === 'titane';
+  // Themes clairs (Releve, Titane) : les echelles de couleur s'y inversent.
+  const light = theme === 'titane' || theme === 'releve';
   const [range, setRange] = useState<HistoryRange>('12h');
 
   const fetchFleet = useCallback(async () => {

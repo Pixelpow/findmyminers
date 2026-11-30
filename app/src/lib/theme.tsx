@@ -9,17 +9,17 @@
  */
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
-export type ThemeId = 'observatoire' | 'mempool' | 'titane' | 'forge';
+export type ThemeId = 'releve' | 'releve-nuit' | 'observatoire' | 'mempool' | 'titane' | 'forge';
 
-export const DEFAULT_THEME: ThemeId = 'observatoire';
+export const DEFAULT_THEME: ThemeId = 'releve';
 export const THEME_STORAGE_KEY = 'fmm_theme';
 /**
- * Revision du theme par defaut. L'Observatoire remplace Mempool : chaque
+ * Revision du theme par defaut. Le Releve remplace l'Observatoire : chaque
  * appareil y passe une fois, meme s'il avait memorise un autre theme ; son
  * choix suivant est ensuite respecte.
  */
 const THEME_REVISION_KEY = 'fmm_theme_rev';
-const THEME_REVISION = '2';
+const THEME_REVISION = '3';
 
 export type ThemeMeta = {
   id: ThemeId;
@@ -33,6 +33,22 @@ export type ThemeMeta = {
 };
 
 export const THEMES: ThemeMeta[] = [
+  {
+    id: 'releve',
+    label: 'Relevé',
+    desc: 'Clair, façon instrument de mesure : chiffres en chasse fixe, un seul orange, bleu pour ce qui tourne, noir pour ce qui est tombé.',
+    descEn: 'Light, like a measuring instrument: monospaced figures, a single orange, blue for what runs, black for what is down.',
+    swatches: ['#F2F3EF', '#FFFFFF', '#14171A', '#B93A08'],
+    chrome: '#FFFFFF',
+  },
+  {
+    id: 'releve-nuit',
+    label: 'Relevé nuit',
+    desc: 'Le même instrument, dans le noir : fond anthracite, chiffres clairs, orange et bleu éclaircis.',
+    descEn: 'The same instrument in the dark: charcoal ground, light figures, brighter orange and blue.',
+    swatches: ['#0F1113', '#171A1D', '#F2F3EF', '#FF8A4C'],
+    chrome: '#171A1D',
+  },
   {
     id: 'observatoire',
     label: 'Observatoire',

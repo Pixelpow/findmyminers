@@ -335,7 +335,7 @@ body {
 }
 /* Tiroir fermé (Observatoire, ou écran étroit) : le logo est hors de
    l'écran, et son animation sans fin y redessinait l'ombre à chaque image. */
-:root[data-theme="observatoire"] .shell-sidebar:not(.shell-open) :is(.logo-cube, .logo-sheen) { animation: none; }
+:root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .shell-sidebar:not(.shell-open) :is(.logo-cube, .logo-sheen) { animation: none; }
 @media (max-width: 1023px) {
   .shell-sidebar:not(.shell-open) :is(.logo-cube, .logo-sheen) { animation: none; }
 }
@@ -2399,25 +2399,25 @@ body {
    latérale ne sert plus que de tiroir, ouvert par le bouton menu. */
 .shell-topnav,
 .shell-footer { display: none; }
-:root[data-theme="observatoire"] .shell-topnav,
-:root[data-theme="observatoire"] .shell-footer { display: flex; }
-:root[data-theme="observatoire"] .shell-classic,
-:root[data-theme="observatoire"] .ambient-orbs { display: none; }
-:root[data-theme="observatoire"] .shell-main { margin-left: 0; }
+:root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .shell-topnav,
+:root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .shell-footer { display: flex; }
+:root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .shell-classic,
+:root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .ambient-orbs { display: none; }
+:root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .shell-main { margin-left: 0; }
 /* Menu complet (>= 1280 px) : logo a gauche, liens au centre de la barre,
    etat a droite. Les colonnes laterales gardent au moins leur contenu : si
    l'une deborde, le menu se decale un peu plutot que d'etre chevauche. */
 @media (min-width: 1280px) {
-  :root[data-theme="observatoire"] .shell-topnav {
+  :root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .shell-topnav {
     display: grid;
     grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   }
 }
-:root[data-theme="observatoire"] .shell-sidebar:not(.shell-open) { translate: -100% 0; }
-:root[data-theme="observatoire"] .shell-overlay { display: block; }
-:root[data-theme="observatoire"] .shell-drawer-close { display: inline-flex; }
+:root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .shell-sidebar:not(.shell-open) { translate: -100% 0; }
+:root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .shell-overlay { display: block; }
+:root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .shell-drawer-close { display: inline-flex; }
 :root[data-theme="observatoire"] .shell-header { background: rgba(13, 13, 13, 0.92); }
-:root[data-theme="observatoire"] .shell-content { width: 100%; max-width: 1440px; margin-left: auto; margin-right: auto; }
+:root:is([data-theme="observatoire"], [data-theme="releve"], [data-theme="releve-nuit"]) .shell-content { width: 100%; max-width: 1440px; margin-left: auto; margin-right: auto; }
 .topnav-link {
   padding: 6px 10px;
   border-radius: 6px;

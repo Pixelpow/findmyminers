@@ -1,8 +1,9 @@
 import "@/styles/globals.css";
+import "@/styles/theme-releve.css";
 import type { AppProps } from "next/app";
 import { useEffect, useCallback } from "react";
 import { useRouter } from "next/router";
-import { Inter, JetBrains_Mono, Space_Mono, Sora, Roboto_Mono, Barlow, Barlow_Condensed, IBM_Plex_Sans } from "next/font/google";
+import { Inter, JetBrains_Mono, Space_Grotesk, Space_Mono, Sora, Roboto_Mono, Barlow, Barlow_Condensed, IBM_Plex_Sans } from "next/font/google";
 import Layout from "@/components/Layout";
 import ToastProvider from "@/components/ToastProvider";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -22,10 +23,13 @@ const inter = Inter({
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
-  weight: ['400', '500', '700'],
+  weight: ['400', '500', '600', '700'],
   variable: '--font-jb-mono',
   preload: false,
 });
+
+// Titres du thème Relevé, le thème par défaut.
+const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-space-grotesk', preload: false });
 
 // Police des tableaux — reprise de findmyblock.xyz.
 const spaceMono = Space_Mono({
@@ -119,7 +123,7 @@ export default function App({ Component, pageProps }: AppProps) {
 
   // `fmm-root` : c'est sur cet élément que les thèmes remplacent les polices
   // (les variables next/font y sont définies).
-  const fontClasses = `fmm-root ${inter.variable} ${jetbrainsMono.variable} ${spaceMono.variable} ${sora.variable} ${robotoMono.variable} ${barlow.variable} ${barlowCondensed.variable} ${plex.variable}`;
+  const fontClasses = `fmm-root ${inter.variable} ${jetbrainsMono.variable} ${spaceMono.variable} ${sora.variable} ${robotoMono.variable} ${barlow.variable} ${barlowCondensed.variable} ${plex.variable} ${spaceGrotesk.variable}`;
 
   if (useLayout) {
     return (

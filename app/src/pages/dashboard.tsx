@@ -582,7 +582,6 @@ function AttentionBanner({
   const t = useT();
   const { lang } = useLang();
   const { down, hot, poolDown, chips } = attention;
-  const minersInvolved = down.length + hot.length + poolDown.length + chips.length > 0;
   // Le jour s'ajoute quand la panne a commence un autre jour.
   const at = (ts: number) => clockLabel(ts, lang, new Date(ts).toDateString() !== new Date(reference || ts).toDateString());
   const list = (items: Array<{ id: string; name: string }>) => {
@@ -592,7 +591,14 @@ function AttentionBanner({
       : names.join(', ');
   };
   const severe = down.length > 0 || hot.length > 0;
-  const lineClass = 'flex items-start gap-2 text-[13.5px] leading-snug text-slate-100';
+  // Une ligne par probleme : son etiquette, sa phrase, son bouton. Sur
+  // telephone, le bouton passe sous la phrase.
+  const lineClass = 'flex flex-wrap items-center gap-x-3 gap-y-2 text-[13.5px] leading-snug text-slate-100';
+  const textClass = 'flex-1 min-w-[14rem]';
+  const tagBase = 'shrink-0 font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded border';
+  const tagDown = `${tagBase} bg-rose-500/10 text-rose-400 border-rose-500/20`;
+  const tagWarn = `${tagBase} bg-amber-500/10 text-amber-400 border-amber-500/20`;
+  const actionClass = 'focus-ring shrink-0 inline-flex items-center min-h-9 px-3 rounded border border-white/20 text-[12.5px] font-medium text-slate-100 hover:bg-white/[0.06] transition-colors';
 
   let downText = '';
   if (down.length > 0) {
@@ -619,39 +625,48 @@ function AttentionBanner({
       className={`nova-glass border px-5 py-4 ${severe ? 'border-rose-500/35' : 'border-amber-500/35'}`}
     >
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-        <div className="flex-1 min-w-[16rem] space-y-2">
+        <div className="attention-lines flex-1 min-w-0 space-y-2.5">
           <div className="kicker">{t('À traiter', 'Needs attention')}</div>
           {down.length > 0 && (
             <p className={lineClass}>
-              {attention.together
-                ? <Zap className="w-4 h-4 mt-0.5 shrink-0 text-rose-400" aria-hidden="true" />
-                : <PlugZap className="w-4 h-4 mt-0.5 shrink-0 text-rose-400" aria-hidden="true" />}
-              <span>{downText}</span>
+              <span className={tagDown}>{t('HORS LIGNE', 'OFFLINE')}</span>
+              <span className={textClass}>{downText}</span>
+              <button type="button" onClick={onShow} className={actionClass}>
+                {down.length > 1
+                  ? t(`Voir les ${down.length} mineurs`, `Show the ${down.length} miners`)
+                  : t('Voir le mineur', 'Show the miner')}
+              </button>
             </p>
           )}
           {hot.length > 0 && (
             <p className={lineClass}>
-              <Thermometer className="w-4 h-4 mt-0.5 shrink-0 text-rose-400" aria-hidden="true" />
-              <span>
+              <span className={tagDown}>{t('SURCHAUFFE', 'OVERHEATING')}</span>
+              <span className={textClass}>
                 {t(
-                  `${hot.map((m) => `${nameOf(m.id, m.name)} à ${m.temp.toFixed(0)} °C`).join(', ')} : température critique. Vérifie la ventilation, ou baisse son palier dans Overclock.`,
-                  `${hot.map((m) => `${nameOf(m.id, m.name)} at ${m.temp.toFixed(0)} °C`).join(', ')}: critical temperature. Check the airflow, or lower its tier in Overclock.`,
+                  `${hot.map((m) => `${nameOf(m.id, m.name)} à ${m.temp.toFixed(0)} °C`).join(', ')} : température critique. Vérifie la ventilation, ou baisse son palier.`,
+                  `${hot.map((m) => `${nameOf(m.id, m.name)} at ${m.temp.toFixed(0)} °C`).join(', ')}: critical temperature. Check the airflow, or lower its tier.`,
                 )}
               </span>
+              <Link href={`/overclock?miner=${encodeURIComponent(hot[0].id)}`} className={actionClass}>
+                {t('Baisser son palier', 'Lower its tier')}
+              </Link>
             </p>
           )}
           {poolDown.length > 0 && (
             <p className={lineClass}>
-              <ServerCrash className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
-              <span>
+              <span className={tagWarn}>{t('POOL', 'POOL')}</span>
+              <span className={textClass}>
                 {t(`${list(poolDown)} : pool injoignable. Panne du pool, DNS ou réseau local.`, `${list(poolDown)}: pool unreachable. Pool outage, DNS or local network.`)}
               </span>
+              <Link href="/pools" className={actionClass}>{t('Voir les pools', 'Open pools')}</Link>
             </p>
           )}
           {chips.length > 0 && (
             <p className={lineClass}>
-              <Cpu className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
-              <span>
+              <span className={tagWarn}>{t('PUCES', 'CHIPS')}</span>
+              {/* Liens en inline-block : sur telephone, deux liens insecables
+                  colles debordaient de la carte. */}
+              <span className={textClass}>
                 {t(
                   `${chips.map((m) => `${nameOf(m.id, m.name)} (${m.trouble.label[0]})`).join(', ')} : puces en difficulté. Baisser le réglage d’un cran, ou vérifier l’alimentation et le refroidissement, règle en général le problème. `,
                   `${chips.map((m) => `${nameOf(m.id, m.name)} (${m.trouble.label[1]})`).join(', ')}: chips in trouble. One tuning step down, or checking the power supply and cooling, usually fixes it. `,
@@ -663,7 +678,7 @@ function AttentionBanner({
                   <Link
                     key={m.id}
                     href={m.trouble.kind === 'weak' ? `/miners/${encodeURIComponent(m.id)}` : `/overclock?miner=${encodeURIComponent(m.id)}`}
-                    className="focus-ring mr-3 whitespace-nowrap underline underline-offset-2 text-slate-200 hover:text-white"
+                    className="focus-ring mr-3 inline-block whitespace-nowrap underline underline-offset-2 text-slate-200 hover:text-white"
                   >
                     {m.trouble.kind === 'weak'
                       ? t(`Voir les puces${chips.length > 1 ? ` de ${nameOf(m.id, m.name)}` : ''}`, `See the chips${chips.length > 1 ? ` of ${nameOf(m.id, m.name)}` : ''}`)
@@ -675,28 +690,17 @@ function AttentionBanner({
           )}
           {redDayIdle && (
             <p className={lineClass}>
-              <CalendarX className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
-              <span>
+              <span className={tagWarn}>{t('TARIF', 'TARIFF')}</span>
+              <span className={textClass}>
                 {t(
-                  'Ton tarif « Tempo — arrêt les jours rouges » suppose que la flotte s’arrête ces jours-là, mais la veille Tempo est désactivée : de novembre à mars, elle minerait au prix rouge (jusqu’à €0.73/kWh). ',
-                  'Your “Tempo — paused on red days” tariff assumes the fleet stops on those days, but Tempo idle is off: from November to March it would mine at the red price (up to €0.73/kWh). ',
+                  'Ton tarif « Tempo — arrêt les jours rouges » suppose que la flotte s’arrête ces jours-là, mais la veille Tempo est désactivée : de novembre à mars, elle minerait au prix rouge (jusqu’à €0.73/kWh).',
+                  'Your “Tempo — paused on red days” tariff assumes the fleet stops on those days, but Tempo idle is off: from November to March it would mine at the red price (up to €0.73/kWh).',
                 )}
-                <Link href="/automation" className="focus-ring underline underline-offset-2 text-slate-200 hover:text-white">
-                  {t('L’activer dans Automatisation', 'Turn it on in Automation')} →
-                </Link>
               </span>
+              <Link href="/automation" className={actionClass}>{t('Activer la veille Tempo', 'Turn on Tempo idle')}</Link>
             </p>
           )}
         </div>
-        {minersInvolved && (
-          <button
-            type="button"
-            onClick={onShow}
-            className="focus-ring self-center inline-flex items-center gap-1 px-3 py-1.5 rounded border border-white/10 text-[12.5px] text-slate-200 hover:bg-white/[0.05] transition-colors"
-          >
-            {t('Voir les mineurs concernés', 'Show affected miners')} →
-          </button>
-        )}
       </div>
     </section>
   );
@@ -1685,7 +1689,7 @@ export default function DashboardPage() {
                     <span className="font-sans font-medium text-slate-200 truncate">{nameOf(miner.id, miner.name)}</span>
                     {miner.group && !activeGroup && <span className="text-[11px] text-slate-500 truncate">{miner.group}</span>}
                     {!miner.online && (
-                      <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20 shrink-0">{t('PANNE', 'DOWN')}</span>
+                      <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20 shrink-0">{t('HORS LIGNE', 'OFFLINE')}</span>
                     )}
                     <ChipBadge miner={miner} />
                     <FirmwareBadge status={firmwareStatuses[miner.id]} compact href={`/miners/${encodeURIComponent(miner.id)}?firmware=1`} />
@@ -1877,7 +1881,7 @@ export default function DashboardPage() {
                           <div className={`font-medium font-sans flex items-center gap-2 ${miner.online ? 'text-slate-200' : ''}`}>
                             {nameOf(miner.id, miner.name)}
                             {!miner.online && (
-                              <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20">{t('PANNE', 'DOWN')}</span>
+                              <span className="bg-rose-500/10 text-rose-500 text-[11px] px-1 rounded border border-rose-500/20">{t('HORS LIGNE', 'OFFLINE')}</span>
                             )}
                             <ChipBadge miner={miner} />
                             <FirmwareBadge status={firmwareStatuses[miner.id]} compact href={`/miners/${encodeURIComponent(miner.id)}?firmware=1`} />
@@ -1893,6 +1897,14 @@ export default function DashboardPage() {
                                 {/* Le vrai logo de la monnaie minée : Bitcoin ou Bitcoin Cash. */}
                                 {miner.poolUrl && <CoinLogo coin={coinOfPool(miner.poolUrl)} size={13} />}
                                 {miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}
+                              </span>
+                            ) : !miner.online ? (
+                              // Hors ligne : c'est le mineur qui ne repond plus, pas
+                              // son pool. On date sa derniere mesure.
+                              <span>
+                                {miner.latest?.ts
+                                  ? t(`dernière mesure ${clockLabel(miner.latest.ts, lang, new Date(miner.latest.ts).toDateString() !== new Date(measuredAt || miner.latest.ts).toDateString())}`, `last reading ${clockLabel(miner.latest.ts, lang, new Date(miner.latest.ts).toDateString() !== new Date(measuredAt || miner.latest.ts).toDateString())}`)
+                                  : t('jamais mesuré', 'never measured')}
                               </span>
                             ) : (
                               <span className="text-rose-400">{t('pool injoignable', 'pool unreachable')}</span>

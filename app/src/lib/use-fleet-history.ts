@@ -90,7 +90,9 @@ export function eventLabel(event: HistoryEvent, t: (fr: string, en: string) => s
   ].join(' · ');
   switch (event.kind) {
     case 'tuning':
-      return `${t('Réglage', 'Tuning')} · ${who}${values ? ` (${values})` : ''}`;
+      // Pour plusieurs mineurs, la liste de toutes leurs valeurs (« 300 MHz ·
+      // 490 MHz · 495 MHz… ») etait illisible : on ne la garde que pour un seul.
+      return `${t('Réglage', 'Tuning')} · ${who}${values && count === 1 ? ` (${values})` : ''}`;
     case 'power':
       return `${t('Veille ou reprise', 'Idle or resume')} · ${who}`;
     case 'reboot':

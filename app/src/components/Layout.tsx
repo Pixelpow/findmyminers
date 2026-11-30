@@ -17,7 +17,10 @@ import {
   ShoppingCart,
   Thermometer,
   Plus,
+  Sun,
+  Moon,
 } from 'lucide-react';
+import { useTheme } from '@/lib/theme';
 import { buildFleetRecommendations, type AdvisorFleetMiner } from '@/lib/advisor';
 import { setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useLang } from '@/lib/i18n';
@@ -51,13 +54,13 @@ const NAV_ITEMS: NavItem[] = [
     hint: 'L’état de toute la flotte en un coup d’œil', hintEn: 'Your whole fleet at a glance' },
   { label: 'Températures', labelEn: 'Temperatures', href: '/temperatures', icon: Thermometer,
     hint: 'La chaleur de chaque mineur, tranche par tranche', hintEn: 'Each miner’s heat, slice by slice' },
-  { label: 'Overclock', labelEn: 'Overclock', href: '/overclock', icon: Gauge,
+  { label: 'Réglages', labelEn: 'Tuning', href: '/overclock', icon: Gauge,
     hint: 'Plus de hashrate ou moins de conso', hintEn: 'More hashrate or less power' },
   { label: 'Pools', labelEn: 'Pools', href: '/pools', icon: Droplet,
     hint: 'Où tes mineurs envoient leur travail', hintEn: 'Where your miners send their work' },
   { label: 'Automatisation', labelEn: 'Automation', href: '/automation', icon: CalendarClock,
     hint: 'Veille, redémarrage auto, plannings', hintEn: 'Idle, auto-reboot, schedules' },
-  { label: 'Suivi', labelEn: 'Activity', href: '/alerts', icon: Bell, alsoActive: ['/advisor', '/records'], badge: 'alerts',
+  { label: 'Journal', labelEn: 'Journal', href: '/alerts', icon: Bell, alsoActive: ['/advisor', '/records'], badge: 'alerts',
     hint: 'Alertes, conseils et records : ce qui s’est passé et quoi faire', hintEn: 'Alerts, advice and records: what happened and what to do' },
 ];
 
@@ -74,11 +77,11 @@ const PAGE_TITLES: Record<string, [string, string]> = {
   dashboard: ['Tableau de bord', 'Dashboard'],
   temperatures: ['Températures', 'Temperatures'],
   miners: ['Mineur', 'Miner'],
-  overclock: ['Overclock', 'Overclock'],
-  advisor: ['Suivi', 'Activity'],
+  overclock: ['Réglages', 'Tuning'],
+  advisor: ['Journal', 'Journal'],
   pools: ['Pools', 'Pools'],
-  records: ['Suivi', 'Activity'],
-  alerts: ['Suivi', 'Activity'],
+  records: ['Journal', 'Journal'],
+  alerts: ['Journal', 'Journal'],
   settings: ['Paramètres', 'Settings'],
   discover: ['Ajouter des mineurs', 'Add miners'],
   automation: ['Automatisation', 'Automation'],
@@ -96,6 +99,20 @@ type ProfitPayload = {
   config?: { elecCostEurKwh?: number; poolFeePct?: number; showProfitability?: boolean };
 };
 
+/**
+ * La marque : un F trace comme une regle graduee, dont le trait du haut
+ * s'acheve sur un bloc. Le bloc clignote doucement (voir .brand-block).
+ */
+function BrandMark({ size = 24 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" className="brand-mark shrink-0" aria-hidden="true">
+      <rect x="1" y="1" width="26" height="26" rx="5" fill="var(--text-strong)" />
+      <path d="M8.5 21.5V7.5H15M8.5 14.5H13" fill="none" stroke="var(--background-elevated)" strokeWidth="2.6" strokeLinecap="square" />
+      <rect className="brand-block" x="17" y="5" width="5.5" height="5.5" fill="var(--accent-mark, var(--accent))" />
+    </svg>
+  );
+}
+
 const fmtEur0 = (n?: number) =>
   n === undefined || Number.isNaN(n) ? '—' : `€${n.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 
@@ -109,6 +126,7 @@ const fmtDifficulty = (n?: number) => {
 export default function Layout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { t, lang } = useLang();
+  const { theme, setTheme } = useTheme();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const shortcutsDialog = useDialog<HTMLDivElement>(shortcutsOpen);
@@ -294,6 +312,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       {/* Persistent Left Sidebar */}
       <aside className={`shell-sidebar w-64 fixed flex flex-col left-0 top-0 bottom-0 bg-obsidian-900 border-r border-white/5 z-40 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobileNavOpen ? 'shell-open translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
         <div className="h-[72px] flex items-center px-6 border-b border-white/5 shrink-0">
+          {/* Themes Releve : la marque remplace la pioche (bascule en CSS). */}
+          <span className="brand-only"><BrandMark size={32} /></span>
           {/* Logo animé : pioche de mineur, glow pulsant + reflet balayant */}
           <div className="logo-mark w-9 h-9 rounded-lg relative overflow-hidden bg-obsidian-950 border border-btc-500/30 flex items-center justify-center shadow-[inset_0_1px_1px_color-mix(in srgb, var(--ink) 10%, transparent)] shrink-0">
             <div className="logo-sheen" />
@@ -451,10 +471,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 long), le nom se raccourcit plutot que de pousser l'heure hors
                 de l'ecran. */}
             <Link href="/dashboard" className="focus-ring flex items-center gap-2.5 min-w-0 rounded xl:justify-self-start">
-              <svg width="22" height="22" viewBox="0 0 24 24" className="shrink-0" aria-hidden="true">
-                <rect x="2" y="2" width="20" height="20" rx="5" fill="none" stroke="var(--accent)" strokeWidth="2" />
-                <path d="M6 15l4-4 3 3 5-6" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+              <BrandMark size={26} />
               <span className="text-[15px] font-semibold text-slate-100 truncate">FindMyMiners</span>
             </Link>
             <span className="hidden sm:block xl:hidden text-[13px] text-slate-400 truncate">{pageTitle}</span>
@@ -462,7 +479,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <nav className="hidden xl:flex xl:justify-self-center items-center gap-0.5 min-w-0" aria-label={t('Navigation principale', 'Main navigation')}>
               {NAV_ITEMS.map((item, index) => {
                 const active = isItemActive(item);
-                const badgeCount = item.badge === 'alerts' ? alertsBadge : 0;
+                // Le compteur d'alertes n'est affiche qu'une fois, a droite de
+                // la barre ; « Ajouter » vit dans l'en-tete de la flotte et
+                // dans le tiroir du menu.
                 return (
                   <Link
                     key={item.href}
@@ -472,21 +491,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                     className="topnav-link focus-ring inline-flex items-center gap-1.5"
                   >
                     {t(item.short ?? item.label, item.shortEn ?? item.labelEn)}
-                    {badgeCount > 0 && (
-                      <span className="min-w-4 h-4 px-1 rounded-full flex items-center justify-center text-[10px] font-bold bg-rose-500/20 text-rose-300">{badgeCount}</span>
-                    )}
                   </Link>
                 );
               })}
-              <Link
-                href={ADD_MINERS.href}
-                title={`${t(ADD_MINERS.hint, ADD_MINERS.hintEn)} · ${NAV_ITEMS.length + 1}`}
-                aria-current={addActive ? 'page' : undefined}
-                className="topnav-link topnav-add focus-ring inline-flex items-center gap-1 ml-3"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                {t(ADD_MINERS.short, ADD_MINERS.shortEn)}
-              </Link>
               <Link href="/settings" aria-current={router.pathname === '/settings' ? 'page' : undefined} className="topnav-link focus-ring">
                 {t('Paramètres', 'Settings')}
               </Link>
@@ -535,6 +542,18 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   title={t('Déconnexion', 'Log out')}
                 >
                   <LogOut className="w-4 h-4" />
+                </button>
+              )}
+              {/* Bascule clair / sombre du theme Releve. */}
+              {(theme === 'releve' || theme === 'releve-nuit') && (
+                <button
+                  type="button"
+                  onClick={() => setTheme(theme === 'releve' ? 'releve-nuit' : 'releve')}
+                  className="theme-toggle focus-ring p-1.5 rounded text-slate-400 hover:text-slate-100"
+                  aria-label={theme === 'releve' ? t('Passer en mode sombre', 'Switch to dark mode') : t('Passer en mode clair', 'Switch to light mode')}
+                  title={theme === 'releve' ? t('Mode sombre', 'Dark mode') : t('Mode clair', 'Light mode')}
+                >
+                  {theme === 'releve' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
                 </button>
               )}
               <span className="tabular-nums" title={t('Heure locale', 'Local time')}>{clock || '··:··'}</span>
