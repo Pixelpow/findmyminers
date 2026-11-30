@@ -43,6 +43,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!results) {
       return res.status(404).json({ error: 'Ce réglage est introuvable : il est peut-être trop ancien.' });
     }
+    // Annule a la main : le filet de reglage n'a plus rien a remettre.
+    const { clearTuningWatch } = await import('@/server/tuning-watch');
+    for (const result of results) if (result.ok) clearTuningWatch(orgId, result.minerId);
     // Le repere du reglage doit perdre son bouton « Annuler » tout de suite.
     invalidateFleetHistory(orgId);
     return res.status(200).json({ results });

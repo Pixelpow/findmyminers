@@ -76,7 +76,9 @@ export const MINER_MODELS: Record<MinerModelId, MinerModelSpec> = {
     chips: 1,
     stock: { freqMHz: 525, coreVoltageMV: 1150 },
     tiers: {
-      eco: { freqMHz: 490, coreVoltageMV: 1100 },
+      // Tension d'usine conservee : a 1100 mV, trois Gamma sur quatre ont
+      // remonte de 6 a 22 % d'erreurs de puce (mesure du 30 novembre 2026).
+      eco: { freqMHz: 490, coreVoltageMV: 1150 },
       balanced: { freqMHz: 525, coreVoltageMV: 1150 },
       turbo: { freqMHz: 575, coreVoltageMV: 1200 },
       extreme: { freqMHz: 625, coreVoltageMV: 1250 },
@@ -249,6 +251,27 @@ export function autotuneEstimateMinutes(spec: MinerModelSpec, goal: AutotuneGoal
 }
 
 /**
+ * Un Hammer qui n'est pas le THOR X1 (THOR P2 et suivants) : meme firmware,
+ * mais ni les memes puces en serie, ni les memes tensions. Un THOR P2 tourne a
+ * 728 MHz / 2252 mV ; le palier Eco du X1 (300 MHz / 920 mV) l'a fait tomber.
+ * Tant qu'il n'a pas sa fiche, l'appli ne regle ni sa frequence ni sa tension.
+ */
+export function isUnknownHammer(model?: string): boolean {
+  const compact = (model || '').toUpperCase().replace(/[\s_-]+/g, '');
+  return /THOR|HAMMER/.test(compact) && !/X1/.test(compact);
+}
+
+/** Pourquoi l'appli refuse de regler ce modele, ou null s'il est reglable. */
+export function tuningUnsupportedReason(model?: string): { fr: string; en: string } | null {
+  if (!isUnknownHammer(model)) return null;
+  const name = (model || 'Hammer').trim();
+  return {
+    fr: `Réglage refusé : le ${name} n’a pas de fiche dans FindMyMiners (seul le THOR X1 en a une). Règle sa fréquence et sa tension depuis sa propre interface.`,
+    en: `Tuning refused: the ${name} has no profile in FindMyMiners (only the THOR X1 has one). Set its frequency and voltage from its own interface.`,
+  };
+}
+
+/**
  * Reconnait le modele d'apres le nom de carte remonte par le firmware, la puce
  * et, a defaut, le nombre de puces. Null : modele inconnu (paliers par puce).
  */
@@ -258,6 +281,9 @@ export function detectMinerModel(opts: { model?: string; chipType?: string; chip
   const chip = (opts.chipType || '').toUpperCase();
   const bm1370 = !chip || chip.includes('BM1370');
 
+  // Avant tout le reste : un THOR P2 ne doit jamais heriter de la fiche du X1,
+  // ni par son nom, ni par sa puce, ni par son nombre de puces.
+  if (isUnknownHammer(opts.model)) return null;
   if (/THOR/.test(compact) && (!chip || chip.includes('BM1373'))) return MINER_MODELS['thor-x1'];
   if (chip.includes('BM1373')) return MINER_MODELS['thor-x1'];
   // Une autre puce (Supra BM1368, Ultra BM1366…) : pas de fiche.

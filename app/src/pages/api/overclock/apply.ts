@@ -15,6 +15,7 @@ import { chipFamilyFor } from '@/server/hardware-limits';
 import { TIER_ORDER, type OcTier, resolveProfile, TIER_META } from '@/lib/overclock';
 import { newBatchId, recordApply, settingsBefore } from '@/server/overclock-undo';
 import { isAutotuning } from '@/server/autotune';
+import { clearTuningWatch, watchTuning } from '@/server/tuning-watch';
 
 const MAX_MINERS = 100;
 
@@ -89,6 +90,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         watchOverclock(orgId, minerId, custom ? (custom.freqMHz > factoryMHz ? 'custom' : 'balanced') : tier);
       }
       const undoable = await recordApply({ orgId, miner, batch, before, outcome, label }).catch(() => false);
+      // Un quart d'heure de surveillance : mineur qui tombe ou puces qui
+      // decrochent, et il retrouve ses valeurs d'avant (server/tuning-watch).
+      if (undoable) {
+        watchTuning(orgId, minerId, {
+          batch,
+          labelFr: tier ? TIER_META[tier].label : 'manuel',
+          labelEn: label,
+          rebootsOnChange: miner.protocol === 'thoros',
+        });
+      } else if (outcome.ok) {
+        clearTuningWatch(orgId, minerId);
+      }
       return { minerId, name: miner.name, ...outcome, ...(undoable ? { batch } : {}) };
     }));
 

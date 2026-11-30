@@ -20,6 +20,7 @@ import { pollMiner, getDriverForMiner, type PollResult } from '@/server/drivers'
 import { ensureMinerProtocols } from '@/server/detect-protocols';
 import { enforceOcSchedule, activeTierForSchedule } from '@/server/overclock-scheduler';
 import { enforceOverclockGuard } from '@/server/overclock-guard';
+import { enforceTuningWatch, type TuningWatchState } from '@/server/tuning-watch';
 import { enforceMinerPower, desiredMode, type PowerRestorePoint } from '@/server/miner-power';
 import { tempoWantsIdle } from '@/server/tempo';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
@@ -545,6 +546,14 @@ async function buildFleetPayload(orgId: string) {
         : m.latest?.tempMax || m.latest?.tempAvg;
     }
     void enforceOverclockGuard({ orgId, miners: untunedMiners, tempMaxByMiner: tempByMiner, chipByMiner, alerts: config.alerts });
+  }
+
+  // Filet apres un reglage : mineur tombe ou puces qui decrochent, et il
+  // retrouve ses valeurs d'avant.
+  {
+    const stateByMiner: Record<string, TuningWatchState | undefined> = {};
+    for (const m of fleet) stateByMiner[m.id] = { online: m.online, errorRatePct: m.online ? m.chips?.errorRatePct : undefined };
+    void enforceTuningWatch({ orgId, miners: untunedMiners, stateByMiner, alerts: config.alerts });
   }
 
   // Veille et arret programmes. Le mode vacances prend la main sur tout.

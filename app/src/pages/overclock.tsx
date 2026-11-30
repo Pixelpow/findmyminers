@@ -30,7 +30,7 @@ import {
   clamp,
   type OcTier,
 } from '@/lib/overclock';
-import { MINER_MODELS, MODEL_ORDER, detectMinerModel, type MinerModelSpec } from '@/lib/miner-models';
+import { MINER_MODELS, MODEL_ORDER, detectMinerModel, isUnknownHammer, type MinerModelSpec } from '@/lib/miner-models';
 import AutotunePanel, { autotuneBlocker, useAutotuneJobs } from '@/components/AutotunePanel';
 import type { AutotuneJobView } from '@/server/autotune';
 
@@ -59,6 +59,9 @@ type FleetData = {
 
 /** Le mineur peut-il être piloté en overclock (freq/volt) ou via workmode ? */
 function ocSupport(m: FleetMiner): 'freqvolt' | 'mode' | 'none' {
+  // Modèle sans fiche (THOR P2…) : le serveur refuse de le régler, la page ne
+  // le propose donc pas.
+  if (isUnknownHammer(m.model)) return 'none';
   const caps = m.capabilities || [];
   if (caps.includes('frequency') && caps.includes('voltage')) return 'freqvolt';
   if (caps.includes('mode')) return 'mode';
@@ -78,6 +81,8 @@ export default function OverclockPage() {
   );
 
   const miners = useMemo(() => (fleetData?.fleet || []).filter((m) => ocSupport(m) !== 'none'), [fleetData]);
+  /** Mineurs laissés hors de la page faute de fiche, pour le dire. */
+  const unsupportedMiners = useMemo(() => (fleetData?.fleet || []).filter((m) => isUnknownHammer(m.model)), [fleetData]);
   // Cinq « Bitaxe » ne se distinguent pas : « Bitaxe .71 », comme au tableau de bord.
   const names = useMemo(() => distinctNames(fleetData?.fleet || []), [fleetData]);
   const nameOf = (m: FleetMiner) => names.get(m.id) ?? m.name;
@@ -350,6 +355,15 @@ export default function OverclockPage() {
               <h3 className="text-sm font-semibold text-slate-200">{t('Mes mineurs', 'My miners')}</h3>
               <span className="text-xs text-slate-500">{t('réglage actuel face à l’usine de chaque modèle', 'current settings against each model’s stock')}</span>
             </div>
+            {unsupportedMiners.length > 0 && (
+              <p className="mb-4 text-[12.5px] text-amber-300/90">
+                {unsupportedMiners.map((m) => nameOf(m)).join(', ')}{' '}
+                {t(
+                  ': pas de fiche pour ce modèle, FindMyMiners ne touche ni à sa fréquence ni à sa tension. Règle-le depuis sa propre interface.',
+                  ': no profile for this model, FindMyMiners leaves its frequency and voltage alone. Tune it from its own interface.',
+                )}
+              </p>
+            )}
             <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
               {freqVoltMiners.map((m) => (
                 <MinerTuneCard

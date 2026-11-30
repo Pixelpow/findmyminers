@@ -22,6 +22,7 @@ import {
   detectChipFamily,
   type ChipFamily,
 } from '@/lib/overclock';
+import { tuningUnsupportedReason } from '@/lib/miner-models';
 
 /** Valeur de commande hors de la plage sure : refusee, rien n'est envoye. */
 export class UnsafeHardwareValueError extends Error {}
@@ -81,6 +82,13 @@ export function checkHardwareValue(args: {
 }): string | undefined {
   const { miner, orgId, action, value } = args;
   const number = Number(value);
+
+  // Modele sans fiche (THOR P2…) : aucune frequence ni tension ne part, d'ou
+  // qu'elle vienne (palier, planning, veille, reglage manuel, annulation).
+  if (action === 'frequency' || action === 'voltage') {
+    const unsupported = tuningUnsupportedReason(miner.model);
+    if (unsupported) throw new UnsafeHardwareValueError(unsupported.fr);
+  }
 
   switch (action) {
     case 'frequency': {

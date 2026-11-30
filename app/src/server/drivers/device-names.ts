@@ -29,6 +29,7 @@ const KNOWN_DEVICES: [RegExp, string][] = [
   [/bitaxe/i, 'Bitaxe'],
   // Hammer
   [/thor\s*x1/i, 'THOR X1'],
+  [/thor\s*p2/i, 'THOR P2'],
   [/thor/i, 'THOR'],
   [/hammer/i, 'Hammer'],
   // Other open-source miners

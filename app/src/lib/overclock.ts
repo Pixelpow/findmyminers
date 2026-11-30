@@ -189,7 +189,9 @@ const PROFILES: Record<ChipFamily, Record<OcTier, OcProfile>> = {
     extreme: { freqMHz: 455, coreVoltageMV: 1000, perChipTHs: 2.70, perChipW: 29.7 },
   },
   BM1370: {
-    eco: { freqMHz: 490, coreVoltageMV: 1100, perChipTHs: 0.98, perChipW: 12 },
+    // Eco garde la tension d'usine : a 490 MHz / 1100 mV, trois Gamma sur
+    // quatre ont remonte de 6 a 22 % d'erreurs de puce (30 novembre 2026).
+    eco: { freqMHz: 490, coreVoltageMV: 1150, perChipTHs: 0.98, perChipW: 13 },
     balanced: { freqMHz: 525, coreVoltageMV: 1150, perChipTHs: 1.07, perChipW: 15 },
     turbo: { freqMHz: 600, coreVoltageMV: 1200, perChipTHs: 1.27, perChipW: 17 },
     extreme: { freqMHz: 750, coreVoltageMV: 1250, perChipTHs: 1.55, perChipW: 22 },
@@ -261,7 +263,9 @@ export function detectChipFamily(opts: { chipType?: string; model?: string }): C
   if (/BM1366/.test(hay)) return 'BM1366';
   if (/BM1397/.test(hay)) return 'BM1397';
   // Repli par nom de carte si la puce n'est pas exposée.
-  if (/GAMMA|NERDQ?AXE\+\+|NERDOCTAXE|\bDUO\b|\bGT\b|\b60[12]\b|\b8\d{2}\b/.test(hay)) return 'BM1370';
+  // « NerdQX » manquait : sans puce declaree (mineur hors ligne), il tombait
+  // sur les paliers generiques (500 MHz en « usine » au lieu de 600).
+  if (/GAMMA|NERDQ?AXE\+\+|NERDQX|NERDOCTAXE|\bDUO\b|\bGT\b|\b60[12]\b|\b8\d{2}\b/.test(hay)) return 'BM1370';
   if (/THOR/.test(hay)) return 'BM1373';
   if (/SUPRA/.test(hay)) return 'BM1368';
   if (/ULTRA/.test(hay)) return 'BM1366';
