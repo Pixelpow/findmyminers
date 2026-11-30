@@ -9,6 +9,7 @@ import { detectChipFamily, implausibleSettings, resolveProfile, CHIP_MAX_VOLTAGE
 import { MINER_MODELS } from '@/lib/miner-models';
 import { distinctNames } from '@/lib/miner-names';
 import { catalogEntryFor, detectCoin } from '@/lib/coins';
+import { buildFleetRecommendations, getEfficiencyWatchlist, isMeantToMine } from '@/lib/advisor';
 import { compareVersions, normaliseVersion } from '@/lib/version';
 import { base32Decode, base32Encode, totpCode, totpStep, verifyTotp } from '@/lib/totp';
 import {
@@ -22,6 +23,22 @@ import {
 } from '@/lib/tuning-judge';
 
 const MIN = 60_000;
+
+test('conseils : un mineur en veille n’est ni en panne ni en baisse', () => {
+  const idle = (id: string, online: boolean) => ({ id, name: 'Bitaxe', ip: `192.168.1.${id}`, online, powerMode: 'idle', latest: { hashrateTHs: 0 }, stats: { avgHashrate24h: 1, healthScore: 90 } });
+  const veille = buildFleetRecommendations([idle('71', true), idle('89', true), idle('42', false)], 3, (fr) => fr);
+  // Il ne reste que le message « tout va bien » : ni panne, ni baisse.
+  assert.deepEqual(veille.filter((item) => /^(offline|hashrate)-/.test(item.id)), [], 'ni panne ni baisse pour une flotte en veille');
+  assert.deepEqual(getEfficiencyWatchlist([idle('71', true)]), []);
+  // Les memes mineurs, censes miner : la baisse et la panne sont signalees, avec des noms distincts.
+  const mining = (id: string, online: boolean) => ({ ...idle(id, online), powerMode: 'mining' });
+  const actif = buildFleetRecommendations([mining('71', true), mining('89', false), mining('42', false)], 3, (fr) => fr);
+  assert.ok(actif.some((item) => item.id === 'hashrate-71' && item.title.includes('Bitaxe .71')));
+  const panne = actif.find((item) => item.id.startsWith('offline-'));
+  assert.ok(panne && panne.title.includes('2 mineurs') && panne.title.includes('Bitaxe .89') && panne.title.includes('Bitaxe .42'));
+  assert.equal(isMeantToMine({ miningPaused: true }), false);
+  assert.equal(isMeantToMine({}), true);
+});
 
 test('versions : la plus récente est reconnue', () => {
   assert.ok(compareVersions('0.2.0', '0.1.0') > 0);

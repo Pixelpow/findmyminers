@@ -109,7 +109,11 @@ export default function RecordPanels() {
   }, []);
 
   const globalRecord = records?.globalRecord;
-  const topMiner = records?.topMiners?.[0] || null;
+  // Un mineur retire puis rajoute garde deux fiches pour le meme record : on
+  // n'en montre qu'une par nom et par valeur.
+  const topMiners = (records?.topMiners || []).filter((miner, index, all) =>
+    all.findIndex((other) => other.minerName === miner.minerName && other.bestDiff === miner.bestDiff) === index);
+  const topMiner = topMiners[0] || null;
   const topAccount = records?.topAccounts?.[0] || null;
 
   return (
@@ -123,8 +127,10 @@ export default function RecordPanels() {
           <div className="num-hero text-gold-400 glow-gold">{formatDiff(globalRecord?.bestDiff)}</div>
           <div className="text-[11px] font-mono text-slate-500 mt-2 truncate">
             {globalRecord?.bestDiffMinerName
-              ? `${globalRecord.bestDiffMinerName} · ${globalRecord.bestDiffAccountKey || t('compte inconnu', 'unknown account')}`
-              : t('En attente du premier share exceptionnel', 'Waiting for the first standout share')}
+              ? [globalRecord.bestDiffMinerName, globalRecord.bestDiffAccountKey].filter(Boolean).join(' · ')
+              : (globalRecord?.bestDiff ?? 0) > 0
+                ? t('Meilleure part jamais trouvée par la flotte', 'Best share ever found by the fleet')
+                : t('Aucune part enregistrée pour l’instant', 'No share recorded yet')}
           </div>
         </div>
 
@@ -150,10 +156,10 @@ export default function RecordPanels() {
 
         <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
           <div className="kicker mb-3 flex items-center gap-2">
-            <Activity className="w-3.5 h-3.5 text-btc-500" /> {t('Mises à jour récentes', 'Recent updates')}
+            <Activity className="w-3.5 h-3.5 text-btc-500" /> {t('Derniers records', 'Latest records')}
           </div>
           <div className="num-hero">{records?.recentAccountRecords?.length || 0}</div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Actualisé toutes les 20 secondes', 'Refreshed every 20 seconds')}</div>
+          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('records de compte listés plus bas', 'account records listed below')}</div>
         </div>
       </section>
 
@@ -174,7 +180,7 @@ export default function RecordPanels() {
                 </Link>
               </div>
             )}
-            {(records?.topMiners || []).map((miner, index) => (
+            {topMiners.map((miner, index) => (
               <button
                 key={miner.minerId}
                 type="button"
@@ -185,7 +191,7 @@ export default function RecordPanels() {
                 <div className="min-w-0 flex-1">
                   <div className="text-sm text-slate-200 font-medium font-sans truncate">{miner.minerName}</div>
                   <div className="text-[11px] text-slate-500 font-mono truncate">
-                    {miner.bestDiffAccountKey || t('compte inconnu', 'unknown account')} · {formatDate(miner.bestDiffAt)}
+                    {[miner.bestDiffAccountKey, formatDate(miner.bestDiffAt)].filter(Boolean).join(' · ')}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">

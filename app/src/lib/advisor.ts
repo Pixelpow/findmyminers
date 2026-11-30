@@ -1,9 +1,15 @@
 import { TEMP_CRIT_C } from '@/lib/temperature';
+import { distinctNames } from '@/lib/miner-names';
 
 export type AdvisorFleetMiner = {
   id: string;
   name: string;
+  ip?: string;
   online: boolean;
+  /** « mining », ou une veille / un arret voulus (planning, Tempo, a la main). */
+  powerMode?: string;
+  /** Puce en pause (AxeOS 2.15+). */
+  miningPaused?: boolean;
   poolUrl?: string;
   /** Le pool voit-il cette machine ? null quand il n'expose rien. */
   seenByPool?: boolean | null;
@@ -35,6 +41,15 @@ export type AdvisorRecommendation = {
 
 export { fmtCompact } from '@/lib/format';
 
+/**
+ * Ce mineur est-il cense miner ? En veille ou a l'arret (planning, Tempo, a
+ * la main), son hashrate a zero et son silence sont voulus : ni panne, ni
+ * baisse a signaler.
+ */
+export function isMeantToMine(miner: Pick<AdvisorFleetMiner, 'powerMode' | 'miningPaused'>): boolean {
+  return (miner.powerMode ?? 'mining') === 'mining' && !miner.miningPaused;
+}
+
 /** `t(fr, en)` — par défaut anglais (utilisé par Layout qui ne sert que le compteur). */
 type Translate = (fr: string, en: string) => string;
 
@@ -44,6 +59,9 @@ export function buildFleetRecommendations(
   t: Translate = (_fr, en) => en,
 ): AdvisorRecommendation[] {
   const items: AdvisorRecommendation[] = [];
+  // Quatre « Bitaxe » : chacun prend son nom distinct (« Bitaxe .71 »).
+  const names = distinctNames(fleet);
+  fleet = fleet.map((miner) => ({ ...miner, name: names.get(miner.id) ?? miner.name }));
 
   // Un mineur qui tourne mais dont le pool ne recoit rien : mauvaise adresse,
   // worker qui pointe ailleurs, shares rejetees en silence. La machine a l'air
@@ -84,7 +102,7 @@ export function buildFleetRecommendations(
   }
 
   const weakestMiner = fleet
-    .filter((miner) => miner.online && (miner.stats?.avgHashrate24h || 0) > 0)
+    .filter((miner) => miner.online && isMeantToMine(miner) && (miner.stats?.avgHashrate24h || 0) > 0)
     .sort((left, right) => {
       const leftRatio = (left.latest?.hashrateTHs || 0) / Math.max(1, left.stats?.avgHashrate24h || 1);
       const rightRatio = (right.latest?.hashrateTHs || 0) / Math.max(1, right.stats?.avgHashrate24h || 1);
@@ -107,12 +125,16 @@ export function buildFleetRecommendations(
     }
   }
 
-  const offlineMiner = fleet.find((miner) => !miner.online);
+  // Hors ligne : seulement ceux qui devraient miner, et tous a la fois.
+  const offline = fleet.filter((miner) => !miner.online && isMeantToMine(miner));
+  const offlineMiner = offline[0];
   if (offlineMiner) {
     items.push({
       id: `offline-${offlineMiner.id}`,
       severity: 'warning',
-      title: `${offlineMiner.name} ${t('est hors ligne', 'is offline')}`,
+      title: offline.length > 1
+        ? t(`${offline.length} mineurs sont hors ligne : ${offline.map((miner) => miner.name).join(', ')}`, `${offline.length} miners are offline: ${offline.map((miner) => miner.name).join(', ')}`)
+        : `${offlineMiner.name} ${t('est hors ligne', 'is offline')}`,
       detail: t(
         'Vérifie la connectivité, l’alimentation ou la carte de contrôle avant que l’uptime ne se dégrade davantage.',
         'Check connectivity, power supply or the control board before uptime degrades further.',
@@ -177,7 +199,7 @@ export function getThermalWatchlist(fleet: AdvisorFleetMiner[]) {
 
 export function getEfficiencyWatchlist(fleet: AdvisorFleetMiner[]) {
   return [...fleet]
-    .filter((miner) => miner.online && (miner.stats?.avgHashrate24h || 0) > 0)
+    .filter((miner) => miner.online && isMeantToMine(miner) && (miner.stats?.avgHashrate24h || 0) > 0)
     .map((miner) => ({
       miner,
       ratio: (miner.latest?.hashrateTHs || 0) / Math.max(1, miner.stats?.avgHashrate24h || 1),

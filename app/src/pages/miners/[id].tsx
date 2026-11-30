@@ -991,7 +991,7 @@ function MinerDetail({ id }: { id: string }) {
             { id: 'overview', label: t('Vue d’ensemble', 'Overview') },
             { id: 'controls', label: t('Pilotage', 'Controls') },
             { id: 'journal', label: t('Journal', 'Log') },
-            { id: 'settings', label: t('Réglages', 'Settings') },
+            { id: 'settings', label: t('Nom et options', 'Name and options') },
           ]}
         />
 
