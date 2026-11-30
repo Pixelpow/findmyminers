@@ -27,6 +27,7 @@ import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actio
 import { appendMinerEvent } from '@/server/event-history';
 import { rememberChipType } from '@/server/hardware-limits';
 import { catalogEntryFor, detectCoin, type Coin } from '@/lib/coins';
+import { remoteFleetFor } from '@/server/agent-link';
 import { fetchPoolWorkersFrom, poolApisForFleet, poolSightings, poolApiForHost, poolApiAnswered } from '@/server/pool-workers';
 import { isAutotuneTesting, isAutotuning, maybeStartScheduledAutotune, tickAutotune } from '@/server/autotune';
 import { reconcileMinerIdentity } from '@/server/miner-identity';
@@ -54,6 +55,14 @@ const fleetInFlight = new Map<string, Promise<FleetPayload>>();
  * `maxAgeMs`. Les appels simultanes partagent un seul poll.
  */
 export async function getFleetPayload(orgId: string, options: { maxAgeMs?: number } = {}): Promise<FleetPayload> {
+  // Serveur central : la flotte d'une organisation reliee est celle que son
+  // appli de la maison vient d'envoyer. Le serveur ne contacte aucun mineur.
+  const remote = remoteFleetFor(orgId);
+  if (remote) {
+    const payload = remote as unknown as FleetPayload;
+    fleetCache.set(orgId, { ts: Date.now(), payload });
+    return payload;
+  }
   const maxAgeMs = options.maxAgeMs ?? FLEET_CACHE_TTL_MS;
   const cached = fleetCache.get(orgId);
   if (cached && Date.now() - cached.ts < maxAgeMs) return cached.payload;

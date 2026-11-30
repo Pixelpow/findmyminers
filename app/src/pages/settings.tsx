@@ -11,6 +11,7 @@ import PageTabs from '@/components/PageTabs';
 import { THEMES, useTheme } from '@/lib/theme';
 import { SettingSection, Switch, SaveBar, Hint } from '@/components/ui';
 import { TEMP_CRIT_C } from '@/lib/temperature';
+import RemoteAccessPanel from '@/components/RemoteAccessPanel';
 
 /** Canaux et seuils d'alerte tels qu'édités dans l'onglet Notifications. */
 type AlertsForm = {
@@ -578,6 +579,8 @@ export default function SettingsPage() {
                 </div>
               }
             />
+
+            <RemoteAccessPanel />
 
             <SettingSection
               icon={Download}

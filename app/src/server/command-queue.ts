@@ -33,6 +33,8 @@ export type QueuedCommand = {
   protocol: string;
   action: string;
   value?: string;
+  /** Heure de la demande : un ordre trop vieux n'est plus transmis ni execute. */
+  createdAt: number;
 };
 
 /** Queue a control command for an agent-managed miner. Returns the command id. */
@@ -73,6 +75,7 @@ function toQueued(row: AgentCommandRow): QueuedCommand {
     protocol: row.protocol,
     action: row.action,
     value: row.value ?? undefined,
+    createdAt: row.created_at,
   };
 }
 

@@ -17,6 +17,8 @@ import { readDashboardConfig } from '@/server/miner-config';
 import { getFleetPayload } from '@/server/fleet-service';
 import { evaluateFleetAlerts } from '@/server/alerts';
 import { maybeRunNightlyBackup } from '@/server/backup';
+import { orgHasAgent } from '@/server/agent-link';
+import { pushToCloud } from '@/server/cloud-link';
 
 const LOOP_INTERVAL_MS = 20_000;
 const FIRST_RUN_DELAY_MS = 5_000;
@@ -28,10 +30,16 @@ type LoopGlobal = typeof globalThis & { __findMyMinersLoop?: NodeJS.Timeout; __f
 async function runCycle(): Promise<void> {
   for (const orgId of await listOrgIdsForBackground()) {
     try {
+      // Serveur central : une organisation reliee est surveillee par son
+      // appli de la maison, qui envoie deja ses propres alertes.
+      if (process.env.LOCAL_MODE !== '1' && orgHasAgent(orgId)) continue;
       const config = await readDashboardConfig(orgId);
       if (!config.miners.some((miner) => miner.enabled)) continue;
       const payload = await getFleetPayload(orgId, { maxAgeMs: REUSE_POLL_MAX_AGE_MS });
       await evaluateFleetAlerts(orgId, config, payload.fleet);
+      // Appli de la maison reliee a un compte : elle envoie l'etat de la
+      // flotte au serveur central et execute les ordres autorises.
+      if (process.env.LOCAL_MODE === '1') await pushToCloud(orgId, config, payload);
     } catch (error) {
       console.error(`[boucle] ${orgId} : ${(error as Error).message}`);
     }

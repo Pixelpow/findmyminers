@@ -5,6 +5,7 @@
  * is agent-managed and unreachable from the server — queues it for the on-prem
  * agent to execute. Every action is recorded in the event history.
  */
+import { remoteControlBlocker } from '@/server/agent-link';
 import { controlMiner, isActionSupported, getDriverForMiner, type DriverActionName } from '@/server/drivers';
 import type { MinerNode } from '@/server/miner-config';
 import { appendMinerEvent } from '@/server/event-history';
@@ -97,6 +98,10 @@ export async function executeMinerAction(args: {
   // Agent-managed miners: queue the command for the on-prem agent instead of
   // trying (and failing) to reach the LAN directly from the server.
   if (miner.managedBy === 'agent') {
+    // Rien n'est mis en attente si l'appli de la maison est muette, ou si
+    // elle n'a pas autorise le pilotage a distance : c'est elle qui decide.
+    const blocker = remoteControlBlocker(orgId);
+    if (blocker) throw new Error(blocker);
     const commandId = enqueueAgentCommand(orgId, miner, action, value);
     await appendMinerEvent({
       ts: Date.now(),
