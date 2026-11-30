@@ -1,0 +1,144 @@
+/**
+ * Tests des reglages : la partie du code qui peut abimer du materiel.
+ * Lancer avec `npm test`.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { detectMinerModel, isUnknownHammer, tuningUnsupportedReason } from '@/lib/miner-models';
+import { detectChipFamily, implausibleSettings, resolveProfile, CHIP_MAX_VOLTAGE, CHIP_MIN_VOLTAGE, CHIP_FREQ_RANGE, TIER_ORDER } from '@/lib/overclock';
+import { MINER_MODELS } from '@/lib/miner-models';
+import { distinctNames } from '@/lib/miner-names';
+import {
+  ERRORS_CONFIRM_MS,
+  GRACE_MS,
+  GRACE_REBOOT_MS,
+  OFFLINE_CONFIRM_MS,
+  TUNING_WATCH_MS,
+  judgeTuningWatch,
+  openTuningWatch,
+} from '@/lib/tuning-judge';
+
+const MIN = 60_000;
+
+test('un THOR P2 n’hérite jamais de la fiche du THOR X1', () => {
+  assert.equal(isUnknownHammer('THOR P2'), true);
+  assert.equal(detectMinerModel({ model: 'THOR P2' }), null);
+  // Ni par sa puce, ni par son nombre de puces.
+  assert.equal(detectMinerModel({ model: 'THOR P2', chipType: 'BM1373' }), null);
+  assert.equal(detectMinerModel({ model: 'THOR P2', chipCount: 1 }), null);
+  assert.ok(tuningUnsupportedReason('THOR P2'));
+});
+
+test('le THOR X1 garde sa fiche', () => {
+  assert.equal(isUnknownHammer('THOR X1'), false);
+  assert.equal(isUnknownHammer('Hammer THOR X1'), false);
+  assert.equal(detectMinerModel({ model: 'THOR X1' })?.id, 'thor-x1');
+  assert.equal(tuningUnsupportedReason('THOR X1'), null);
+});
+
+test('les modèles de la flotte sont reconnus', () => {
+  assert.equal(detectMinerModel({ model: 'Bitaxe', chipType: 'BM1370' })?.id, 'gamma');
+  assert.equal(detectMinerModel({ model: 'GammaGT' })?.id, 'gt');
+  assert.equal(detectMinerModel({ model: 'NerdQAxe++' })?.id, 'nerdqaxe-pp');
+  assert.equal(detectMinerModel({ model: 'NerdQX' })?.id, 'nerdqx');
+  assert.equal(detectMinerModel({ model: 'NerdOctaxe' })?.id, 'nerdoctaxe');
+  assert.equal(tuningUnsupportedReason('Bitaxe'), null);
+});
+
+test('le NerdQX est un BM1370 même sans puce déclarée', () => {
+  assert.equal(detectChipFamily({ model: 'NerdQX' }), 'BM1370');
+});
+
+test('des valeurs en cours invraisemblables bloquent le réglage', () => {
+  // Le THOR P2 pris pour un X1 : 728 MHz / 2252 mV pour une puce bornee a 1000 mV.
+  assert.ok(implausibleSettings('BM1373', { frequencyMHz: 728, coreVoltageMV: 2252 }));
+  assert.equal(implausibleSettings('BM1373', { frequencyMHz: 300, coreVoltageMV: 916 }), null);
+  assert.equal(implausibleSettings('BM1370', { frequencyMHz: 490, coreVoltageMV: 1100 }), null);
+  assert.equal(implausibleSettings('BM1370', { frequencyMHz: 700, coreVoltageMV: 1200 }), null);
+  // Sans mesure, on ne conclut rien.
+  assert.equal(implausibleSettings('BM1370', null), null);
+  assert.equal(implausibleSettings('BM1370', {}), null);
+});
+
+test('le palier Éco du Gamma garde la tension d’usine', () => {
+  const eco = resolveProfile('BM1370', 'eco', 'Bitaxe');
+  assert.deepEqual({ f: eco.freqMHz, v: eco.coreVoltageMV }, { f: 490, v: 1150 });
+});
+
+test('aucun palier d’aucune fiche ne sort des bornes de sa puce', () => {
+  for (const spec of Object.values(MINER_MODELS)) {
+    const range = CHIP_FREQ_RANGE[spec.chip];
+    for (const tier of TIER_ORDER) {
+      const point = spec.tiers[tier];
+      assert.ok(point.freqMHz >= range.min && point.freqMHz <= range.max, `${spec.label} ${tier} : ${point.freqMHz} MHz`);
+      assert.ok(point.coreVoltageMV >= CHIP_MIN_VOLTAGE[spec.chip] && point.coreVoltageMV <= CHIP_MAX_VOLTAGE[spec.chip], `${spec.label} ${tier} : ${point.coreVoltageMV} mV`);
+    }
+    // Les paliers montent : Eco <= Usine <= Turbo <= Extreme.
+    const freqs = TIER_ORDER.map((tier) => spec.tiers[tier].freqMHz);
+    assert.deepEqual(freqs, [...freqs].sort((a, b) => a - b), `${spec.label} : paliers dans le désordre`);
+  }
+});
+
+test('quatre « Bitaxe » prennent le dernier octet de leur adresse', () => {
+  const names = distinctNames([
+    { id: 'a', name: 'Bitaxe', ip: '192.168.1.71' },
+    { id: 'b', name: 'Bitaxe', ip: '192.168.1.89' },
+    { id: 'c', name: 'NerdQX', ip: '192.168.1.42' },
+  ]);
+  assert.equal(names.get('a'), 'Bitaxe .71');
+  assert.equal(names.get('b'), 'Bitaxe .89');
+  assert.equal(names.get('c'), 'NerdQX');
+});
+
+const open = (rebootsOnChange = false) => openTuningWatch({ batch: 'b1', labelFr: 'Éco', labelEn: 'Eco', rebootsOnChange }, 0);
+
+test('filet : rien pendant le délai de prise d’effet', () => {
+  const watch = open();
+  assert.equal(judgeTuningWatch(watch, { online: false }, GRACE_MS - 1).action, 'none');
+  // ThorOS redemarre a chaque reglage : son delai est plus long.
+  const thor = open(true);
+  assert.equal(judgeTuningWatch(thor, { online: false }, GRACE_REBOOT_MS - 1).action, 'none');
+});
+
+test('filet : un mineur tombé est signalé, puis remis à ses valeurs à son retour', () => {
+  const watch = open();
+  const t0 = GRACE_MS + 1;
+  assert.equal(judgeTuningWatch(watch, { online: false }, t0).action, 'none');
+  assert.equal(judgeTuningWatch(watch, { online: false }, t0 + OFFLINE_CONFIRM_MS).action, 'announce-offline');
+  // Toujours muet des heures plus tard : on attend, sans rien renvoyer.
+  assert.equal(judgeTuningWatch(watch, { online: false }, t0 + 5 * 60 * MIN).action, 'none');
+  const back = judgeTuningWatch(watch, { online: true }, t0 + 6 * 60 * MIN);
+  assert.deepEqual(back, { action: 'revert', reason: 'back-online' });
+});
+
+test('filet : un mineur tombé qui ne revient pas en 24 h est abandonné', () => {
+  const watch = open();
+  const t0 = GRACE_MS + 1;
+  judgeTuningWatch(watch, { online: false }, t0);
+  judgeTuningWatch(watch, { online: false }, t0 + OFFLINE_CONFIRM_MS);
+  assert.equal(judgeTuningWatch(watch, { online: false }, t0 + 25 * 60 * MIN).action, 'expire');
+});
+
+test('filet : des erreurs de puce qui durent font revenir en arrière', () => {
+  const watch = open();
+  const t0 = GRACE_MS + 1;
+  assert.equal(judgeTuningWatch(watch, { online: true, errorRatePct: 21 }, t0).action, 'none');
+  const verdict = judgeTuningWatch(watch, { online: true, errorRatePct: 22 }, t0 + ERRORS_CONFIRM_MS);
+  assert.equal(verdict.action, 'revert');
+  assert.equal(verdict.action === 'revert' && verdict.reason, 'errors');
+});
+
+test('filet : un pic d’erreurs isolé ne déclenche rien', () => {
+  const watch = open();
+  const t0 = GRACE_MS + 1;
+  judgeTuningWatch(watch, { online: true, errorRatePct: 30 }, t0);
+  // Retombe sous le seuil : le compteur repart de zero.
+  assert.equal(judgeTuningWatch(watch, { online: true, errorRatePct: 2 }, t0 + MIN).action, 'none');
+  assert.equal(judgeTuningWatch(watch, { online: true, errorRatePct: 30 }, t0 + ERRORS_CONFIRM_MS).action, 'none');
+});
+
+test('filet : un réglage qui tient se termine par un bilan', () => {
+  const watch = open();
+  assert.equal(judgeTuningWatch(watch, { online: true, errorRatePct: 0.4 }, GRACE_MS + 5 * MIN).action, 'none');
+  assert.equal(judgeTuningWatch(watch, { online: true, errorRatePct: 0.4 }, GRACE_MS + TUNING_WATCH_MS + 1).action, 'summary');
+});

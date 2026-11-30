@@ -85,9 +85,25 @@ export const THEMES: ThemeMeta[] = [
 
 const isThemeId = (value: unknown): value is ThemeId => THEMES.some((theme) => theme.id === value);
 
-type ThemeCtx = { theme: ThemeId; setTheme: (theme: ThemeId) => void };
+/**
+ * Mode automatique du theme Releve : clair le jour, sombre la nuit, d'apres le
+ * reglage du systeme (prefers-color-scheme). Actif tant que l'on n'a pas
+ * choisi un mode a la main ; « 0 » le coupe.
+ */
+export const THEME_AUTO_KEY = 'fmm_theme_auto';
+const isReleve = (theme: ThemeId) => theme === 'releve' || theme === 'releve-nuit';
+const DARK_QUERY = '(prefers-color-scheme: dark)';
 
-const Ctx = createContext<ThemeCtx>({ theme: DEFAULT_THEME, setTheme: () => {} });
+type ThemeCtx = {
+  theme: ThemeId;
+  /** Choix a la main : coupe le mode automatique. */
+  setTheme: (theme: ThemeId) => void;
+  /** Le theme Releve suit-il le systeme ? */
+  auto: boolean;
+  setAuto: (auto: boolean) => void;
+};
+
+const Ctx = createContext<ThemeCtx>({ theme: DEFAULT_THEME, setTheme: () => {}, auto: true, setAuto: () => {} });
 
 function applyToDocument(theme: ThemeId) {
   document.documentElement.setAttribute('data-theme', theme);
@@ -98,6 +114,7 @@ function applyToDocument(theme: ThemeId) {
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeId>(DEFAULT_THEME);
+  const [auto, setAutoState] = useState(true);
 
   useEffect(() => {
     // Le script de _document a déjà posé l'attribut : on s'aligne dessus.
@@ -106,15 +123,38 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     applyToDocument(resolved);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setThemeState(resolved);
+    try { setAutoState(localStorage.getItem(THEME_AUTO_KEY) !== '0'); } catch { /* ignore */ }
+  }, []);
+
+  // Mode automatique : le theme Releve suit le systeme, tout de suite et a
+  // chaque bascule jour / nuit.
+  useEffect(() => {
+    if (!auto || !isReleve(theme) || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(DARK_QUERY);
+    const follow = () => {
+      const next: ThemeId = query.matches ? 'releve-nuit' : 'releve';
+      setThemeState(next);
+      applyToDocument(next);
+      try { localStorage.setItem(THEME_STORAGE_KEY, next); } catch { /* ignore */ }
+    };
+    follow();
+    query.addEventListener('change', follow);
+    return () => query.removeEventListener('change', follow);
+  }, [auto, theme]);
+
+  const setAuto = useCallback((next: boolean) => {
+    setAutoState(next);
+    try { localStorage.setItem(THEME_AUTO_KEY, next ? '1' : '0'); } catch { /* ignore */ }
   }, []);
 
   const setTheme = useCallback((next: ThemeId) => {
+    setAuto(false);
     setThemeState(next);
     applyToDocument(next);
     try { localStorage.setItem(THEME_STORAGE_KEY, next); } catch { /* ignore */ }
-  }, []);
+  }, [setAuto]);
 
-  return <Ctx.Provider value={{ theme, setTheme }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ theme, setTheme, auto, setAuto }}>{children}</Ctx.Provider>;
 }
 
 export const useTheme = () => useContext(Ctx);
@@ -124,4 +164,4 @@ export const useTheme = () => useContext(Ctx);
  * mémorisé et pose `data-theme`, sans attendre React. Au premier passage
  * d'une nouvelle révision, il remet le thème par défaut.
  */
-export const THEME_BOOT_SCRIPT = `(function(){var t='${DEFAULT_THEME}',ok=${JSON.stringify(THEMES.map((theme) => theme.id))};try{if(localStorage.getItem('${THEME_REVISION_KEY}')!=='${THEME_REVISION}'){localStorage.setItem('${THEME_REVISION_KEY}','${THEME_REVISION}');localStorage.setItem('${THEME_STORAGE_KEY}',t);}var s=localStorage.getItem('${THEME_STORAGE_KEY}');if(ok.indexOf(s)>=0)t=s;}catch(e){}document.documentElement.setAttribute('data-theme',t);})();`;
+export const THEME_BOOT_SCRIPT = `(function(){var t='${DEFAULT_THEME}',ok=${JSON.stringify(THEMES.map((theme) => theme.id))};try{if(localStorage.getItem('${THEME_REVISION_KEY}')!=='${THEME_REVISION}'){localStorage.setItem('${THEME_REVISION_KEY}','${THEME_REVISION}');localStorage.setItem('${THEME_STORAGE_KEY}',t);}var s=localStorage.getItem('${THEME_STORAGE_KEY}');if(ok.indexOf(s)>=0)t=s;if((t==='releve'||t==='releve-nuit')&&localStorage.getItem('${THEME_AUTO_KEY}')!=='0'&&window.matchMedia)t=window.matchMedia('${DARK_QUERY}').matches?'releve-nuit':'releve';}catch(e){}document.documentElement.setAttribute('data-theme',t);})();`;

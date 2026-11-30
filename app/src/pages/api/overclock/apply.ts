@@ -16,6 +16,7 @@ import { TIER_ORDER, type OcTier, resolveProfile, TIER_META } from '@/lib/overcl
 import { newBatchId, recordApply, settingsBefore } from '@/server/overclock-undo';
 import { isAutotuning } from '@/server/autotune';
 import { clearTuningWatch, watchTuning } from '@/server/tuning-watch';
+import { lastKnownMeasure } from '@/server/fleet-service';
 
 const MAX_MINERS = 100;
 
@@ -74,6 +75,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return { minerId, name: miner.name, ok: false, error: 'Réglage auto en cours sur ce mineur : annule-le d’abord.' };
       }
       const before = settingsBefore(orgId, minerId);
+      // Mesure d'avant, pour le bilan avant / apres au bout d'un quart d'heure.
+      const baseline = lastKnownMeasure(orgId, minerId);
       const outcome = await applyOverclock({
         miner,
         orgId,
@@ -98,6 +101,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           labelFr: tier ? TIER_META[tier].label : 'manuel',
           labelEn: label,
           rebootsOnChange: miner.protocol === 'thoros',
+          baseline,
         });
       } else if (outcome.ok) {
         clearTuningWatch(orgId, minerId);

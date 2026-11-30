@@ -46,7 +46,7 @@ type FleetMiner = {
   managedBy?: string;
   frequencyMHz?: number;
   coreVoltageMV?: number;
-  latest?: { hashrateTHs?: number; tempAvg?: number; tempMax?: number; powerW?: number } | null;
+  latest?: { ts?: number; hashrateTHs?: number; tempAvg?: number; tempMax?: number; powerW?: number } | null;
 };
 
 type ActiveTier = { tier: OcTier; label: string; source: 'window' | 'default' };
@@ -324,7 +324,7 @@ export default function OverclockPage() {
               </div>
               {activeTier && (
                 <span className={`ml-auto flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold ${TIER_META[activeTier.tier].chip} ${TIER_META[activeTier.tier].text}`}>
-                  {TIER_META[activeTier.tier].emoji} {t('Palier actif', 'Active tier')} : {t(TIER_META[activeTier.tier].label, TIER_META[activeTier.tier].labelEn)}
+                  {t('Palier actif', 'Active tier')} : {t(TIER_META[activeTier.tier].label, TIER_META[activeTier.tier].labelEn)}
                   <span className="text-slate-500 font-normal">({activeTier.source === 'window' ? activeTier.label : t('planning', 'schedule')})</span>
                 </span>
               )}
@@ -410,7 +410,6 @@ export default function OverclockPage() {
                   className={`focus-ring text-left rounded-xl border p-3.5 transition-all ${active ? `${meta.chip} ring-2 ${meta.ring}` : 'border-white/5 bg-white/[0.02] hover:bg-white/[0.04]'}`}
                 >
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-base">{meta.emoji}</span>
                     <span className={`text-sm font-semibold ${active ? meta.text : 'text-slate-200'}`}>{t(meta.label, meta.labelEn)}</span>
                     {meta.danger && <AlertTriangle className="w-3.5 h-3.5 text-rose-400 ml-auto" />}
                   </div>
@@ -638,7 +637,7 @@ export default function OverclockPage() {
               <button type="button" onClick={() => setConfirmApply(false)} aria-label={t('Fermer', 'Close')} className="focus-ring ml-auto p-1 text-slate-500 hover:text-slate-200"><X className="w-4 h-4" /></button>
             </div>
             <p className="text-[13px] text-slate-400 mb-4">
-              {t('Palier', 'Tier')} <span className={`font-semibold ${TIER_META[selectedTier].text}`}>{TIER_META[selectedTier].emoji} {TIER_META[selectedTier].label}</span> {t('sur', 'on')} <strong className="text-slate-200">{selectedMiners.length}</strong> {t('mineur(s)', 'miner(s)')}.
+              {t('Palier', 'Tier')} <span className={`font-semibold ${TIER_META[selectedTier].text}`}>{TIER_META[selectedTier].label}</span> {t('sur', 'on')} <strong className="text-slate-200">{selectedMiners.length}</strong> {t('mineur(s)', 'miner(s)')}.
               {selectedTier === 'extreme' && <span className="block mt-1 text-rose-300">{t('⚠ Palier extrême : refroidissement renforcé requis, risque d’usure accélérée.', '⚠ Extreme tier: reinforced cooling required, risk of accelerated wear.')}</span>}
             </p>
             <div className="max-h-52 overflow-y-auto rounded-lg border border-white/5 divide-y divide-white/5 mb-4">
@@ -709,7 +708,15 @@ function MinerTuneCard({ miner, name, job, blocker, onAutotune }: {
         {freq ? `${freq} MHz / ${volt ?? '?'} mV` : '—'}
         {spec && <span className="text-slate-500 text-[11px]"> · {t('usine', 'stock')} {spec.stock.freqMHz}/{spec.stock.coreVoltageMV}</span>}
       </div>
-      <div className="font-mono text-[12px] text-slate-400">
+      {/* Hors ligne : ces chiffres sont sa derniere mesure, pas son etat. */}
+      <div className={`font-mono text-[12px] ${miner.online ? 'text-slate-400' : 'text-slate-600'}`}>
+        {!miner.online && (
+          <span className="font-sans">
+            {miner.latest?.ts
+              ? t(`Dernière mesure à ${new Date(miner.latest.ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} : `, `Last reading at ${new Date(miner.latest.ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}: `)
+              : t('Dernière mesure : ', 'Last reading: ')}
+          </span>
+        )}
         {fmtHash(hashrate)} · {power ? `${power.toFixed(1)} W` : '— W'} · {jth ? `${jth.toFixed(1)} J/TH` : '— J/TH'} · {temp ? `${Math.round(temp)} °C` : '— °C'}
       </div>
       {running && job && (
@@ -755,7 +762,7 @@ function ModelReference({ spec }: { spec: MinerModelSpec }) {
             const point = spec.tiers[tier];
             return (
               <div key={tier} className={`rounded-md border p-2 ${meta.chip}`}>
-                <div className={`text-[11px] font-semibold mb-0.5 ${meta.text}`}>{meta.emoji} {t(meta.label, meta.labelEn)}</div>
+                <div className={`text-[11px] font-semibold mb-0.5 ${meta.text}`}>{t(meta.label, meta.labelEn)}</div>
                 <div className="font-mono text-slate-200">{point.freqMHz} MHz</div>
                 <div className="font-mono text-slate-400">{point.coreVoltageMV} mV</div>
               </div>

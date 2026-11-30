@@ -771,7 +771,7 @@ function MinerDetail({ id }: { id: string }) {
       // 80 / 90 °C, un mineur « critique » au tableau de bord tournait ici
       // « normalement ».
       : tempAvg >= TEMP_CRIT_C
-        ? { tone: 'bad', text: t(`Il chauffe trop (${tempAvg.toFixed(0)} °C) : vérifie la ventilation et la poussière, ou baisse son palier dans Overclock.`, `It is running too hot (${tempAvg.toFixed(0)} °C): check airflow and dust, or lower its tier in Overclock.`) }
+        ? { tone: 'bad', text: t(`Il chauffe trop (${tempAvg.toFixed(0)} °C) : vérifie la ventilation et la poussière, ou baisse son palier dans Réglages.`, `It is running too hot (${tempAvg.toFixed(0)} °C): check airflow and dust, or lower its tier in Tuning.`) }
         : tempAvg >= TEMP_WARN_C
           ? { tone: 'warn', text: t(`Un peu chaud (${tempAvg.toFixed(0)} °C), mais il tourne. À surveiller.`, `A bit warm (${tempAvg.toFixed(0)} °C), but running. Keep an eye on it.`) }
           : shares.pct !== null && shares.pct >= REJECT_ALERT_PCT
@@ -1051,9 +1051,9 @@ function MinerDetail({ id }: { id: string }) {
             <h3 className="text-[15px] font-semibold text-slate-100">{t('Réglages rapides', 'Quick controls')}</h3>
             <p className="mt-1 text-[12.5px] text-slate-500">
               {isOnline && data?.source === 'cgminer'
-                ? t('Appliqués tout de suite sur la machine. Pour la fréquence et la tension, passe par Overclock.', 'Applied to the machine right away. For frequency and voltage, use Overclock.')
+                ? t('Appliqués tout de suite sur la machine. Pour la fréquence et la tension, passe par Réglages.', 'Applied to the machine right away. For frequency and voltage, use Tuning.')
                 : isOnline
-                  ? t('Ce mineur se règle depuis la page Overclock (fréquence, tension) ou sa propre interface web.', 'This miner is tuned from the Overclock page (frequency, voltage) or its own web interface.')
+                  ? t('Ce mineur se règle depuis la page Réglages (fréquence, tension) ou sa propre interface web.', 'This miner is tuned from the Tuning page (frequency, voltage) or its own web interface.')
                   : t('Disponibles dès que le mineur sera de nouveau en ligne.', 'Available as soon as the miner is back online.')}
             </p>
 
@@ -1067,7 +1067,7 @@ function MinerDetail({ id }: { id: string }) {
                   </span>
                 </span>
                 <Link href="/overclock" className="focus-ring ml-auto text-[12.5px] text-btc-400 hover:text-white transition-colors">
-                  {t('Régler dans Overclock', 'Tune in Overclock')} →
+                  {t('Ouvrir Réglages', 'Open Tuning')} →
                 </Link>
               </div>
             )}

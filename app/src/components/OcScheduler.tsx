@@ -171,7 +171,7 @@ export default function OcScheduler() {
           <div className="flex gap-1.5">
             {TIER_ORDER.map((tier) => (
               <button key={tier} onClick={() => setSchedule((s) => ({ ...s, defaultTier: tier }))} className={`focus-ring px-2.5 py-1 rounded-md text-[12px] border transition-colors ${schedule.defaultTier === tier ? `${TIER_META[tier].chip} ${TIER_META[tier].text}` : 'border-white/5 text-slate-400 hover:bg-white/[0.04]'}`}>
-                {TIER_META[tier].emoji} {TIER_META[tier].label}
+                {TIER_META[tier].label}
               </button>
             ))}
           </div>

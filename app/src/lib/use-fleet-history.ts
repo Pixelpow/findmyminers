@@ -107,23 +107,7 @@ export function eventLabel(event: HistoryEvent, t: (fr: string, en: string) => s
  * « Bitaxe .107 », « Bitaxe .112 »… d'apres la fin de leur adresse IP
  * (ou un numero d'ordre, sans IP). Les noms uniques restent tels quels.
  */
-export function distinctNames(miners: Array<{ id: string; name: string; ip?: string }>): Map<string, string> {
-  const counts = new Map<string, number>();
-  for (const miner of miners) counts.set(miner.name, (counts.get(miner.name) ?? 0) + 1);
-  const seen = new Map<string, number>();
-  const names = new Map<string, string>();
-  for (const miner of miners) {
-    if ((counts.get(miner.name) ?? 0) < 2) {
-      names.set(miner.id, miner.name);
-      continue;
-    }
-    const index = (seen.get(miner.name) ?? 0) + 1;
-    seen.set(miner.name, index);
-    const octet = miner.ip?.split('.').pop();
-    names.set(miner.id, octet && /^\d+$/.test(octet) ? `${miner.name} .${octet}` : `${miner.name} ${index}`);
-  }
-  return names;
-}
+export { distinctNames } from '@/lib/miner-names';
 
 /** Valeurs presentes d'une serie. */
 export const present = (values: (number | null)[]) => values.filter((value): value is number => value != null);

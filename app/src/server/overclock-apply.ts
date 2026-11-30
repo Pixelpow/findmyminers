@@ -14,8 +14,8 @@ import { chipFamilyFor } from '@/server/hardware-limits';
 import { lastKnownSettings } from '@/server/fleet-service';
 import { tuningUnsupportedReason } from '@/lib/miner-models';
 import {
-  type ChipFamily,
   type OcTier,
+  implausibleSettings,
   CHIP_FREQ_RANGE,
   CHIP_MAX_VOLTAGE,
   CHIP_MIN_VOLTAGE,
@@ -48,30 +48,6 @@ export type OverclockOutcome = {
   freqMHz?: number;
   coreVoltageMV?: number;
 };
-
-/** Marges au-dela desquelles les valeurs en cours ne ressemblent plus a la puce supposee. */
-const PLAUSIBLE_VOLTAGE_MARGIN = 0.15;
-const PLAUSIBLE_FREQ_MARGIN = 0.25;
-
-/**
- * Message de refus quand la frequence ou la tension relevees au dernier poll
- * sortent largement de la plage connue de la puce ; null si tout est
- * plausible, ou si l'on n'a aucune mesure.
- */
-export function implausibleSettings(
-  chip: ChipFamily,
-  current: { frequencyMHz?: number; coreVoltageMV?: number } | null,
-): string | null {
-  if (!current) return null;
-  const range = CHIP_FREQ_RANGE[chip];
-  const { frequencyMHz: freq, coreVoltageMV: volt } = current;
-  const voltOff = typeof volt === 'number' && volt > 0
-    && (volt > CHIP_MAX_VOLTAGE[chip] * (1 + PLAUSIBLE_VOLTAGE_MARGIN) || volt < CHIP_MIN_VOLTAGE[chip] * (1 - PLAUSIBLE_VOLTAGE_MARGIN));
-  const freqOff = typeof freq === 'number' && freq > 0 && freq > range.max * (1 + PLAUSIBLE_FREQ_MARGIN);
-  if (!voltOff && !freqOff) return null;
-  return `Réglage refusé : ce mineur tourne à ${freq ?? '?'} MHz / ${volt ?? '?'} mV, très loin de la plage connue de la puce ${chip} `
-    + `(${range.min} à ${range.max} MHz, ${CHIP_MIN_VOLTAGE[chip]} à ${CHIP_MAX_VOLTAGE[chip]} mV). Il est sans doute mal reconnu : règle-le depuis sa propre interface.`;
-}
 
 export async function applyOverclock(args: { miner: MinerNode; orgId: string } & OverclockTarget): Promise<OverclockOutcome> {
   const { miner, orgId, tier, custom, fanPercent, chipType, quiet } = args;

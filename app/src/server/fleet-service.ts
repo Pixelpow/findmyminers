@@ -26,7 +26,7 @@ import { tempoWantsIdle } from '@/server/tempo';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { appendMinerEvent } from '@/server/event-history';
 import { rememberChipType } from '@/server/hardware-limits';
-import { fetchPoolWorkersFrom, poolApisForFleet, poolSightings, poolApiForHost } from '@/server/pool-workers';
+import { fetchPoolWorkersFrom, poolApisForFleet, poolSightings, poolApiForHost, poolApiAnswered } from '@/server/pool-workers';
 import { isAutotuneTesting, isAutotuning, maybeStartScheduledAutotune, tickAutotune } from '@/server/autotune';
 import { reconcileMinerIdentity } from '@/server/miner-identity';
 import { isFirmwareSettling, isFirmwareUpdating } from '@/server/firmware-lock';
@@ -75,6 +75,13 @@ export function lastKnownSettings(orgId: string, minerId: string): PowerRestoreP
   const miner = fleetCache.get(orgId)?.payload.fleet.find((entry) => entry.id === minerId);
   if (!miner?.frequencyMHz || !miner.coreVoltageMV) return null;
   return { frequencyMHz: miner.frequencyMHz, coreVoltageMV: miner.coreVoltageMV };
+}
+
+/** Hashrate, consommation et erreurs de puce au dernier poll (bilan avant / apres un reglage). */
+export function lastKnownMeasure(orgId: string, minerId: string): { hashrateTHs?: number; powerW?: number; errorRatePct?: number } | undefined {
+  const miner = fleetCache.get(orgId)?.payload.fleet.find((entry) => entry.id === minerId);
+  if (!miner?.online) return undefined;
+  return { hashrateTHs: miner.latest?.hashrateTHs, powerW: miner.latest?.powerW, errorRatePct: miner.chips?.errorRatePct };
 }
 
 /** Etat de pause publie au dernier poll (AxeOS 2.15+) ; absent sans pause ou hors ligne. */
@@ -472,7 +479,10 @@ async function buildFleetPayload(orgId: string) {
             wallet: walletOf(miner.accountKey as string),
             name: miner.name,
             hashrateTHs: miner.latest?.hashrateTHs || 0,
-            watched: Boolean(miner.poolUrl && poolApiForHost(miner.poolUrl)),
+            // « Surveille » seulement si l'API de son pool a deja repondu :
+            // une API muette (panne, protection anti-robots) ne permet pas
+            // de conclure que le pool ne voit pas le mineur.
+            watched: Boolean(miner.poolUrl && poolApiAnswered(poolApiForHost(miner.poolUrl))),
           })),
       );
       for (const miner of fleet) miner.seenByPool = sightings[miner.id] ?? null;
@@ -552,7 +562,11 @@ async function buildFleetPayload(orgId: string) {
   // retrouve ses valeurs d'avant.
   {
     const stateByMiner: Record<string, TuningWatchState | undefined> = {};
-    for (const m of fleet) stateByMiner[m.id] = { online: m.online, errorRatePct: m.online ? m.chips?.errorRatePct : undefined };
+    for (const m of fleet) {
+      stateByMiner[m.id] = m.online
+        ? { online: true, errorRatePct: m.chips?.errorRatePct, hashrateTHs: m.latest?.hashrateTHs, powerW: m.latest?.powerW }
+        : { online: false };
+    }
     void enforceTuningWatch({ orgId, miners: untunedMiners, stateByMiner, alerts: config.alerts });
   }
 

@@ -25,6 +25,10 @@ import { isAutotuneTesting } from '@/server/autotune';
 import { isFirmwareSettling } from '@/server/firmware-lock';
 import { buildMonthlyReport } from '@/server/monthly-report';
 import { warnFailure } from '@/server/log';
+import { distinctNames } from '@/lib/miner-names';
+import { pingHost } from '@/server/ping';
+import { coinOfPool } from '@/lib/coins';
+import { getBchDifficulty, getCryptoData } from '@/server/profitability';
 
 /** Ce dont l'evaluation a besoin pour un mineur, tel que le poll le decrit. */
 export type FleetMinerView = {
@@ -42,6 +46,8 @@ export type FleetMinerView = {
   poolUrl?: string;
   /** Puce en pause (AxeOS 2.15+), meme decidee sur le mineur lui-meme. */
   miningPaused?: boolean;
+  /** Adresse du mineur, pour le ping de diagnostic quand il se tait. */
+  ip?: string;
 };
 
 const tr = (settings: AlertSettings, fr: string, en: string) => (settings.language === 'fr' ? fr : en);
@@ -332,10 +338,36 @@ function nameList(settings: AlertSettings, names: string[]): string {
   return more > 0 ? tr(settings, `${shown} et ${more} autres`, `${shown} and ${more} more`) : shown;
 }
 
-function offlineMessage(settings: AlertSettings, name: string): string {
+/**
+ * `reachable` : la reponse du mineur au ping (server/ping). Muet au ping,
+ * c'est l'alimentation ou le Wi-Fi ; un ping qui passe avec une API muette,
+ * c'est le firmware qui a plante.
+ */
+function offlineMessage(settings: AlertSettings, name: string, reachable: boolean | null = null): string {
+  if (reachable === true) {
+    return tr(settings,
+      `🔌 ${name} ne répond plus, mais répond encore au ping : son firmware a sans doute planté. Coupe puis rétablis son alimentation.`,
+      `🔌 ${name} is not responding, yet still answers ping: its firmware has probably crashed. Power-cycle it.`);
+  }
+  if (reachable === false) {
+    return tr(settings,
+      `🔌 ${name} ne répond plus, pas même au ping : son alimentation est coupée ou il a perdu le Wi-Fi.`,
+      `🔌 ${name} is not responding, not even to ping: its power is off or it lost the Wi-Fi.`);
+  }
   return tr(settings,
     `🔌 ${name} ne répond plus. Vérifie son alimentation, son câble ou son Wi-Fi.`,
     `🔌 ${name} is not responding. Check its power, cable or Wi-Fi.`);
+}
+
+/** Phrase de diagnostic pour une panne groupee, d'apres le ping de chacun. */
+async function groupPingHint(settings: AlertSettings, views: FleetMinerView[]): Promise<string> {
+  const answers = await Promise.all(views.map((view) => pingHost(view.ip)));
+  const known = answers.filter((answer): answer is boolean => answer !== null);
+  if (!known.length) return '';
+  const up = known.filter(Boolean).length;
+  if (up === 0) return tr(settings, ' Aucun ne répond au ping : alimentation ou Wi-Fi.', ' None answers ping: power or Wi-Fi.');
+  if (up === known.length) return tr(settings, ' Tous répondent au ping : ce sont leurs interfaces qui sont muettes, pas le réseau.', ' All answer ping: their interfaces are silent, not the network.');
+  return tr(settings, ` ${up} sur ${known.length} répondent encore au ping.`, ` ${up} of ${known.length} still answer ping.`);
 }
 
 async function evaluateOffline(orgId: string, settings: AlertSettings, fleet: FleetMinerView[]): Promise<void> {
@@ -368,11 +400,12 @@ async function evaluateOffline(orgId: string, settings: AlertSettings, fleet: Fl
     const since = Math.min(...raised.map((view) => states.get(key(view.id))?.since ?? Date.now()));
     groups.push({ since, members: new Map(raised.map((view) => [view.id, view.name])), back: new Map(), firstBackAt: 0, size: raised.length });
     const names = nameList(settings, raised.map((view) => view.name));
+    const pingHint = await groupPingHint(settings, raised).catch(() => '');
     await notifyMany({
       orgId, settings, miners: raised, type: 'offline', severity: 'critical',
       message: tr(settings,
         `⚡ ${raised.length} mineurs ne répondent plus depuis ${clock(since)} : ${names}. Plusieurs machines en même temps : une coupure de courant, une multiprise ou le Wi-Fi est sans doute en cause.`,
-        `⚡ ${raised.length} miners stopped responding at ${clock(since)}: ${names}. Several machines at once: a power cut, a power strip or the Wi-Fi is the likely cause.`),
+        `⚡ ${raised.length} miners stopped responding at ${clock(since)}: ${names}. Several machines at once: a power cut, a power strip or the Wi-Fi is the likely cause.`) + pingHint,
       perMiner: (name) => tr(settings,
         `🔌 ${name} ne répond plus (panne groupée de ${raised.length} mineurs depuis ${clock(since)}).`,
         `🔌 ${name} is not responding (group outage of ${raised.length} miners since ${clock(since)}).`),
@@ -380,9 +413,10 @@ async function evaluateOffline(orgId: string, settings: AlertSettings, fleet: Fl
     });
   } else {
     for (const view of raised) {
+      const reachable = await pingHost(view.ip).catch(() => null);
       await notify({
         orgId, settings, miner: view, type: 'offline', severity: 'critical',
-        message: offlineMessage(settings, view.name),
+        message: offlineMessage(settings, view.name, reachable),
         push: tr(settings, `${view.name} hors ligne`, `${view.name} offline`),
       });
     }
@@ -711,7 +745,9 @@ const dailyReportSentOn = new Map<string, string>();
 /** Un seul rapport quotidien pour toute la flotte, a l'heure choisie. */
 async function maybeSendFleetDailyReport(orgId: string, settings: AlertSettings, fleet: FleetMinerView[]): Promise<void> {
   const now = new Date();
-  if (now.getHours() !== settings.reportHourLocal || !fleet.length) return;
+  // A l'heure du rapport, ou plus tard le meme jour si le serveur ne tournait
+  // pas a ce moment-la : un PC eteint a 9 h ne faisait sauter le rapport.
+  if (now.getHours() < settings.reportHourLocal || !fleet.length) return;
   const today = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
   if (dailyReportSentOn.get(orgId) === today) return;
   dailyReportSentOn.set(orgId, today);
@@ -768,13 +804,89 @@ async function maybeSendFleetMonthlyReport(orgId: string, settings: AlertSetting
   await appendAlertEvent({ ts: Date.now(), type: 'monthly-report', minerId: 'fleet', minerName: tr(settings, 'Flotte', 'Fleet'), message }, orgId);
 }
 
+/** Semaine (date du lundi) du dernier bilan hebdomadaire envoye, par organisation. */
+const weeklyReportSentOn = new Map<string, string>();
+
+/**
+ * Bilan des sept jours ecoules, le lundi a l'heure du rapport quotidien (ou
+ * plus tard ce jour-la si le serveur ne tournait pas). Meme contenu que le
+ * bilan mensuel : hashrate moyen, energie et cout, record, chance de bloc.
+ */
+async function maybeSendFleetWeeklyReport(orgId: string, settings: AlertSettings, fleet: FleetMinerView[]): Promise<void> {
+  const now = new Date();
+  if (now.getDay() !== 1 || now.getHours() < settings.reportHourLocal || !fleet.length) return;
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const week = String(todayStart);
+  if (weeklyReportSentOn.get(orgId) === week) return;
+  weeklyReportSentOn.set(orgId, week);
+  const last = await lastAlertAt(orgId, 'weekly-report').catch(() => null);
+  if (last != null && last >= todayStart) return;
+
+  const message = await buildMonthlyReport({
+    orgId,
+    t: (fr, en) => tr(settings, fr, en),
+    lang: settings.language === 'fr' ? 'fr' : 'en',
+    from: todayStart - 7 * 24 * 3_600_000,
+    to: todayStart,
+    poolByMiner: Object.fromEntries(fleet.map((miner) => [miner.id, miner.poolUrl])),
+    period: 'week',
+    names: new Map(fleet.map((miner) => [miner.id, miner.name])),
+  });
+  await sendAlert(message, settings);
+  await appendAlertEvent({ ts: Date.now(), type: 'weekly-report', minerId: 'fleet', minerName: tr(settings, 'Flotte', 'Fleet'), message }, orgId);
+}
+
+/** Meilleure part connue de chaque mineur, pour reperer une part qui vaut un bloc. */
+const bestShareSeen = new Map<string, number>();
+
+/**
+ * Bloc trouve : la meilleure part d'un mineur vient de monter, et elle atteint
+ * la difficulte du reseau de la monnaie qu'il mine. On ne juge qu'une hausse
+ * vue pendant que le serveur tourne : au demarrage, la meilleure part de
+ * toujours ne dit pas quand elle a ete trouvee.
+ */
+async function maybeAnnounceBlocks(orgId: string, settings: AlertSettings, fleet: FleetMinerView[]): Promise<void> {
+  const risen: FleetMinerView[] = [];
+  for (const view of fleet) {
+    const best = view.online ? view.latest?.bestShare : undefined;
+    if (!best || !(best > 0)) continue;
+    const k = `${orgId}:${view.id}`;
+    const before = bestShareSeen.get(k);
+    bestShareSeen.set(k, Math.max(best, before ?? 0));
+    if (before !== undefined && best > before) risen.push(view);
+  }
+  if (!risen.length) return;
+  const [btc, bch] = await Promise.all([
+    getCryptoData().then((c) => c.difficulty).catch(() => 0),
+    getBchDifficulty().catch(() => null),
+  ]);
+  for (const view of risen) {
+    const coin = coinOfPool(view.poolUrl);
+    const difficulty = coin === 'BCH' ? bch ?? 0 : coin === 'BTC' ? btc : 0;
+    const best = view.latest?.bestShare ?? 0;
+    if (!(difficulty > 0) || best < difficulty) continue;
+    await notify({
+      orgId, settings, miner: view, type: 'maintenance', severity: 'success',
+      message: tr(settings,
+        `🎉 BLOC ${coin} ! ${view.name} vient de trouver une part de ${(best / 1e12).toFixed(2)} T, au-dessus de la difficulté du réseau (${(difficulty / 1e12).toFixed(2)} T). Vérifie ton pool et ton adresse.`,
+        `🎉 ${coin} BLOCK! ${view.name} just found a ${(best / 1e12).toFixed(2)} T share, above the network difficulty (${(difficulty / 1e12).toFixed(2)} T). Check your pool and your address.`),
+      push: tr(settings, `Bloc ${coin} trouvé par ${view.name}`, `${coin} block found by ${view.name}`),
+    });
+  }
+}
+
 /**
  * Evalue les alertes de toute la flotte a partir d'un poll. Appele par la
  * boucle serveur ; un mineur en erreur n'empeche pas les autres.
  */
 export async function evaluateFleetAlerts(orgId: string, config: DashboardConfig, fleet: FleetMinerView[]): Promise<void> {
   const settings = config.alerts;
-  const nodes = new Map(config.miners.map((miner) => [miner.id, miner]));
+  // Noms distincts (« Bitaxe .71 ») dans tous les messages : « Bitaxe : 10 %
+  // d'erreurs » ne disait pas lequel des quatre. L'adresse suit, pour le ping.
+  const unique = distinctNames(config.miners);
+  const ips = new Map(config.miners.map((miner) => [miner.id, miner.ip]));
+  fleet = fleet.map((view) => ({ ...view, name: unique.get(view.id) ?? view.name, ip: ips.get(view.id) }));
+  const nodes = new Map(config.miners.map((miner) => [miner.id, { ...miner, name: unique.get(miner.id) ?? miner.name }]));
   // Les pannes d'abord, pour toute la flotte a la fois : c'est ce qui permet
   // de reconnaitre une coupure qui touche plusieurs machines.
   try {
@@ -792,5 +904,7 @@ export async function evaluateFleetAlerts(orgId: string, config: DashboardConfig
     }
   }
   await maybeSendFleetDailyReport(orgId, settings, fleet).catch(warnFailure('alertes', 'rapport du jour'));
+  await maybeSendFleetWeeklyReport(orgId, settings, fleet).catch(warnFailure('alertes', 'bilan de la semaine'));
   await maybeSendFleetMonthlyReport(orgId, settings, fleet).catch(warnFailure('alertes', 'bilan du mois'));
+  await maybeAnnounceBlocks(orgId, settings, fleet).catch(warnFailure('alertes', 'bloc trouvé'));
 }

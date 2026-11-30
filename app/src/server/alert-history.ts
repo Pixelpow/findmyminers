@@ -12,7 +12,7 @@ export type { AlertEventRef };
 
 export type AlertEvent = {
   ts: number;
-  type: 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'offline' | 'daily-report' | 'monthly-report' | 'maintenance'
+  type: 'thermal' | 'hashrate-drop' | 'pool-down' | 'anomaly' | 'offline' | 'daily-report' | 'weekly-report' | 'monthly-report' | 'maintenance'
     | 'chip-errors' | 'chip-weak' | 'chip-hot';
   minerId: string;
   minerName: string;

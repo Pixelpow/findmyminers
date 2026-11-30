@@ -37,8 +37,15 @@ export async function buildMonthlyReport(args: {
   to: number;
   /** Pool actuel de chaque mineur, pour la monnaie minee. */
   poolByMiner: Record<string, string | undefined>;
+  /** Bilan d'une semaine (lundi, sur les sept jours ecoules) au lieu d'un mois. */
+  period?: 'month' | 'week';
+  /** Noms distincts des mineurs (« Bitaxe .71 »). */
+  names?: Map<string, string>;
 }): Promise<string> {
   const { orgId, t, lang, from, to, poolByMiner } = args;
+  const week = args.period === 'week';
+  const P = week ? { fr: 'de la semaine', en: 'of the week' } : { fr: 'du mois', en: 'of the month' };
+  const nameOf = (id: string, fallback: string) => args.names?.get(id) ?? fallback;
   const config = await readDashboardConfig(orgId);
   const miners = config.miners.filter((miner) => miner.enabled);
   const hoursInMonth = Math.round((to - from) / HOUR_MS);
@@ -56,7 +63,7 @@ export async function buildMonthlyReport(args: {
     const mining = samples.filter((s) => s.hashrateTHs > 0);
     const avg = mining.length ? mining.reduce((sum, s) => sum + s.hashrateTHs, 0) / mining.length : 0;
     const share = hoursInMonth ? Math.round((mining.length / hoursInMonth) * 100) : 0;
-    lines.push(`• ${miner.name} : ${avg.toFixed(2)} TH/s · ${t(`mesuré ${share} % du mois`, `measured ${share} % of the month`)}`);
+    lines.push(`• ${nameOf(miner.id, miner.name)} : ${avg.toFixed(2)} TH/s · ${t(`mesuré ${share} % ${P.fr}`, `measured ${share} % ${P.en}`)}`);
   }
 
   const sums = [...fleetByHour.values()];
@@ -80,16 +87,20 @@ export async function buildMonthlyReport(args: {
     odds.push(t(`${coin} : ${pct < 0.01 ? '< 0,01' : pct.toFixed(2)} % de chance d’avoir trouvé un bloc`, `${coin}: ${pct < 0.01 ? '< 0.01' : pct.toFixed(2)} % chance of having found a block`));
   }
 
-  const month = new Date(from).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { month: 'long', year: 'numeric' });
+  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
+  const day = (ts: number) => new Date(ts).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+  const month = week
+    ? t(`la semaine du ${day(from)} au ${day(to - 1)}`, `the week of ${day(from)} to ${day(to - 1)}`)
+    : new Date(from).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
   return [
-    t(`📅 Bilan de ${month}`, `📅 ${month} report`),
-    t(`Hashrate moyen de la flotte : ${fleetAvg.toFixed(2)} TH/s, mesuré ${coverage} % du mois.`,
-      `Fleet average hashrate: ${fleetAvg.toFixed(2)} TH/s, measured ${coverage} % of the month.`),
+    t(`📅 Bilan de ${month}`, week ? `📅 Report for ${month}` : `📅 ${month} report`),
+    t(`Hashrate moyen de la flotte : ${fleetAvg.toFixed(2)} TH/s, mesuré ${coverage} % ${P.fr}.`,
+      `Fleet average hashrate: ${fleetAvg.toFixed(2)} TH/s, measured ${coverage} % ${P.en}.`),
     ...(energy ? [t(`Énergie : ${energy.kwh.toFixed(1)} kWh, ${energy.eur.toFixed(2)} €${energy.estimatedKwh > 0.05 ? ` (dont ${energy.estimatedKwh.toFixed(1)} kWh estimés)` : ''}.`,
       `Energy: ${energy.kwh.toFixed(1)} kWh, €${energy.eur.toFixed(2)}${energy.estimatedKwh > 0.05 ? ` (${energy.estimatedKwh.toFixed(1)} kWh estimated)` : ''}.`)] : []),
-    ...(record ? [t(`Record du mois : ${fmtDiff(record.bestDiff)} par ${record.minerName}.`, `Best share of the month: ${fmtDiff(record.bestDiff)} by ${record.minerName}.`)] : []),
+    ...(record ? [t(`Record ${P.fr} : ${fmtDiff(record.bestDiff)} par ${record.minerName}.`, `Best share ${P.en}: ${fmtDiff(record.bestDiff)} by ${record.minerName}.`)] : []),
     ...odds,
-    ...(coverage < 90 ? [t('⚠️ Une partie du mois n’a pas été mesurée : l’application était arrêtée.', '⚠️ Part of the month was not measured: the app was stopped.')] : []),
+    ...(coverage < 90 ? [t(`⚠️ Une partie ${P.fr} n’a pas été mesurée : l’application était arrêtée.`, `⚠️ Part ${P.en} was not measured: the app was stopped.`)] : []),
     ...lines,
   ].join('\n');
 }

@@ -305,3 +305,12 @@ export function poolSightings(
 
   return verdict;
 }
+
+/**
+ * L'API de ce pool a-t-elle deja repondu ? Tant que non (panne, protection
+ * anti-robots), on ne sait rien de ses sessions : le verdict « vu par le
+ * pool » doit rester indetermine, pas negatif.
+ */
+export function poolApiAnswered(apiUrl: string | null): boolean {
+  return Boolean(apiUrl && cache.has(apiUrl));
+}

@@ -1,10 +1,10 @@
 /**
- * Filet après un réglage : retour automatique aux valeurs d'avant.
+ * Filet après un réglage : retour automatique aux valeurs d'avant, et bilan.
  *
  * Le filet thermique (overclock-guard) ne voit que la température. Or un
  * mauvais réglage se manifeste le plus souvent autrement : le mineur ne répond
  * plus, ou ses puces accumulent les erreurs. Pendant le quart d'heure qui suit
- * un réglage appliqué depuis la page Overclock, le poll de la flotte surveille
+ * un réglage appliqué depuis la page Réglages, le poll de la flotte surveille
  * donc aussi ces deux signes :
  *
  *   - erreurs de puce à 10 % ou plus pendant 3 minutes : retour aux valeurs
@@ -13,43 +13,30 @@
  *     prévient, et les valeurs d'avant sont remises dès qu'il répond de
  *     nouveau (dans les 24 heures).
  *
+ * Si le réglage tient, la surveillance se termine par un bilan avant / après
+ * (hashrate, consommation, erreurs) inscrit au journal du mineur.
+ *
  * Le retour passe par `revertBatch` : mêmes bornes matérielles qu'une
  * annulation à la main, et refus si un autre réglage est passé entre-temps.
+ * La décision elle-même est dans lib/tuning-judge, sans effet extérieur.
  *
  * La surveillance vit en mémoire : un redémarrage du serveur l'oublie.
  */
 import type { AlertSettings, MinerNode } from '@/server/miner-config';
-import { ERROR_RATE_ALERT_PCT } from '@/lib/chip-health';
+import {
+  judgeTuningWatch,
+  openTuningWatch,
+  type TuningMeasure,
+  type TuningWatch,
+  type TuningWatchState,
+} from '@/lib/tuning-judge';
 import { warnFailure } from '@/server/log';
 import { appendMinerEvent } from '@/server/event-history';
 import { appendAlertEvent } from '@/server/alert-history';
 import { sendAlert } from '@/server/alerts';
 import { revertBatch } from '@/server/overclock-undo';
 
-/** Durée de surveillance après un réglage. */
-export const TUNING_WATCH_MS = 15 * 60_000;
-/** Le temps que le réglage prenne effet avant de juger (ThorOS redémarre). */
-const GRACE_MS = 90_000;
-const GRACE_REBOOT_MS = 4 * 60_000;
-/** Injoignable aussi longtemps : ce n'est plus un redémarrage. */
-const OFFLINE_CONFIRM_MS = 2 * 60_000;
-/** Erreurs au-dessus du seuil aussi longtemps : ce n'est plus un pic. */
-const ERRORS_CONFIRM_MS = 3 * 60_000;
-/** Délai laissé à un mineur tombé pour revenir et retrouver ses valeurs. */
-const PENDING_REVERT_MS = 24 * 3_600_000;
-
-export type TuningWatch = {
-  batch: string;
-  /** Nom du réglage (« Éco », « manuel »…), pour les messages. */
-  labelFr: string;
-  labelEn: string;
-  graceUntil: number;
-  until: number;
-  offlineSince?: number;
-  errorsSince?: number;
-  /** Tombé après le réglage : valeurs d'avant à remettre dès son retour. */
-  pendingRevert?: boolean;
-};
+export type { TuningWatchState };
 
 const watches = new Map<string, TuningWatch>();
 const key = (orgId: string, minerId: string) => `${orgId}:${minerId}`;
@@ -60,16 +47,9 @@ export function watchTuning(orgId: string, minerId: string, args: {
   labelFr: string;
   labelEn: string;
   rebootsOnChange?: boolean;
+  baseline?: TuningMeasure;
 }): void {
-  const now = Date.now();
-  const grace = args.rebootsOnChange ? GRACE_REBOOT_MS : GRACE_MS;
-  watches.set(key(orgId, minerId), {
-    batch: args.batch,
-    labelFr: args.labelFr,
-    labelEn: args.labelEn,
-    graceUntil: now + grace,
-    until: now + grace + TUNING_WATCH_MS,
-  });
+  watches.set(key(orgId, minerId), openTuningWatch(args, Date.now()));
 }
 
 /** Ferme la surveillance : réglage annulé à la main, ou remplacé. */
@@ -77,53 +57,15 @@ export function clearTuningWatch(orgId: string, minerId: string): void {
   watches.delete(key(orgId, minerId));
 }
 
-export type TuningWatchState = { online: boolean; errorRatePct?: number };
-
-export type TuningVerdict =
-  | { action: 'none' }
-  | { action: 'expire' }
-  | { action: 'announce-offline' }
-  | { action: 'revert'; reason: 'errors' | 'back-online'; errorRatePct?: number };
-
-/**
- * Décision pour un mineur surveillé, à l'instant `now`. Sans effet extérieur
- * (elle ne met à jour que la surveillance passée en argument).
- */
-export function judgeTuningWatch(watch: TuningWatch, state: TuningWatchState, now: number): TuningVerdict {
-  if (watch.pendingRevert) {
-    if (state.online) return { action: 'revert', reason: 'back-online' };
-    return now > watch.until ? { action: 'expire' } : { action: 'none' };
-  }
-  if (now > watch.until) return { action: 'expire' };
-  if (now < watch.graceUntil) return { action: 'none' };
-
-  if (!state.online) {
-    watch.errorsSince = undefined;
-    watch.offlineSince ??= now;
-    if (now - watch.offlineSince < OFFLINE_CONFIRM_MS) return { action: 'none' };
-    watch.pendingRevert = true;
-    watch.until = now + PENDING_REVERT_MS;
-    return { action: 'announce-offline' };
-  }
-
-  watch.offlineSince = undefined;
-  const pct = state.errorRatePct;
-  if (pct === undefined || !Number.isFinite(pct) || pct < ERROR_RATE_ALERT_PCT) {
-    watch.errorsSince = undefined;
-    return { action: 'none' };
-  }
-  watch.errorsSince ??= now;
-  if (now - watch.errorsSince < ERRORS_CONFIRM_MS) return { action: 'none' };
-  return { action: 'revert', reason: 'errors', errorRatePct: pct };
-}
-
 async function announce(args: {
   orgId: string;
   miner: MinerNode;
   alerts: AlertSettings;
-  severity: 'warning' | 'critical';
+  severity: 'info' | 'warning' | 'critical';
   messageFr: string;
   messageEn: string;
+  /** Journal seulement : ni Discord, ni Telegram. */
+  quiet?: boolean;
 }): Promise<void> {
   const { orgId, miner, alerts, severity, messageFr, messageEn } = args;
   const message = alerts.language === 'fr' ? messageFr : messageEn;
@@ -139,7 +81,31 @@ async function announce(args: {
     metadata: { messageFr },
   }, orgId);
   await appendAlertEvent({ ts, type: 'maintenance', minerId: miner.id, minerName: miner.name, message }, orgId);
-  await sendAlert(message, alerts);
+  if (!args.quiet) await sendAlert(message, alerts);
+}
+
+/** « 1.17 → 0.91 TH/s », ou null si l'une des deux mesures manque. */
+function change(before: number | undefined, after: number | undefined, digits: number, unit: string): string | null {
+  if (before === undefined || after === undefined || !Number.isFinite(before) || !Number.isFinite(after)) return null;
+  return `${before.toFixed(digits)} → ${after.toFixed(digits)} ${unit}`;
+}
+
+/** Bilan avant / après d'un réglage qui a tenu. */
+function summaryOf(watch: TuningWatch, state: TuningWatchState): { fr: string; en: string } | null {
+  const before = watch.baseline;
+  if (!before) return null;
+  const hash = change(before.hashrateTHs, state.hashrateTHs, 2, 'TH/s');
+  const power = change(before.powerW, state.powerW, 0, 'W');
+  const errors = change(before.errorRatePct, state.errorRatePct, 1, '%');
+  const jth = (m: TuningMeasure) => (m.hashrateTHs && m.powerW ? m.powerW / m.hashrateTHs : undefined);
+  const efficiency = change(jth(before), jth(state), 1, 'J/TH');
+  const partsFr = [hash && `hashrate ${hash}`, power && `consommation ${power}`, efficiency && `efficacité ${efficiency}`, errors && `erreurs de puce ${errors}`].filter(Boolean);
+  const partsEn = [hash && `hashrate ${hash}`, power && `power ${power}`, efficiency && `efficiency ${efficiency}`, errors && `chip errors ${errors}`].filter(Boolean);
+  if (!partsFr.length) return null;
+  return {
+    fr: `📋 ${watch.labelFr} : bilan après un quart d’heure. ${partsFr.join(', ')}.`,
+    en: `📋 ${watch.labelEn}: summary after fifteen minutes. ${partsEn.join(', ')}.`,
+  };
 }
 
 /**
@@ -167,6 +133,15 @@ export async function enforceTuningWatch(args: {
     }
 
     try {
+      if (verdict.action === 'summary') {
+        watches.delete(k);
+        const summary = summaryOf(watch, state);
+        if (summary) {
+          await announce({ orgId, miner, alerts, severity: 'info', messageFr: `${miner.name} · ${summary.fr}`, messageEn: `${miner.name} · ${summary.en}`, quiet: true });
+        }
+        continue;
+      }
+
       if (verdict.action === 'announce-offline') {
         await announce({
           orgId,

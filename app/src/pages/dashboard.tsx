@@ -79,6 +79,8 @@ type HistoryTab = typeof HISTORY_TABS[number]['id'];
 type FleetMiner = {
   id: string;
   name: string;
+  /** Cout d'electricite par jour, au tarif en cours (serveur). */
+  profitability?: { dailyElecCostEur?: number } | null;
   group?: string;
   model?: string;
   chipType?: string;
@@ -161,6 +163,7 @@ const FEED_TONES: Record<string, { label: string; labelEn: string; chip: string;
   'chip-hot': { label: 'PUCE CHAUDE', labelEn: 'HOT CHIP', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500 dot-glow-rose' },
   maintenance: { label: 'MAINTENANCE', labelEn: 'MAINTENANCE', chip: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-500 dot-glow-emerald' },
   'daily-report': { label: 'SYSTÈME', labelEn: 'SYSTEM', chip: 'bg-slate-500/10 text-slate-400 border-slate-500/20', dot: 'bg-slate-500' },
+  'weekly-report': { label: 'BILAN', labelEn: 'REPORT', chip: 'bg-slate-500/10 text-slate-400 border-slate-500/20', dot: 'bg-slate-500' },
   'monthly-report': { label: 'BILAN', labelEn: 'REPORT', chip: 'bg-slate-500/10 text-slate-400 border-slate-500/20', dot: 'bg-slate-500' },
 };
 
@@ -1941,6 +1944,12 @@ export default function DashboardPage() {
                               <span className="text-slate-700"> · </span>
                               <span className={!miner.online ? 'text-slate-500' : effTone}>{efficiency.toFixed(1)}<span className="text-slate-600"> J/TH</span></span>
                             </>
+                          )}
+                          {/* Ce que ce mineur coute en electricite, par jour. */}
+                          {miner.online && (miner.profitability?.dailyElecCostEur ?? 0) > 0 && (
+                            <div className="text-[11px] text-slate-500" title={t('Coût d’électricité de ce mineur par jour, au tarif en cours', 'This miner’s electricity cost per day, at the current tariff')}>
+                              {fmtEur(miner.profitability?.dailyElecCostEur)}{t(' / jour', ' / day')}
+                            </div>
                           )}
                         </td>
                         {/* Refus du pool depuis le demarrage : le nombre, puis la part. */}

@@ -19,6 +19,7 @@ import {
   Plus,
   Sun,
   Moon,
+  SunMoon,
 } from 'lucide-react';
 import { useTheme } from '@/lib/theme';
 import { buildFleetRecommendations, type AdvisorFleetMiner } from '@/lib/advisor';
@@ -126,7 +127,7 @@ const fmtDifficulty = (n?: number) => {
 export default function Layout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { t, lang } = useLang();
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, auto: themeAuto, setAuto: setThemeAuto } = useTheme();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const shortcutsDialog = useDialog<HTMLDivElement>(shortcutsOpen);
@@ -545,15 +546,24 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 </button>
               )}
               {/* Bascule clair / sombre du theme Releve. */}
+              {/* Trois positions : automatique (suit le systeme), clair, sombre. */}
               {(theme === 'releve' || theme === 'releve-nuit') && (
                 <button
                   type="button"
-                  onClick={() => setTheme(theme === 'releve' ? 'releve-nuit' : 'releve')}
+                  onClick={() => {
+                    if (themeAuto) setTheme('releve');
+                    else if (theme === 'releve') setTheme('releve-nuit');
+                    else setThemeAuto(true);
+                  }}
                   className="theme-toggle focus-ring p-1.5 rounded text-slate-400 hover:text-slate-100"
-                  aria-label={theme === 'releve' ? t('Passer en mode sombre', 'Switch to dark mode') : t('Passer en mode clair', 'Switch to light mode')}
-                  title={theme === 'releve' ? t('Mode sombre', 'Dark mode') : t('Mode clair', 'Light mode')}
+                  aria-label={themeAuto
+                    ? t('Apparence : automatique. Passer en mode clair', 'Appearance: automatic. Switch to light mode')
+                    : theme === 'releve'
+                      ? t('Apparence : claire. Passer en mode sombre', 'Appearance: light. Switch to dark mode')
+                      : t('Apparence : sombre. Revenir au mode automatique', 'Appearance: dark. Back to automatic')}
+                  title={themeAuto ? t('Automatique (suit le système)', 'Automatic (follows the system)') : theme === 'releve' ? t('Mode clair', 'Light mode') : t('Mode sombre', 'Dark mode')}
                 >
-                  {theme === 'releve' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+                  {themeAuto ? <SunMoon className="w-4 h-4" /> : theme === 'releve' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
                 </button>
               )}
               <span className="tabular-nums" title={t('Heure locale', 'Local time')}>{clock || '··:··'}</span>
