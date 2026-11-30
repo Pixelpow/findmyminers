@@ -12,6 +12,7 @@ import { THEMES, useTheme } from '@/lib/theme';
 import { SettingSection, Switch, SaveBar, Hint } from '@/components/ui';
 import { TEMP_CRIT_C } from '@/lib/temperature';
 import RemoteAccessPanel from '@/components/RemoteAccessPanel';
+import VersionPanel from '@/components/VersionPanel';
 
 /** Canaux et seuils d'alerte tels qu'édités dans l'onglet Notifications. */
 type AlertsForm = {
@@ -631,12 +632,7 @@ export default function SettingsPage() {
               )}
             </SettingSection>
 
-            <SettingSection
-              icon={Info}
-              title={t('Version', 'Version')}
-              description={t('La version de FindMyMiners installée sur ce serveur.', 'The FindMyMiners version installed on this server.')}
-              aside={<span className="font-mono text-[13px] text-slate-100">{appVersion ? `v${appVersion}` : '—'}</span>}
-            />
+            <VersionPanel />
 
             <SettingSection
               icon={ShieldAlert}

@@ -1,6 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import fs from 'fs/promises';
 import path from 'path';
+import { getAuthContext } from '@/server/saas-auth';
+import { canPublish, updateStatus } from '@/server/update-check';
 
 let cachedVersion: string | null = null;
 
@@ -23,9 +25,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const version = await getAppVersion();
+  // Avis de mise a jour : `?check=1` force une verification immediate.
+  const update = await updateStatus(req.query.check === '1').catch(() => null);
+  const auth = await getAuthContext(req).catch(() => null);
   return res.status(200).json({
     name: 'findmyminers',
     version,
+    update,
+    /** Ce compte peut-il publier une version (serveur central, ADMIN_EMAILS) ? */
+    canPublish: canPublish(auth?.user.email),
     deployment: 'web-app',
     ts: Date.now(),
   });

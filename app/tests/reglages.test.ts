@@ -9,6 +9,7 @@ import { detectChipFamily, implausibleSettings, resolveProfile, CHIP_MAX_VOLTAGE
 import { MINER_MODELS } from '@/lib/miner-models';
 import { distinctNames } from '@/lib/miner-names';
 import { catalogEntryFor, detectCoin } from '@/lib/coins';
+import { compareVersions, normaliseVersion } from '@/lib/version';
 import { base32Decode, base32Encode, totpCode, totpStep, verifyTotp } from '@/lib/totp';
 import {
   ERRORS_CONFIRM_MS,
@@ -21,6 +22,19 @@ import {
 } from '@/lib/tuning-judge';
 
 const MIN = 60_000;
+
+test('versions : la plus récente est reconnue', () => {
+  assert.ok(compareVersions('0.2.0', '0.1.0') > 0);
+  assert.ok(compareVersions('0.10.0', '0.9.9') > 0, 'comparaison numérique, pas alphabétique');
+  assert.ok(compareVersions('1.0.0', '0.99.99') > 0);
+  assert.equal(compareVersions('v1.2', '1.2.0'), 0);
+  assert.equal(compareVersions('1.2.0-beta', '1.2.0'), 0);
+  assert.ok(compareVersions('0.1.0', '0.1.1') < 0);
+  // Une version illisible ne declenche jamais d'avis.
+  assert.ok(compareVersions('n’importe quoi', '0.1.0') < 0);
+  assert.equal(normaliseVersion('v0.3.0'), '0.3.0');
+  assert.equal(normaliseVersion('sans numéro'), null);
+});
 
 test('codes à usage unique : vecteurs de la RFC 6238', () => {
   // Secret de la RFC : « 12345678901234567890 » en ASCII.

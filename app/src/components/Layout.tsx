@@ -22,6 +22,7 @@ import {
   SunMoon,
 } from 'lucide-react';
 import { useTheme } from '@/lib/theme';
+import UpdateBanner from '@/components/UpdateBanner';
 import { buildFleetRecommendations, type AdvisorFleetMiner } from '@/lib/advisor';
 import { setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useLang } from '@/lib/i18n';
@@ -657,6 +658,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         </header>
 
         <div className="shell-content flex-1 p-4 sm:p-6 lg:p-8 space-y-6">
+          <UpdateBanner />
           {children}
         </div>
 
