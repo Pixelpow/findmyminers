@@ -32,7 +32,6 @@ import { useSmartPolling, getPollCache, setPollCache, onConfigChanged } from '@/
 import { useToast } from '@/components/ToastProvider';
 import { useT, useLang } from '@/lib/i18n';
 import { Hint, AnimatedNumber, useDialog } from '@/components/ui';
-import { useTheme } from '@/lib/theme';
 import { Sparkline, TempValue, TimeChart, niceScale, useTouchTips, type ChartMarker } from '@/components/charts';
 import {
   RANGE_OPTIONS,
@@ -926,7 +925,6 @@ export default function DashboardPage() {
   };
 
   const fleet = useMemo(() => fleetData?.fleet ?? [], [fleetData]);
-  const { theme } = useTheme();
   // Quatre « Bitaxe » identiques ne se distinguent pas dans une legende.
   const names = useMemo(() => distinctNames(fleet), [fleet]);
   const nameOf = (id: string, fallback: string) => names.get(id) ?? fallback;
@@ -1496,7 +1494,6 @@ export default function DashboardPage() {
       </div>
 
       {/* Mempool : la flotte dessinée en blocs, comme un explorateur. */}
-      {theme === 'mempool' && fleet.length > 0 && <FleetBlocks miners={fleet} />}
 
       {/* Mes mineurs */}
       <div id="mes-mineurs" className="nova-glass flex flex-col overflow-hidden relative min-h-[260px] scroll-mt-20">
@@ -2515,44 +2512,6 @@ function GettingStarted() {
           </li>
         ))}
       </ol>
-    </section>
-  );
-}
-
-/**
- * La flotte en blocs (thème Mempool) : un bloc par mineur, sa couleur dit
- * sa température, sa face son hashrate. Un clic ouvre la fiche.
- */
-function FleetBlocks({ miners }: { miners: FleetMiner[] }) {
-  const t = useT();
-  const tone = (m: FleetMiner) => {
-    if (!m.online) return 'is-off';
-    const temp = m.latest?.tempAvg || 0;
-    return temp > 65 ? 'is-hot' : temp >= 50 ? 'is-mid' : 'is-cool';
-  };
-  const short = (ths: number) => (ths >= 1 ? `${num(ths, 2)}T` : `${Math.round(ths * 1000)}G`);
-  return (
-    <section className="nova-glass p-5 flex flex-col gap-4" aria-label={t('La flotte en blocs', 'The fleet as blocks')}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="kicker">{t('La flotte en blocs · couleur = température', 'The fleet as blocks · colour = temperature')}</div>
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-          <span className="fleet-block-legend is-cool"><i />{'< 50 °C'}</span>
-          <span className="fleet-block-legend is-mid"><i />50–65 °C</span>
-          <span className="fleet-block-legend is-hot"><i />{'> 65 °C'}</span>
-          <span className="fleet-block-legend is-off"><i />{t('hors ligne', 'offline')}</span>
-        </div>
-      </div>
-      <div className="fleet-blocks-row">
-        {miners.map((m) => (
-          <Link key={m.id} href={`/miners/${m.id}`} className={`fleet-block focus-ring ${tone(m)}`} title={`${m.name} · ${m.ip || ''}`}>
-            <span className="fleet-block-face">
-              <b>{m.online ? short(m.latest?.hashrateTHs || 0) : '—'}</b>
-              <small>{m.online && m.latest?.tempAvg ? `${Math.round(m.latest.tempAvg)} °C` : t('éteint', 'down')}</small>
-            </span>
-            <span className="fleet-block-name">{m.name}</span>
-          </Link>
-        ))}
-      </div>
     </section>
   );
 }

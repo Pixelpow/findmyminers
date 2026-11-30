@@ -9,7 +9,10 @@
  */
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
-export type ThemeId = 'releve' | 'releve-nuit' | 'observatoire' | 'mempool' | 'titane' | 'forge';
+// Deux themes seulement : le Releve, clair et nuit. Un appareil qui avait
+// memorise un ancien theme (Observatoire, Mempool, Titane, Forge) revient au
+// Releve : le script de demarrage n'accepte que ceux de la liste.
+export type ThemeId = 'releve' | 'releve-nuit';
 
 export const DEFAULT_THEME: ThemeId = 'releve';
 export const THEME_STORAGE_KEY = 'fmm_theme';
@@ -48,38 +51,6 @@ export const THEMES: ThemeMeta[] = [
     descEn: 'The same instrument in the dark: charcoal ground, light figures, brighter orange and blue.',
     swatches: ['#0F1113', '#171A1D', '#F2F3EF', '#FF8A4C'],
     chrome: '#171A1D',
-  },
-  {
-    id: 'observatoire',
-    label: 'Observatoire',
-    desc: 'Graphite sobre et données en bleu, menu en haut : un poste de supervision où les chiffres passent d’abord.',
-    descEn: 'Quiet graphite with data in blue and a top menu: a monitoring desk where the numbers come first.',
-    swatches: ['#0D0D0D', '#1A1A19', '#F0EFEC', '#3987E5'],
-    chrome: '#0D0D0D',
-  },
-  {
-    id: 'mempool',
-    label: 'Mempool',
-    desc: 'Bleu nuit d’explorateur de blocs et orange Bitcoin, chaque mineur dessiné comme un bloc.',
-    descEn: 'Block-explorer midnight blue and Bitcoin orange, each miner drawn as a block.',
-    swatches: ['#0E1126', '#151933', '#F2F3FB', '#F7931A'],
-    chrome: '#0E1126',
-  },
-  {
-    id: 'titane',
-    label: 'Titane',
-    desc: 'Clair, acier brossé et LED, aux couleurs officielles de Bitcoin : orange, gris, blanc.',
-    descEn: 'Light, brushed steel and LEDs, in Bitcoin’s official colours: orange, grey, white.',
-    swatches: ['#DEDEDE', '#F7F7F7', '#4D4D4D', '#F7931A'],
-    chrome: '#DEDEDE',
-  },
-  {
-    id: 'forge',
-    label: 'Forge',
-    desc: 'L’interface d’origine : noir chaud, orange et cuivre.',
-    descEn: 'The original look: warm black, orange and copper.',
-    swatches: ['#050505', '#141210', '#D6CEC6', '#FF8A26'],
-    chrome: '#09090B',
   },
 ];
 
