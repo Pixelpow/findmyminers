@@ -140,7 +140,7 @@ type MinerEvent = {
   metadata?: Record<string, string | number | boolean | null>;
 };
 
-type Tab = 'overview' | 'controls' | 'journal' | 'settings';
+type Tab = 'overview' | 'controls';
 
 /** Periodes des courbes, jusqu'a « Tout » (resume horaire garde sans limite). */
 const RANGES: Array<{ id: HistoryRange; fr: string; en: string }> = [
@@ -328,7 +328,7 @@ function MinerDetail({ id }: { id: string }) {
   }, []);
 
   useEffect(() => {
-    if (tab !== 'journal') return;
+    if (tab !== 'overview') return;
 
     let active = true;
     const loadEvents = async () => {
@@ -786,10 +786,10 @@ function MinerDetail({ id }: { id: string }) {
 
   return (
     <>
-      <Head><title>{`${miner?.name || id || ''} | FindMyMiners`}</title></Head>
+      <Head><title>{`${miner?.name || id || ''} · FindMyMiners`}</title></Head>
       <div className="space-y-6">
         <Link href="/dashboard" className="focus-ring inline-flex items-center gap-1.5 text-[12.5px] text-slate-500 hover:text-slate-200 transition-colors w-fit">
-          <ArrowLeft className="w-3.5 h-3.5" /> {t('Tableau de bord', 'Dashboard')}
+          <ArrowLeft className="w-3.5 h-3.5" /> {t('Flotte', 'Fleet')}
         </Link>
 
         {/* En-tête : qui est ce mineur, comment il va, et les deux actions courantes. */}
@@ -823,7 +823,7 @@ function MinerDetail({ id }: { id: string }) {
                 )}
                 <button
                   type="button"
-                  onClick={() => { setTab('settings'); requestAnimationFrame(() => nameInputRef.current?.focus()); }}
+                  onClick={() => { setTab('controls'); requestAnimationFrame(() => nameInputRef.current?.focus()); }}
                   className="focus-ring inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-200 transition-colors"
                   title={t('Changer son nom ou son groupe', 'Change its name or group')}
                 >
@@ -988,10 +988,8 @@ function MinerDetail({ id }: { id: string }) {
           active={tab}
           onChange={setTab}
           tabs={[
-            { id: 'overview', label: t('Vue d’ensemble', 'Overview') },
-            { id: 'controls', label: t('Pilotage', 'Controls') },
-            { id: 'journal', label: t('Journal', 'Log') },
-            { id: 'settings', label: t('Nom et options', 'Name and options') },
+            { id: 'overview', label: t('État', 'Status') },
+            { id: 'controls', label: t('Piloter', 'Control') },
           ]}
         />
 
@@ -1375,7 +1373,7 @@ function MinerDetail({ id }: { id: string }) {
           </div>
         )}
 
-        {tab === 'journal' && (
+        {tab === 'overview' && (
           <section className="nova-glass p-5">
             <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
               <div>
@@ -1438,7 +1436,7 @@ function MinerDetail({ id }: { id: string }) {
           </section>
         )}
 
-        {tab === 'settings' && (
+        {tab === 'controls' && (
           <SettingSection
             icon={Settings2}
             title={t('Réglages du mineur', 'Miner settings')}
@@ -1496,7 +1494,7 @@ function MinerDetail({ id }: { id: string }) {
           </SettingSection>
         )}
 
-        {tab === 'settings' && (
+        {tab === 'controls' && (
           <FirmwareSection minerId={id} ota={firmwareOta} onOpen={() => setFirmwareOpen(true)} />
         )}
       </div>
@@ -1769,92 +1767,6 @@ function MinerCharts({
         }}
       </ChartPanel>
 
-      {/* Ventilateur. */}
-      <ChartPanel
-        kicker={`${t('Refroidissement', 'Cooling')} · ${rangeText}`}
-        title={t('Ventilateur', 'Fan')}
-        unit="rpm"
-        history={history}
-        stale={stale}
-        emptyText={t('Pas encore de mesure du ventilateur : elles s’enregistrent depuis cette version.', 'No fan reading yet: they are recorded since this version.')}
-      >
-        {(h) => {
-          const fan = detail?.fanRpm;
-          if (!fan || !present(fan).length) return null;
-          const scale = niceScale(Math.max(...present(fan)));
-          const last = lastOf(fan);
-          return (
-            <>
-              <TimeChart
-                buckets={h.buckets}
-                bucketMs={h.bucketMs}
-                series={[{ id: 'fan', values: fan, emphasis: true }]}
-                yMax={scale.top}
-                yTicks={scale.ticks}
-                markers={markers}
-                height={210}
-                endLabel={last != null ? `${Math.round(last)} rpm` : undefined}
-                columnTitle={(i) => `${bucketLabel(h, i, lang)}\n${fan[i] == null ? noData : `${Math.round(fan[i] as number)} rpm`}`}
-                gapLabel={noData}
-                ariaLabel={t(`Vitesse du ventilateur sur ${rangeText}`, `Fan speed over ${rangeText}`)}
-                lang={lang}
-              />
-              <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
-                <Stat label={t('Moyenne', 'Average')} value={`${Math.round(meanOf(fan) ?? 0)} rpm`} />
-                <Stat label={t('Minimum', 'Minimum')} value={`${Math.round(Math.min(...present(fan)))} rpm`} />
-                <Stat label={t('Maximum', 'Maximum')} value={`${Math.round(Math.max(...present(fan)))} rpm`} />
-              </div>
-            </>
-          );
-        }}
-      </ChartPanel>
-
-      {/* Frequence (et tension en infobulle) : ce qu'un reglage a change. */}
-      {tunable && (
-        <ChartPanel
-          kicker={`${t('Réglage', 'Tuning')} · ${rangeText}`}
-          title={t('Fréquence', 'Frequency')}
-          unit="MHz"
-          history={history}
-          stale={stale}
-          emptyText={t('Pas encore de mesure de fréquence : elles s’enregistrent depuis cette version.', 'No frequency reading yet: they are recorded since this version.')}
-        >
-          {(h) => {
-            const freq = detail?.frequencyMHz;
-            const volt = detail?.coreVoltageMV ?? [];
-            if (!freq || !present(freq).length) return null;
-            const values = present(freq);
-            const low = Math.min(...values);
-            const scale = niceScale(Math.max(...values), Math.max(0, Math.floor((low * 0.8) / 50) * 50));
-            const last = lastOf(freq);
-            const lastVolt = lastOf(volt);
-            return (
-              <>
-                <TimeChart
-                  buckets={h.buckets}
-                  bucketMs={h.bucketMs}
-                  series={[{ id: 'freq', values: freq, emphasis: true }]}
-                  yMin={scale.ticks[0]}
-                  yMax={scale.top}
-                  yTicks={scale.ticks}
-                  markers={markers}
-                  height={210}
-                  endLabel={last != null ? `${Math.round(last)} MHz` : undefined}
-                  columnTitle={(i) => `${bucketLabel(h, i, lang)}\n${freq[i] == null ? noData : `${Math.round(freq[i] as number)} MHz${volt[i] ? ` · ${Math.round(volt[i] as number)} mV` : ''}`}`}
-                  gapLabel={noData}
-                  ariaLabel={t(`Fréquence sur ${rangeText}`, `Frequency over ${rangeText}`)}
-                  lang={lang}
-                />
-                <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
-                  <Stat label={t('Actuelle', 'Current')} value={last != null ? `${Math.round(last)} MHz` : '—'} sub={lastVolt != null ? `${Math.round(lastVolt)} mV` : undefined} />
-                  <Stat label={t('Plus basse', 'Lowest')} value={`${Math.round(low)} MHz`} />
-                  <Stat label={t('Réglages', 'Tunings')} value={String(markers.length)} sub={t(`sur ${rangeText}`, `over ${rangeText}`)} />
-                </div>
-              </>
-            );
-          }}
-        </ChartPanel>
-      )}
     </div>
   );
 }

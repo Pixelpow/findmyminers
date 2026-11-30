@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { TuningTabs } from '@/components/PageTabs';
 import Head from 'next/head';
 import {
   Search,
@@ -384,6 +385,8 @@ export default function PoolsPage() {
     <>
       <Head><title>Pools · FindMyMiners</title></Head>
 
+      <TuningTabs active="pools" />
+
       <p className="page-intro">
         {t(
           'Un pool, c’est le serveur auquel tes mineurs envoient leur travail. En solo, si l’un d’eux trouve un bloc, la récompense entière va à ton adresse. Enregistre tes pools ici, puis applique-en un à toute la flotte en un clic.',
@@ -393,41 +396,6 @@ export default function PoolsPage() {
 
       {/* Le secours de chaque mineur, face a son pool principal. */}
       <FallbackPoolsPanel onFix={fixFallback} />
-
-      {/* Dense KPI Row */}
-      <section className="grid grid-cols-2 xl:grid-cols-3 gap-4 stagger">
-        <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-          <div className="kicker mb-3 flex items-center gap-2">
-            <ShieldCheck className="w-3.5 h-3.5 text-btc-500" /> {t('Pools enregistrés', 'Saved pools')}
-          </div>
-          <div className="font-mono text-3xl text-slate-100 font-bold tracking-tight">{pools.length}</div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Principal, secours et test', 'Primary, backup and test')}</div>
-        </div>
-
-        <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-          <div className="kicker mb-3 flex items-center gap-2">
-            <TimerReset className="w-3.5 h-3.5 text-btc-500" /> {t('Latence moyenne', 'Average latency')}
-          </div>
-          <div className={`font-mono text-3xl font-bold tracking-tight flex items-baseline gap-1 ${
-            avgLatency == null ? 'text-slate-100' : avgLatency < 50 ? 'text-emerald-400' : avgLatency < 100 ? 'text-amber-400' : 'text-rose-400'
-          }`}>
-            {avgLatency == null ? '—' : avgLatency} <span className="text-xs text-slate-500 font-sans tracking-normal">ms</span>
-          </div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">
-            {measuredPools
-              ? t(`${measuredPools} pool${measuredPools > 1 ? 's' : ''} mesuré${measuredPools > 1 ? 's' : ''}`, `${measuredPools} pool${measuredPools > 1 ? 's' : ''} measured`)
-              : t('Lance un ping pour mesurer', 'Run a ping to measure')}
-          </div>
-        </div>
-
-        <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px] col-span-2 xl:col-span-1">
-          <div className="kicker mb-3 flex items-center gap-2">
-            <Activity className="w-3.5 h-3.5 text-btc-500" /> {t('Routes basse latence', 'Low-latency routes')}
-          </div>
-          <div className={`font-mono text-3xl font-bold tracking-tight ${fastPools > 0 ? 'text-emerald-400' : 'text-slate-100'}`}>{fastPools}</div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Sous 50 ms aller-retour', 'Under 50 ms round-trip')}</div>
-        </div>
-      </section>
 
       {/* Pool Catalog Table */}
       <div className="nova-glass flex flex-col overflow-hidden relative min-h-[420px]">

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { TuningTabs } from '@/components/PageTabs';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import {
@@ -307,9 +308,10 @@ export default function OverclockPage() {
 
   return (
     <>
-      <Head><title>Overclock · FindMyMiners</title></Head>
+      <Head><title>{`${t('Réglages', 'Tuning')} · FindMyMiners`}</title></Head>
 
       <div className="space-y-6">
+        <TuningTabs active="tiers" />
         {/* Intro pédagogique */}
         <section className="nova-glass rounded-2xl p-6 relative overflow-hidden">
           <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_top_right,rgba(247,147,26,0.10),transparent_40%)]" />

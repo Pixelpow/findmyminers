@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { FleetTabs } from '@/components/PageTabs';
 import Head from 'next/head';
 import Link from 'next/link';
 import { OctagonAlert, TriangleAlert } from 'lucide-react';
@@ -343,6 +344,7 @@ export default function TemperaturesPage() {
       </Head>
 
       <div className="space-y-6">
+        <FleetTabs active="temperatures" />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <div className="flex items-center gap-2">
             <span className="kicker-sm">{t('Période', 'Period')}</span>
@@ -369,7 +371,7 @@ export default function TemperaturesPage() {
             <span className="inline-flex items-center gap-1.5"><OctagonAlert className="w-3.5 h-3.5" style={{ color: 'var(--danger)' }} aria-hidden="true" />{TEMP_CRIT_C} °C {t('critique', 'critical')}</span>
           </span>
           <Link href="/dashboard" className="focus-ring ml-auto text-[11px] uppercase font-semibold text-btc-500 hover:text-white transition-colors">
-            ← {t('Tableau de bord', 'Dashboard')}
+            ← {t('Flotte', 'Fleet')}
           </Link>
         </div>
 
@@ -467,61 +469,6 @@ export default function TemperaturesPage() {
                 markers={markers}
                 lang={lang}
               />
-            </div>
-          )}
-        </section>
-
-        <section className="nova-glass p-5" aria-label={t('Écart à sa propre moyenne', 'Deviation from its own average')}>
-          <div className="flex flex-wrap items-end gap-x-6 gap-y-3 mb-4">
-            <div>
-              <div className="kicker">{t('Variations', 'Changes')} · {rangeText}</div>
-              <h2 className="panel-title">{t('Écart à sa propre moyenne', 'Deviation from its own average')}</h2>
-              <div className="mt-1 text-[12px] text-slate-500">{t('Révèle ce qui change, même sur un mineur froid', 'Shows what changes, even on a cool miner')}</div>
-            </div>
-            <div className="ml-auto text-[11px] text-slate-500" aria-hidden="true">
-              <div className="w-[220px] h-2.5 rounded-sm" style={{ background: deviationGradient(light) }} />
-              <div className="relative w-[220px] h-4 tabular-nums">
-                <span className="absolute top-0.5 left-0">−{DEVIATION_SPAN_C} · {t('plus froid', 'cooler')}</span>
-                <span className="absolute top-0.5 left-1/2 -translate-x-1/2">0</span>
-                <span className="absolute top-0.5 right-0">{t('plus chaud', 'warmer')} · +{DEVIATION_SPAN_C}</span>
-              </div>
-            </div>
-          </div>
-          {history && rows.length > 0 && (
-            <div className={`transition-opacity ${stale ? 'opacity-50' : ''}`}>
-              <HeatMatrix
-                history={history}
-                rows={rows}
-                color={(row, value) => deviationColor(value - row.mean, light)}
-                cellTitle={(row, i) => {
-                  const value = row.temps[i];
-                  if (value == null) return `${row.name} · ${bucketLabel(history, i, lang)} · ${noData}`;
-                  const delta = value - row.mean;
-                  return `${row.name} · ${bucketLabel(history, i, lang)} · ${delta >= 0 ? '+' : ''}${delta.toFixed(1)} °C ${t(`vs sa moyenne (${row.mean.toFixed(1)} °C)`, `vs its average (${row.mean.toFixed(1)} °C)`)}`;
-                }}
-                summaryHeader={<span className="block w-[88px] text-right">{t('Maintenant', 'Now')}</span>}
-                summary={(row) => {
-                  const delta = row.deviationNow;
-                  const tone = delta <= -0.5 ? '#3987e5' : delta >= 0.5 ? '#df6247' : undefined;
-                  return (
-                    <span className="block w-[88px] text-right tabular-nums text-[13px] text-slate-300">
-                      <span className="text-[10px] mr-1" style={{ color: tone }} aria-hidden="true">{delta <= -0.5 ? '▼' : delta >= 0.5 ? '▲' : '≈'}</span>
-                      {delta >= 0 ? '+' : ''}{delta.toFixed(1)} °C
-                    </span>
-                  );
-                }}
-                gapLabel={noData}
-                markers={markers}
-                lang={lang}
-              />
-            </div>
-          )}
-          {reading.length > 0 && (
-            <div className="mt-4 p-4 rounded-md border border-white/[0.07] bg-white/[0.02]">
-              <div className="kicker-sm">{t('Lecture', 'Reading')}</div>
-              <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-slate-300 list-disc pl-5">
-                {reading.map((line) => <li key={line}>{line}</li>)}
-              </ul>
             </div>
           )}
         </section>

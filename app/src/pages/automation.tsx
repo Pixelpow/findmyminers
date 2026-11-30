@@ -8,6 +8,7 @@
  * a son propre stockage, garde son bouton.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { TuningTabs } from '@/components/PageTabs';
 import Head from 'next/head';
 import { RotateCcw, PlaneTakeoff, Moon, Zap, Plus, Trash2 } from 'lucide-react';
 import { useToast } from '@/components/ToastProvider';
@@ -134,9 +135,10 @@ export default function AutomationPage() {
 
   return (
     <>
-      <Head><title>{`${t('Automatisation', 'Automation')} · FindMyMiners`}</title></Head>
+      <Head><title>{`${t('Planning', 'Schedule')} · FindMyMiners`}</title></Head>
 
       <div className="grid gap-4 max-w-4xl pb-24 stagger">
+        <TuningTabs active="planning" />
         <p className="page-intro mb-1">
           {t(
             'Ce que ta flotte fait toute seule : se relancer après une panne, se mettre en veille aux heures chères, changer de palier selon l’heure. Tout tourne sur le serveur, même navigateur fermé.',

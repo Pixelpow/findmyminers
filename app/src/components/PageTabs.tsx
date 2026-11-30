@@ -8,6 +8,7 @@
  * téléphone plutôt que de passer à la ligne.
  */
 import { useEffect, useRef, useState } from 'react';
+import { LayoutGrid, Thermometer, Gauge, CalendarClock, Droplet } from 'lucide-react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Bell, Lightbulb } from 'lucide-react';
@@ -109,8 +110,45 @@ export function InsightsTabs({ active }: { active: 'alerts' | 'analysis' }) {
       layoutId="insights-tabs"
       active={active}
       tabs={[
-        { id: 'alerts', label: t('Journal des alertes', 'Alert log'), icon: Bell, href: '/alerts' },
-        { id: 'analysis', label: t('Analyse & records', 'Analysis & records'), icon: Lightbulb, href: '/advisor' },
+        { id: 'alerts', label: t('Incidents', 'Incidents'), icon: Bell, href: '/alerts' },
+        { id: 'analysis', label: t('Records', 'Records'), icon: Lightbulb, href: '/advisor' },
+      ]}
+    />
+  );
+}
+
+/**
+ * Flotte : la vue d'ensemble et les temperatures, deux pages reunies sous une
+ * seule entree du menu.
+ */
+export function FleetTabs({ active }: { active: 'overview' | 'temperatures' }) {
+  const t = useT();
+  return (
+    <PageTabs
+      layoutId="fleet-tabs"
+      active={active}
+      tabs={[
+        { id: 'overview', label: t('Vue d’ensemble', 'Overview'), icon: LayoutGrid, href: '/dashboard' },
+        { id: 'temperatures', label: t('Températures', 'Temperatures'), icon: Thermometer, href: '/temperatures' },
+      ]}
+    />
+  );
+}
+
+/**
+ * Reglages : les paliers, le planning (veille, Tempo, paliers par creneau) et
+ * les pools, trois pages reunies sous une seule entree du menu.
+ */
+export function TuningTabs({ active }: { active: 'tiers' | 'planning' | 'pools' }) {
+  const t = useT();
+  return (
+    <PageTabs
+      layoutId="tuning-tabs"
+      active={active}
+      tabs={[
+        { id: 'tiers', label: t('Paliers', 'Tiers'), icon: Gauge, href: '/overclock' },
+        { id: 'planning', label: t('Planning', 'Schedule'), icon: CalendarClock, href: '/automation' },
+        { id: 'pools', label: t('Pools', 'Pools'), icon: Droplet, href: '/pools' },
       ]}
     />
   );

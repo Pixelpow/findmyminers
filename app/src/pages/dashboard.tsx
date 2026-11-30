@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { FleetTabs } from '@/components/PageTabs';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -1327,8 +1328,10 @@ export default function DashboardPage() {
   return (
     <>
       <Head>
-        <title>{`${t('Tableau de bord', 'Dashboard')} · FindMyMiners`}</title>
+        <title>{`${t('Flotte', 'Fleet')} · FindMyMiners`}</title>
       </Head>
+
+      <FleetTabs active="overview" />
 
       {/* Ordre de lecture : ce qui demande une action, les chiffres cles, la
           flotte elle-meme, puis son historique. Le tableau des mineurs vient
@@ -2231,62 +2234,8 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Ce qui s'est passe, puis la chance : derniers evenements et loterie solo. */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 stagger">
-
-          {/* Recent Alerts Feed */}
-          <div className="nova-glass p-6 flex-1 max-h-[360px] flex flex-col">
-            <div className="flex items-start justify-between mb-5 border-b border-white/[0.07] pb-3">
-              <div>
-                <div className="kicker">{t('Flux en direct', 'Live feed')}</div>
-                <h3 className="panel-title">{t('Derniers événements', 'Latest events')}</h3>
-                {/* Meme verdict que l'en-tete : ce qui est en cours, pas l'historique. */}
-                {feedLoaded && (
-                  <div className={`mt-1 text-[12px] ${alertsCount ? 'text-rose-400' : 'text-emerald-400'}`}>
-                    {alertsCount
-                      ? t(`${alertsCount} alerte${alertsCount > 1 ? 's' : ''} en cours`, `${alertsCount} active alert${alertsCount > 1 ? 's' : ''}`)
-                      : t('Aucune alerte en cours', 'No active alert')}
-                  </div>
-                )}
-              </div>
-              <Link href="/alerts" className="focus-ring text-[11px] uppercase font-semibold text-btc-500 hover:text-white transition-colors">
-                {t('Tout voir', 'View all')} →
-              </Link>
-            </div>
-            <div className="space-y-5 overflow-y-auto flex-1 pr-2 pb-2">
-              {feedLoaded && feedList.length === 0 && (
-                <div className="text-xs text-slate-500 font-sans">{t('Aucun événement récent.', 'No recent events.')}</div>
-              )}
-              {feedList.map((item) => {
-                const tone = FEED_TONES[item.type] || FEED_TONES['daily-report'];
-                const names = item.miners.map((m) => nameOf(m.id, m.name));
-                const resolved = PROBLEM_TYPES.has(item.type) && item.resolved;
-                const past = resolved || isStale(item, feedAt);
-                const text = feedText(item, names, { resolved, past }, t);
-                const sinceDay = new Date(item.since).toDateString() !== new Date(feedAt || item.since).toDateString();
-                return (
-                  <div key={item.key} className="flex gap-3">
-                    <div className="mt-1"><div className={`w-1.5 h-1.5 rounded-full ${past ? 'bg-slate-600' : tone.dot}`} /></div>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2 mb-1">
-                        <span className={`text-[11px] font-mono font-semibold border px-1 py-0.5 rounded ${past ? 'bg-white/[0.03] text-slate-400 border-white/10' : tone.chip}`}>{t(tone.label, tone.labelEn)}</span>
-                        {resolved && (
-                          <span className="text-[11px] font-mono font-semibold border px-1 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border-emerald-500/20">{t('RÉSOLU', 'RESOLVED')}</span>
-                        )}
-                        <span className="text-[11px] text-slate-500 font-mono">{formatTime(item.ts, lang)}</span>
-                      </div>
-                      <p className={`text-xs whitespace-normal break-words ${past ? 'text-slate-400' : 'text-slate-300'}`}>{text}</p>
-                      {item.sends > 1 && (
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                          {t(`Signalé ${sinceDay ? 'le' : 'à'} ${clockLabel(item.since, lang, sinceDay)}, puis rappelé ${item.sends - 1} fois`, `Reported ${sinceDay ? 'on' : 'at'} ${clockLabel(item.since, lang, sinceDay)}, then reminded ${item.sends - 1} time${item.sends > 2 ? 's' : ''}`)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+      {/* La chance : loterie solo. Les derniers evenements sont dans le Journal. */}
+      <div className="grid grid-cols-1 gap-6 stagger">
 
           {/* Probabilité de bloc (loterie solo) */}
           <div className="nova-glass p-6">

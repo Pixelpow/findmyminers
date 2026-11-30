@@ -149,7 +149,7 @@ export default function AlertsPage() {
 
   return (
     <>
-      <Head><title>{`${t('Alertes', 'Alerts')} · FindMyMiners`}</title></Head>
+      <Head><title>{`${t('Journal', 'Journal')} · FindMyMiners`}</title></Head>
 
       <InsightsTabs active="alerts" />
 
@@ -159,25 +159,6 @@ export default function AlertsPage() {
           'Everything that happened to your fleet, one incident per line: an outage of several miners and its reminders stay together. Click a type to filter.',
         )}
       </p>
-
-      {/* Dense KPI Row */}
-      <section className="grid grid-cols-3 gap-4 stagger">
-        <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-          <div className="kicker mb-3">{t('Incidents critiques', 'Critical incidents')}</div>
-          <div className={`font-mono text-3xl font-bold tracking-tight ${criticalCount > 0 ? 'text-rose-500 glow-rose' : 'text-slate-100'}`}>{criticalCount}</div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Pannes, surchauffes et pool', 'Outages, overheating and pool')}</div>
-        </div>
-        <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-          <div className="kicker mb-3">{t('En cours', 'Ongoing')}</div>
-          <div className={`font-mono text-3xl font-bold tracking-tight ${ongoingCount > 0 ? 'text-amber-400' : 'text-slate-100'}`}>{ongoingCount}</div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">{t('Pas encore revenus à la normale', 'Not back to normal yet')}</div>
-        </div>
-        <div className="nova-glass p-4 flex flex-col justify-between transition-transform hover:-translate-y-[1px]">
-          <div className="kicker mb-3">{t('Incidents', 'Incidents')}</div>
-          <div className="font-mono text-3xl text-slate-100 font-bold tracking-tight">{incidents.length}</div>
-          <div className="text-[11px] font-mono text-slate-500 mt-2">{t(`Regroupent ${events.length} envois`, `Grouping ${events.length} sends`)}</div>
-        </div>
-      </section>
 
       {/* Incident Stream */}
       <div className="nova-glass flex flex-col overflow-hidden relative min-h-[420px]">

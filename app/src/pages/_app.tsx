@@ -52,7 +52,7 @@ const plex = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '
 const LAYOUT_PAGES = ['/miners', '/pools', '/dashboard', '/temperatures', '/advisor', '/settings', '/alerts', '/discover', '/records', '/overclock', '/automation'];
 
 // Keyboard shortcut page map (1-based) — l'ordre du menu, puis « + Ajouter »
-const SHORTCUT_PAGES = ['/dashboard', '/temperatures', '/overclock', '/pools', '/automation', '/alerts', '/discover'];
+const SHORTCUT_PAGES = ['/dashboard', '/overclock', '/alerts', '/discover'];
 
 export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();

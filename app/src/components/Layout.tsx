@@ -52,18 +52,12 @@ type NavItem = {
  * bouton à part, à droite, près des Paramètres (ADD_MINERS).
  */
 const NAV_ITEMS: NavItem[] = [
-  { label: 'Tableau de bord', labelEn: 'Dashboard', href: '/dashboard', icon: LayoutGrid,
-    hint: 'L’état de toute la flotte en un coup d’œil', hintEn: 'Your whole fleet at a glance' },
-  { label: 'Températures', labelEn: 'Temperatures', href: '/temperatures', icon: Thermometer,
-    hint: 'La chaleur de chaque mineur, tranche par tranche', hintEn: 'Each miner’s heat, slice by slice' },
-  { label: 'Réglages', labelEn: 'Tuning', href: '/overclock', icon: Gauge,
-    hint: 'Plus de hashrate ou moins de conso', hintEn: 'More hashrate or less power' },
-  { label: 'Pools', labelEn: 'Pools', href: '/pools', icon: Droplet,
-    hint: 'Où tes mineurs envoient leur travail', hintEn: 'Where your miners send their work' },
-  { label: 'Automatisation', labelEn: 'Automation', href: '/automation', icon: CalendarClock,
-    hint: 'Veille, redémarrage auto, plannings', hintEn: 'Idle, auto-reboot, schedules' },
+  { label: 'Flotte', labelEn: 'Fleet', href: '/dashboard', icon: LayoutGrid, alsoActive: ['/temperatures'],
+    hint: 'L’état de toute la flotte, et ses températures', hintEn: 'Your whole fleet at a glance, and its temperatures' },
+  { label: 'Réglages', labelEn: 'Tuning', href: '/overclock', icon: Gauge, alsoActive: ['/automation', '/pools'],
+    hint: 'Paliers, planning et pools', hintEn: 'Tiers, schedule and pools' },
   { label: 'Journal', labelEn: 'Journal', href: '/alerts', icon: Bell, alsoActive: ['/advisor', '/records'], badge: 'alerts',
-    hint: 'Alertes, conseils et records : ce qui s’est passé et quoi faire', hintEn: 'Alerts, advice and records: what happened and what to do' },
+    hint: 'Incidents et records : ce qui s’est passé', hintEn: 'Incidents and records: what happened' },
 ];
 
 /** Bouton « + Ajouter », hors de la liste, juste avant les Paramètres. */
@@ -76,17 +70,17 @@ const ADD_MINERS = {
 
 /** Titres du header par préfixe de route : [FR, EN]. */
 const PAGE_TITLES: Record<string, [string, string]> = {
-  dashboard: ['Tableau de bord', 'Dashboard'],
-  temperatures: ['Températures', 'Temperatures'],
+  dashboard: ['Flotte', 'Fleet'],
+  temperatures: ['Flotte', 'Fleet'],
   miners: ['Mineur', 'Miner'],
   overclock: ['Réglages', 'Tuning'],
   advisor: ['Journal', 'Journal'],
-  pools: ['Pools', 'Pools'],
+  pools: ['Réglages', 'Tuning'],
   records: ['Journal', 'Journal'],
   alerts: ['Journal', 'Journal'],
   settings: ['Paramètres', 'Settings'],
   discover: ['Ajouter des mineurs', 'Add miners'],
-  automation: ['Automatisation', 'Automation'],
+  automation: ['Réglages', 'Tuning'],
 };
 
 type AuthUser = { name: string; email: string } | null;

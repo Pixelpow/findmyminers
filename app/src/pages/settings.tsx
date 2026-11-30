@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
-import { Download, Upload, Wallet, Plus, Trash2, Settings2, ShieldAlert, Zap, Bell, Languages, Info, TrendingUp, MessageSquare, Send, Thermometer, Palette, Check } from 'lucide-react';
+import { Download, Upload, Wallet, Plus, Trash2, Settings2, ShieldAlert, Zap, Bell, Languages, Info, TrendingUp, MessageSquare, Send, Thermometer, Palette, Check, Globe, Database } from 'lucide-react';
 import { useToast } from '@/components/ToastProvider';
 import { useLang } from '@/lib/i18n';
 import { TARIFFS, findTariff, effectiveEurKwh, TARIFF_GRID_DATE } from '@/lib/energy-tariffs';
@@ -33,9 +33,9 @@ const DEFAULT_ALERTS: AlertsForm = {
 // L'onglet « Agent distant » de la version hebergee n'existe plus : ses routes
 // /api/agent/* n'etaient pas livrees, l'onglet ne montrait que des 404. Un
 // ancien lien ?tab=agent retombe sur General.
-type SettingsTab = 'general' | 'energy' | 'notifications' | 'wallets';
+type SettingsTab = 'general' | 'energy' | 'notifications' | 'remote' | 'data' | 'wallets';
 
-const SETTINGS_TABS: SettingsTab[] = ['general', 'energy', 'notifications', 'wallets'];
+const SETTINGS_TABS: SettingsTab[] = ['general', 'energy', 'notifications', 'remote', 'data', 'wallets'];
 
 type AppVersionResponse = {
   name: string;
@@ -483,16 +483,20 @@ export default function SettingsPage() {
     : (Number(customEurKwh) || null);
 
   const tabMeta = [
-    { id: 'general' as const, label: t('Général', 'General'), icon: Settings2 },
+    { id: 'general' as const, label: t('Apparence', 'Appearance'), icon: Palette },
     { id: 'energy' as const, label: t('Électricité', 'Electricity'), icon: Zap },
     { id: 'notifications' as const, label: t('Notifications', 'Notifications'), icon: Bell },
+    { id: 'remote' as const, label: t('Accès à distance', 'Remote access'), icon: Globe },
+    { id: 'data' as const, label: t('Données', 'Data'), icon: Database },
     { id: 'wallets' as const, label: t('Portefeuilles', 'Wallets'), icon: Wallet },
   ];
 
   const tabIntro: Record<SettingsTab, string> = {
-    general: t('Le nom de ta ferme, l’apparence, la langue, la sauvegarde de ta configuration.', 'Your farm name, appearance, language, and a backup of your configuration.'),
+    general: t('Le nom de ta ferme, l’apparence et la langue.', 'Your farm name, appearance, language, and a backup of your configuration.'),
     energy: t('Le prix de ton électricité, pour calculer ce que coûte vraiment ta flotte.', 'Your electricity price, to work out what your fleet really costs.'),
     notifications: t('Être prévenu quand un mineur tombe, chauffe ou bat un record : sur cet appareil, et sur Discord ou Telegram.', 'Get told when a miner goes down, overheats or sets a record: on this device, and on Discord or Telegram.'),
+    remote: t('Consulter ta flotte hors de chez toi, et décider si elle peut être pilotée à distance.', 'Check your fleet away from home, and decide whether it can be controlled remotely.'),
+    data: t('La sauvegarde de ta configuration, la version installée, et la remise à zéro.', 'Your configuration backup, the installed version, and the reset.'),
     wallets: t('Les adresses Bitcoin dont tu veux suivre le solde. Lecture seule : aucune clé privée n’est demandée.', 'Bitcoin addresses whose balance you want to follow. Read-only: no private key is ever asked for.'),
   };
 
@@ -581,8 +585,17 @@ export default function SettingsPage() {
               }
             />
 
-            <RemoteAccessPanel />
+          </div>
+        )}
 
+        {tab === 'remote' && (
+          <div className="grid grid-cols-1 gap-4 stagger">
+            <RemoteAccessPanel />
+          </div>
+        )}
+
+        {tab === 'data' && (
+          <div className="grid grid-cols-1 gap-4 stagger">
             <SettingSection
               icon={Download}
               title={t('Sauvegarde de la configuration', 'Configuration backup')}
