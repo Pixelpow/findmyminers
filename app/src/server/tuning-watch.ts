@@ -35,10 +35,14 @@ import { appendMinerEvent } from '@/server/event-history';
 import { appendAlertEvent } from '@/server/alert-history';
 import { sendAlert } from '@/server/alerts';
 import { revertBatch } from '@/server/overclock-undo';
+import { loadState, saveState } from '@/server/state-file';
 
 export type { TuningWatchState };
 
-const watches = new Map<string, TuningWatch>();
+// Conservees d'un redemarrage a l'autre : un mineur tombe apres un reglage
+// retrouve ses valeurs meme si le serveur a redemarre entre-temps.
+const watches = new Map<string, TuningWatch>(loadState<Array<[string, TuningWatch]>>('tuning-watch', 24 * 3_600_000) ?? []);
+const persist = () => saveState('tuning-watch', [...watches]);
 const key = (orgId: string, minerId: string) => `${orgId}:${minerId}`;
 
 /** Ouvre la surveillance d'un mineur dont le réglage vient de changer. */
@@ -50,11 +54,13 @@ export function watchTuning(orgId: string, minerId: string, args: {
   baseline?: TuningMeasure;
 }): void {
   watches.set(key(orgId, minerId), openTuningWatch(args, Date.now()));
+  persist();
 }
 
 /** Ferme la surveillance : réglage annulé à la main, ou remplacé. */
 export function clearTuningWatch(orgId: string, minerId: string): void {
   watches.delete(key(orgId, minerId));
+  persist();
 }
 
 async function announce(args: {
@@ -188,4 +194,5 @@ export async function enforceTuningWatch(args: {
       warnFailure('filet de réglage', `${miner.name} : retour aux valeurs d’avant`)(error);
     }
   }
+  persist();
 }

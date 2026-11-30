@@ -16,13 +16,14 @@ import { listOrgIdsForBackground } from '@/server/saas-auth';
 import { readDashboardConfig } from '@/server/miner-config';
 import { getFleetPayload } from '@/server/fleet-service';
 import { evaluateFleetAlerts } from '@/server/alerts';
+import { maybeRunNightlyBackup } from '@/server/backup';
 
 const LOOP_INTERVAL_MS = 20_000;
 const FIRST_RUN_DELAY_MS = 5_000;
 /** Un poll declenche par un navigateur il y a moins de 10 s fait l'affaire. */
 const REUSE_POLL_MAX_AGE_MS = 10_000;
 
-type LoopGlobal = typeof globalThis & { __findMyMinersLoop?: NodeJS.Timeout };
+type LoopGlobal = typeof globalThis & { __findMyMinersLoop?: NodeJS.Timeout; __findMyMinersLastCycle?: number };
 
 async function runCycle(): Promise<void> {
   for (const orgId of await listOrgIdsForBackground()) {
@@ -49,6 +50,10 @@ export function startBackgroundLoop(): void {
     running = true;
     try {
       await runCycle();
+      // Heure du dernier cycle abouti : /api/health la publie, et le script
+      // de surveillance s'en sert pour reperer une boucle figee.
+      shared.__findMyMinersLastCycle = Date.now();
+      maybeRunNightlyBackup();
     } finally {
       running = false;
     }

@@ -108,6 +108,8 @@ type FleetMiner = {
   } | null;
   fanRpm?: number;
   uptimeSeconds?: number;
+  /** Niveau sonore publie par le firmware, en decibels. */
+  noisedB?: number;
   powerMode?: 'mining' | 'idle' | 'stopped';
   /** Puce en pause (AxeOS 2.15+) ; absent quand le firmware ne sait pas s'arreter. */
   miningPaused?: boolean;
@@ -1932,7 +1934,12 @@ export default function DashboardPage() {
                         <td className="py-3 px-3">
                           <AvailabilityBar row={availabilityById.get(miner.id)} name={nameOf(miner.id, miner.name)} rangeText={rangeText} />
                         </td>
-                        <td className="py-3 px-3 text-right">{miner.online ? <TempValue celsius={temp} /> : <span className="text-slate-500">—</span>}</td>
+                        <td className="py-3 px-3 text-right">
+                          {miner.online ? <TempValue celsius={temp} /> : <span className="text-slate-500">—</span>}
+                          {miner.online && typeof miner.noisedB === 'number' && miner.noisedB > 0 && (
+                            <div className="text-[11px] text-slate-500" title={t('Niveau sonore mesuré par le mineur', 'Noise level measured by the miner')}>{Math.round(miner.noisedB)} dB</div>
+                          )}
+                        </td>
                         {/* Conso et efficacite disent la meme chose sous deux
                             angles : elles tiennent dans une colonne. */}
                         <td className="py-3 px-3 text-right" title={efficiency !== null ? t(`${efficiency.toFixed(1)} joules par terahash — plus bas est meilleur`, `${efficiency.toFixed(1)} joules per terahash — lower is better`) : undefined}>

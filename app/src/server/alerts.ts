@@ -26,6 +26,7 @@ import { isFirmwareSettling } from '@/server/firmware-lock';
 import { buildMonthlyReport } from '@/server/monthly-report';
 import { warnFailure } from '@/server/log';
 import { distinctNames } from '@/lib/miner-names';
+import { loadState, saveState } from '@/server/state-file';
 import { pingHost } from '@/server/ping';
 import { coinOfPool } from '@/lib/coins';
 import { getBchDifficulty, getCryptoData } from '@/server/profitability';
@@ -319,6 +320,38 @@ const GROUP_MIN = 2;
 /** Attente des retardataires avant d'annoncer un retour partiel. */
 const GROUP_SETTLE_MS = 10 * 60_000;
 const outageGroups = new Map<string, OutageGroup[]>();
+
+/**
+ * Alertes en cours et pannes groupees, conservees d'un redemarrage a l'autre
+ * (server/state-file). Sans cela, chaque redemarrage annoncait de nouveau les
+ * pannes deja signalees, avec l'heure du redemarrage pour heure de debut.
+ * Au-dela de 24 h d'arret, on repart de zero.
+ */
+const ALERT_STATE_MAX_AGE_MS = 24 * 3_600_000;
+type SavedGroup = { since: number; members: Array<[string, string]>; back: Array<[string, string]>; firstBackAt: number; size: number };
+type SavedAlerts = { states: Array<[string, AlertState]>; groups: Array<[string, SavedGroup[]]> };
+{
+  const saved = loadState<SavedAlerts>('alerts', ALERT_STATE_MAX_AGE_MS);
+  for (const [key, state] of saved?.states ?? []) {
+    if (state?.active) states.set(key, state);
+  }
+  for (const [orgId, groups] of saved?.groups ?? []) {
+    outageGroups.set(orgId, groups.map((group) => ({ ...group, members: new Map(group.members), back: new Map(group.back) })));
+  }
+}
+
+/** N'ecrit que les alertes declenchees : une serie en cours de confirmation se refait en une minute. */
+function persistAlertState(): void {
+  const active = [...states]
+    .filter(([, state]) => state.active)
+    // Le compteur de mesures change a chaque poll ; fige, le fichier ne se reecrit que si une alerte change.
+    .map(([key, state]): [string, AlertState] => [key, { ...state, streak: 99 }]);
+  const groups = [...outageGroups].map(([orgId, list]): [string, SavedGroup[]] => [
+    orgId,
+    list.map((group) => ({ ...group, members: [...group.members], back: [...group.back] })),
+  ]);
+  saveState('alerts', { states: active, groups } satisfies SavedAlerts);
+}
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const clock = (ts: number) => `${pad2(new Date(ts).getHours())}:${pad2(new Date(ts).getMinutes())}`;
@@ -907,4 +940,5 @@ export async function evaluateFleetAlerts(orgId: string, config: DashboardConfig
   await maybeSendFleetWeeklyReport(orgId, settings, fleet).catch(warnFailure('alertes', 'bilan de la semaine'));
   await maybeSendFleetMonthlyReport(orgId, settings, fleet).catch(warnFailure('alertes', 'bilan du mois'));
   await maybeAnnounceBlocks(orgId, settings, fleet).catch(warnFailure('alertes', 'bloc trouvé'));
+  persistAlertState();
 }
