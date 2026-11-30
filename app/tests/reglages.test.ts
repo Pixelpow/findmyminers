@@ -9,6 +9,7 @@ import { detectChipFamily, implausibleSettings, resolveProfile, CHIP_MAX_VOLTAGE
 import { MINER_MODELS } from '@/lib/miner-models';
 import { distinctNames } from '@/lib/miner-names';
 import { catalogEntryFor, detectCoin } from '@/lib/coins';
+import { base32Decode, base32Encode, totpCode, totpStep, verifyTotp } from '@/lib/totp';
 import {
   ERRORS_CONFIRM_MS,
   GRACE_MS,
@@ -20,6 +21,34 @@ import {
 } from '@/lib/tuning-judge';
 
 const MIN = 60_000;
+
+test('codes à usage unique : vecteurs de la RFC 6238', () => {
+  // Secret de la RFC : « 12345678901234567890 » en ASCII.
+  const secret = base32Encode(Buffer.from('12345678901234567890'));
+  const at = (seconds: number) => totpCode(secret, totpStep(seconds * 1000));
+  assert.equal(at(59), '287082');
+  assert.equal(at(1111111109), '081804');
+  assert.equal(at(1111111111), '050471');
+  assert.equal(at(1234567890), '005924');
+  assert.equal(at(2000000000), '279037');
+});
+
+test('codes à usage unique : fenêtre, rejeu et saisie', () => {
+  const secret = base32Encode(Buffer.from('12345678901234567890'));
+  const now = 1234567890_000;
+  const step = totpStep(now);
+  assert.equal(verifyTotp(secret, '005924', now), step);
+  assert.equal(verifyTotp(secret, '005 924', now), step, 'espaces tolérés');
+  // Le pas voisin est accepte (horloge decalee), pas celui d'avant.
+  assert.equal(verifyTotp(secret, totpCode(secret, step - 1), now), step - 1);
+  assert.equal(verifyTotp(secret, totpCode(secret, step - 2), now), null);
+  // Un code deja accepte ne ressert pas.
+  assert.equal(verifyTotp(secret, '005924', now, step), null);
+  assert.equal(verifyTotp(secret, '000000', now), null);
+  assert.equal(verifyTotp(secret, 'abcdef', now), null);
+  // Aller-retour base 32.
+  assert.deepEqual([...base32Decode(secret)], [...Buffer.from('12345678901234567890')]);
+});
 
 test('la monnaie minée se reconnaît à l’adresse, au nom du pool, puis à son hôte', () => {
   // L'hote suffit pour les pools qui nomment leur chaine.

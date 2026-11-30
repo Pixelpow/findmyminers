@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { loginAndCreateSession } from '@/server/saas-auth';
+import { LoginError, loginAndCreateSession } from '@/server/saas-auth';
 import { isRateLimited } from '@/server/rate-limit';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -23,11 +23,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       {
         email: typeof body.email === 'string' ? body.email : '',
         password: typeof body.password === 'string' ? body.password : '',
+        totp: typeof body.totp === 'string' ? body.totp : undefined,
       },
       res,
     );
     return res.status(200).json(payload);
   } catch (error: any) {
-    return res.status(401).json({ error: error.message || 'Login failed' });
+    // `code` dit a l'interface s'il faut demander le code du second facteur.
+    return res.status(401).json({ error: error.message || 'Login failed', code: error instanceof LoginError ? error.code : 'invalid' });
   }
 }

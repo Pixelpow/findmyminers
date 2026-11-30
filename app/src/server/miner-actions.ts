@@ -6,6 +6,7 @@
  * agent to execute. Every action is recorded in the event history.
  */
 import { remoteControlBlocker } from '@/server/agent-link';
+import { orgHasTwoFactor } from '@/server/saas-auth';
 import { controlMiner, isActionSupported, getDriverForMiner, type DriverActionName } from '@/server/drivers';
 import type { MinerNode } from '@/server/miner-config';
 import { appendMinerEvent } from '@/server/event-history';
@@ -102,6 +103,10 @@ export async function executeMinerAction(args: {
     // elle n'a pas autorise le pilotage a distance : c'est elle qui decide.
     const blocker = remoteControlBlocker(orgId);
     if (blocker) throw new Error(blocker);
+    // Et seulement si chaque compte de l'organisation a un second facteur.
+    if (!(await orgHasTwoFactor(orgId))) {
+      throw new Error('Le pilotage à distance exige la double authentification. Active-la dans Paramètres › Accès à distance.');
+    }
     const commandId = enqueueAgentCommand(orgId, miner, action, value);
     await appendMinerEvent({
       ts: Date.now(),

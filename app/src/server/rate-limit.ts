@@ -13,9 +13,12 @@ export function isRateLimited(
   const ip = (typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim() : req.socket.remoteAddress) || 'unknown';
   const now = Date.now();
 
-  const entry = buckets.get(ip);
+  // Un compteur par adresse ET par route : sinon s'inscrire, activer le second
+  // facteur puis se connecter a la suite epuisait la limite de la connexion.
+  const key = `${ip}:${(req.url || '').split('?')[0]}`;
+  const entry = buckets.get(key);
   if (!entry || now > entry.resetAt) {
-    buckets.set(ip, { count: 1, resetAt: now + windowMs });
+    buckets.set(key, { count: 1, resetAt: now + windowMs });
     return false;
   }
 

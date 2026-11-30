@@ -12,6 +12,7 @@ import { Globe } from 'lucide-react';
 import { SettingSection, Switch } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 import { useToast } from '@/components/ToastProvider';
+import TwoFactorPanel from '@/components/TwoFactorPanel';
 
 type Agent = { id: string; name: string; lastSeenAt: number; remoteControl: boolean; appVersion?: string };
 type State =
@@ -65,6 +66,7 @@ export default function RemoteAccessPanel() {
 
   if (state.mode === 'server') {
     return (
+      <>
       <SettingSection
         icon={Globe}
         title={t('Accès à distance', 'Remote access')}
@@ -101,6 +103,8 @@ export default function RemoteAccessPanel() {
             )}
         </div>
       </SettingSection>
+      <TwoFactorPanel />
+      </>
     );
   }
 

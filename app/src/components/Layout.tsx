@@ -148,6 +148,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const res = await fetch('/api/auth/me');
+        if (res.status === 401) {
+          void router.replace('/login');
+          return;
+        }
         if (!res.ok) return;
         const payload = await res.json();
         setAuthUser(payload.user || null);

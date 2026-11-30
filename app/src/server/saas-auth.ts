@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import type { NextApiRequest, NextApiResponse } from 'next';
+import { generateTotpSecret, totpUri, verifyTotp } from '@/lib/totp';
 
 export type SaasUser = {
   id: string;
@@ -10,6 +11,12 @@ export type SaasUser = {
   passwordHash: string;
   passwordSalt: string;
   createdAt: number;
+  /** Second facteur (lib/totp) : secret en base 32, pose a la preparation. */
+  totpSecret?: string;
+  /** Vrai une fois le premier code confirme : la connexion l'exige alors. */
+  totpEnabled?: boolean;
+  /** Dernier pas de 30 s accepte : un code ne sert qu'une fois. */
+  totpLastStep?: number;
 };
 
 export type SaasOrganization = {
@@ -161,6 +168,9 @@ export async function signupAndCreateSession(
   const store = await readStore();
   const email = input.email.trim().toLowerCase();
   if (!email || !input.password.trim()) throw new Error('Email et mot de passe requis');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Adresse e-mail invalide.');
+  // Ce compte donnera acces a une flotte : pas de mot de passe de six lettres.
+  if (input.password.length < 10) throw new Error('Mot de passe trop court : 10 caractères au moins.');
 
   if (store.users.some((u) => u.email === email)) {
     throw new Error('Cet email est déjà utilisé');
@@ -212,14 +222,40 @@ export async function signupAndCreateSession(
   };
 }
 
-export async function loginAndCreateSession(input: { email: string; password: string }, res: NextApiResponse) {
+/** Erreur de connexion dont l'interface a besoin de connaitre la nature. */
+export class LoginError extends Error {
+  constructor(message: string, readonly code: 'invalid' | 'totp_required' | 'totp_invalid') {
+    super(message);
+  }
+}
+
+const samePassword = (password: string, user: SaasUser) => {
+  const expected = Buffer.from(hashPassword(password, user.passwordSalt), 'hex');
+  const known = Buffer.from(user.passwordHash, 'hex');
+  return expected.length === known.length && crypto.timingSafeEqual(expected, known);
+};
+
+/** Verifie et consomme un code du second facteur. Modifie `user` : a ecrire ensuite. */
+function consumeTotp(user: SaasUser, code: string): boolean {
+  if (!user.totpSecret) return false;
+  const step = verifyTotp(user.totpSecret, code, Date.now(), user.totpLastStep ?? -1);
+  if (step === null) return false;
+  user.totpLastStep = step;
+  return true;
+}
+
+export async function loginAndCreateSession(input: { email: string; password: string; totp?: string }, res: NextApiResponse) {
   const store = await readStore();
   const email = input.email.trim().toLowerCase();
   const user = store.users.find((u) => u.email === email);
-  if (!user) throw new Error('Compte introuvable');
+  // Meme reponse pour un compte inconnu et un mauvais mot de passe : la
+  // connexion ne dit pas quelles adresses ont un compte.
+  if (!user || !samePassword(input.password, user)) throw new LoginError('Adresse ou mot de passe incorrect.', 'invalid');
 
-  const expected = hashPassword(input.password, user.passwordSalt);
-  if (expected !== user.passwordHash) throw new Error('Identifiants invalides');
+  if (user.totpEnabled) {
+    if (!input.totp) throw new LoginError('Code de ton appli d’authentification requis.', 'totp_required');
+    if (!consumeTotp(user, input.totp)) throw new LoginError('Code incorrect ou déjà utilisé. Attends le suivant.', 'totp_invalid');
+  }
 
   const memberships = store.memberships.filter((m) => m.userId === user.id);
   const firstOrgId = memberships[0]?.orgId;
@@ -236,6 +272,69 @@ export async function loginAndCreateSession(input: { email: string; password: st
     organization: currentOrg,
     organizations,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Second facteur                                                     */
+/* ------------------------------------------------------------------ */
+
+async function userOfRequest(req: NextApiRequest): Promise<{ store: SaasStore; user: SaasUser } | null> {
+  const token = parseCookies(req)[SESSION_COOKIE];
+  if (!token) return null;
+  const store = await readStore();
+  const session = store.sessions.find((s) => s.token === token && s.expiresAt > Date.now());
+  const user = session && store.users.find((u) => u.id === session.userId);
+  return user ? { store, user } : null;
+}
+
+export async function totpStatus(req: NextApiRequest): Promise<{ enabled: boolean } | null> {
+  const found = await userOfRequest(req);
+  return found ? { enabled: Boolean(found.user.totpEnabled) } : null;
+}
+
+/** Prepare l'activation : un secret neuf, a recopier dans l'appli d'authentification. */
+export async function beginTotpSetup(req: NextApiRequest): Promise<{ secret: string; uri: string }> {
+  const found = await userOfRequest(req);
+  if (!found) throw new Error('Session requise.');
+  if (found.user.totpEnabled) throw new Error('La double authentification est déjà active.');
+  found.user.totpSecret = generateTotpSecret();
+  found.user.totpLastStep = undefined;
+  await writeStore(found.store);
+  return { secret: found.user.totpSecret, uri: totpUri(found.user.totpSecret, found.user.email) };
+}
+
+/** Active le second facteur une fois un premier code confirme. */
+export async function enableTotp(req: NextApiRequest, code: string): Promise<void> {
+  const found = await userOfRequest(req);
+  if (!found) throw new Error('Session requise.');
+  if (!found.user.totpSecret) throw new Error('Commence par préparer l’activation.');
+  if (!consumeTotp(found.user, code)) throw new Error('Code incorrect. Vérifie l’heure de ton téléphone et réessaie.');
+  found.user.totpEnabled = true;
+  await writeStore(found.store);
+}
+
+/** Retire le second facteur : mot de passe ET code en cours exiges. */
+export async function disableTotp(req: NextApiRequest, password: string, code: string): Promise<void> {
+  const found = await userOfRequest(req);
+  if (!found) throw new Error('Session requise.');
+  if (!samePassword(password, found.user)) throw new Error('Mot de passe incorrect.');
+  if (!consumeTotp(found.user, code)) throw new Error('Code incorrect ou déjà utilisé.');
+  found.user.totpEnabled = false;
+  found.user.totpSecret = undefined;
+  found.user.totpLastStep = undefined;
+  await writeStore(found.store);
+}
+
+/**
+ * Le pilotage a distance d'une organisation exige que TOUS ses membres aient
+ * active le second facteur : un seul compte protege par mot de passe seul
+ * suffirait a envoyer des ordres chez elle.
+ */
+export async function orgHasTwoFactor(orgId: string): Promise<boolean> {
+  const store = await readStore();
+  const members = store.memberships.filter((m) => m.orgId === orgId);
+  if (!members.length) return false;
+  return members.every((m) => store.users.find((u) => u.id === m.userId)?.totpEnabled === true);
 }
 
 export async function logoutSession(req: NextApiRequest, res: NextApiResponse) {
