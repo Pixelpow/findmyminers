@@ -8,7 +8,7 @@
  * cryptocurrency-icons (CC0).
  */
 
-import { COIN_NAMES, type Coin } from '@/lib/coins';
+import { COIN_NAMES, TICKER_NAMES, type Coin } from '@/lib/coins';
 
 // Detection de la monnaie : lib/coins (partagee avec le serveur).
 export { coinOfPool, COIN_NAMES, type Coin } from '@/lib/coins';
@@ -18,8 +18,20 @@ const B_PATH = 'M23.189 14.02c.314-2.096-1.283-3.223-3.465-3.975l.708-2.84-1.728
 const COIN_COLORS: Record<'BTC' | 'BCH', string> = { BTC: '#F7931A', BCH: '#0AC18E' };
 
 /** Logo de la monnaie ; rien pour une monnaie inconnue. */
-export function CoinLogo({ coin, size = 16, className = '' }: { coin: Coin; size?: number; className?: string }) {
-  if (coin === 'other') return null;
+export function CoinLogo({ coin, size = 16, className = '', ticker }: { coin: Coin; size?: number; className?: string; ticker?: string | null }) {
+  // Monnaie reconnue mais sans logo ici (eCash, DigiByte, ECX…) : son sigle,
+  // sur un disque neutre. Inconnue : rien.
+  if (coin === 'other') {
+    if (!ticker) return null;
+    const label = TICKER_NAMES[ticker] ?? ticker;
+    return (
+      <svg width={size} height={size} viewBox="0 0 32 32" className={`shrink-0 ${className}`} role="img" aria-label={label}>
+        <title>{label}</title>
+        <circle cx="16" cy="16" r="16" fill="var(--muted-3, #646A71)" />
+        <text x="16" y="21" textAnchor="middle" fontSize={ticker.length > 3 ? 10 : 12} fontWeight="700" fontFamily="system-ui, sans-serif" fill="#FFF">{ticker.slice(0, 4)}</text>
+      </svg>
+    );
+  }
   const name = COIN_NAMES[coin][0];
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" className={`shrink-0 ${className}`} role="img" aria-label={name}>

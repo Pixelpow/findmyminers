@@ -28,7 +28,7 @@ import { warnFailure } from '@/server/log';
 import { distinctNames } from '@/lib/miner-names';
 import { loadState, saveState } from '@/server/state-file';
 import { pingHost } from '@/server/ping';
-import { coinOfPool } from '@/lib/coins';
+import { coinOfPool, type Coin } from '@/lib/coins';
 import { getBchDifficulty, getCryptoData } from '@/server/profitability';
 
 /** Ce dont l'evaluation a besoin pour un mineur, tel que le poll le decrit. */
@@ -49,6 +49,8 @@ export type FleetMinerView = {
   miningPaused?: boolean;
   /** Adresse du mineur, pour le ping de diagnostic quand il se tait. */
   ip?: string;
+  /** Monnaie minee, telle que la flotte l'a reconnue (lib/coins). */
+  coin?: Coin;
 };
 
 const tr = (settings: AlertSettings, fr: string, en: string) => (settings.language === 'fr' ? fr : en);
@@ -894,7 +896,7 @@ async function maybeAnnounceBlocks(orgId: string, settings: AlertSettings, fleet
     getBchDifficulty().catch(() => null),
   ]);
   for (const view of risen) {
-    const coin = coinOfPool(view.poolUrl);
+    const coin = view.coin ?? coinOfPool(view.poolUrl);
     const difficulty = coin === 'BCH' ? bch ?? 0 : coin === 'BTC' ? btc : 0;
     const best = view.latest?.bestShare ?? 0;
     if (!(difficulty > 0) || best < difficulty) continue;

@@ -8,6 +8,7 @@ import { detectMinerModel, isUnknownHammer, tuningUnsupportedReason } from '@/li
 import { detectChipFamily, implausibleSettings, resolveProfile, CHIP_MAX_VOLTAGE, CHIP_MIN_VOLTAGE, CHIP_FREQ_RANGE, TIER_ORDER } from '@/lib/overclock';
 import { MINER_MODELS } from '@/lib/miner-models';
 import { distinctNames } from '@/lib/miner-names';
+import { catalogEntryFor, detectCoin } from '@/lib/coins';
 import {
   ERRORS_CONFIRM_MS,
   GRACE_MS,
@@ -19,6 +20,31 @@ import {
 } from '@/lib/tuning-judge';
 
 const MIN = 60_000;
+
+test('la monnaie minée se reconnaît à l’adresse, au nom du pool, puis à son hôte', () => {
+  // L'hote suffit pour les pools qui nomment leur chaine.
+  assert.equal(detectCoin({ url: 'stratum+tcp://eu.bch.findmyblock.xyz:4335' }).ticker, 'BCH');
+  assert.deepEqual(detectCoin({ url: 'stratum+tcp://eu.findmyblock.xyz:3335', wallet: 'bc1qexample.bitaxe' }), { coin: 'BTC', ticker: 'BTC', guessed: false });
+  // L'adresse de paiement tranche quand son format est propre a une monnaie.
+  assert.equal(detectCoin({ url: 'stratum+tcp://pool.example:3333', wallet: 'bitcoincash:qpexample.worker' }).coin, 'BCH');
+  assert.equal(detectCoin({ url: 'stratum+tcp://pool.example:3333', wallet: 'ecash:qqexample' }).ticker, 'XEC');
+  // Le nom donne au pool passe avant une adresse au format Bitcoin.
+  assert.deepEqual(detectCoin({ url: 'stratum+tcp://eu.molepool.com:8088', wallet: 'bc1qexample', name: 'ecash' }), { coin: 'other', ticker: 'XEC', guessed: false });
+  assert.deepEqual(detectCoin({ url: 'stratum+tcp://mine.ecpool.tech:3336', wallet: 'bc1qexample', name: 'ECX' }), { coin: 'other', ticker: 'ECX', guessed: false });
+  assert.equal(detectCoin({ url: 'stratum+tcp://eu.findmyblock.xyz:3335', name: 'FindMyBlock · BTC' }).ticker, 'BTC');
+  // Sans aucun indice : Bitcoin, mais marque comme devine.
+  assert.deepEqual(detectCoin({ url: 'stratum+tcp://pool.example:3333' }), { coin: 'BTC', ticker: 'BTC', guessed: true });
+});
+
+test('un mineur retrouve son pool dans le catalogue', () => {
+  const catalog = [
+    { name: 'FindMyBlock · BTC', url: 'stratum+tcp://eu.findmyblock.xyz:3335', username: 'bc1qaaa' },
+    { name: 'ecash', url: 'stratum+tcp://eu.molepool.com:8088', username: 'bc1qbbb' },
+  ];
+  assert.equal(catalogEntryFor(catalog, 'eu.molepool.com:8088', 'bc1qbbb.worker')?.name, 'ecash');
+  assert.equal(catalogEntryFor(catalog, 'stratum+tcp://eu.findmyblock.xyz:3335', undefined)?.name, 'FindMyBlock · BTC');
+  assert.equal(catalogEntryFor(catalog, 'stratum+tcp://ailleurs.example:1', 'bc1qaaa'), undefined);
+});
 
 test('un THOR P2 n’hérite jamais de la fiche du THOR X1', () => {
   assert.equal(isUnknownHammer('THOR P2'), true);

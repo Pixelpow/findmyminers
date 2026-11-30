@@ -110,6 +110,9 @@ type FleetMiner = {
   uptimeSeconds?: number;
   /** Niveau sonore publie par le firmware, en decibels. */
   noisedB?: number;
+  /** Monnaie minee et son sigle, reconnus par le serveur (lib/coins). */
+  coin?: Coin;
+  coinTicker?: string;
   powerMode?: 'mining' | 'idle' | 'stopped';
   /** Puce en pause (AxeOS 2.15+) ; absent quand le firmware ne sait pas s'arreter. */
   miningPaused?: boolean;
@@ -1130,7 +1133,7 @@ export default function DashboardPage() {
     for (const m of fleet) {
       const ths = m.online ? m.latest?.hashrateTHs || 0 : 0;
       if (ths <= 0) continue;
-      const coin = coinOfPool(m.poolUrl);
+      const coin = m.coin ?? coinOfPool(m.poolUrl);
       const entry = byCoin.get(coin) ?? { ths: 0, miners: 0 };
       entry.ths += ths;
       entry.miners += 1;
@@ -1142,7 +1145,7 @@ export default function DashboardPage() {
     for (const m of fleet) {
       const diff = m.latest?.bestShare || 0;
       if (diff <= 0 || !m.poolUrl) continue;
-      const coin = coinOfPool(m.poolUrl);
+      const coin = m.coin ?? coinOfPool(m.poolUrl);
       const current = recordOf.get(coin);
       if (!current || diff > current.diff) recordOf.set(coin, { diff, minerId: m.id, minerName: m.name });
     }
@@ -1713,7 +1716,7 @@ export default function DashboardPage() {
                     )}
                     {modelLabelOf(miner) && <span className="font-sans truncate">{modelLabelOf(miner)}</span>}
                     <span className="inline-flex items-center gap-1 min-w-0">
-                      {miner.poolUrl && <CoinLogo coin={coinOfPool(miner.poolUrl)} size={13} />}
+                      {miner.poolUrl && <CoinLogo coin={miner.coin ?? coinOfPool(miner.poolUrl)} ticker={miner.coinTicker} size={13} />}
                       <span className="truncate">{miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}</span>
                     </span>
                   </div>
@@ -1900,7 +1903,7 @@ export default function DashboardPage() {
                             {poolAlive ? (
                               <span className="inline-flex items-center gap-1">
                                 {/* Le vrai logo de la monnaie minée : Bitcoin ou Bitcoin Cash. */}
-                                {miner.poolUrl && <CoinLogo coin={coinOfPool(miner.poolUrl)} size={13} />}
+                                {miner.poolUrl && <CoinLogo coin={miner.coin ?? coinOfPool(miner.poolUrl)} ticker={miner.coinTicker} size={13} />}
                                 {miner.poolUrl ? poolLabel(miner.poolUrl) : '—'}
                               </span>
                             ) : !miner.online ? (

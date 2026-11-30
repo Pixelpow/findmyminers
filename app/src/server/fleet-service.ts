@@ -26,6 +26,7 @@ import { tempoWantsIdle } from '@/server/tempo';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { appendMinerEvent } from '@/server/event-history';
 import { rememberChipType } from '@/server/hardware-limits';
+import { catalogEntryFor, detectCoin, type Coin } from '@/lib/coins';
 import { fetchPoolWorkersFrom, poolApisForFleet, poolSightings, poolApiForHost, poolApiAnswered } from '@/server/pool-workers';
 import { isAutotuneTesting, isAutotuning, maybeStartScheduledAutotune, tickAutotune } from '@/server/autotune';
 import { reconcileMinerIdentity } from '@/server/miner-identity';
@@ -446,9 +447,22 @@ async function buildFleetPayload(orgId: string) {
             }
           : null,
         seenByPool: null as boolean | null,
+        /** Monnaie minee, et son sigle (lib/coins) ; remplies juste apres. */
+        coin: undefined as Coin | undefined,
+        coinTicker: undefined as string | undefined,
       };
     }),
   );
+
+  // Monnaie minee par chaque machine : son adresse de paiement, le nom donne
+  // au pool dans le catalogue, puis l'adresse du pool.
+  for (const miner of fleet) {
+    if (!miner.poolUrl) continue;
+    const entry = catalogEntryFor(config.poolCatalog, miner.poolUrl, miner.accountKey);
+    const guess = detectCoin({ url: miner.poolUrl, wallet: miner.accountKey, name: entry?.name });
+    miner.coin = guess.coin;
+    miner.coinTicker = guess.ticker ?? undefined;
+  }
 
   // Le pool recoit-il ce que chaque machine dit produire ? Le verdict sert au
   // conseiller (« mineur qui hashe dans le vide ») ; les sessions du pool ne
