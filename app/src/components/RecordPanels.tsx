@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { shortAddress } from '@/lib/format';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { Crown, Medal, Trophy, Activity, Orbit, ArrowUpRight } from 'lucide-react';
@@ -150,7 +151,7 @@ export default function RecordPanels() {
           </div>
           <div className="num-hero text-gold-400">{formatDiff(topAccount?.bestDiff)}</div>
           <div className="text-[11px] font-mono text-slate-500 mt-2 truncate">
-            {topAccount ? `${topAccount.accountKey} · ${topAccount.minerCount} ${t('mineur(s)', 'miner(s)')}` : t('Aucun record de compte enregistré', 'No account record saved')}
+            {topAccount ? `${shortAddress(topAccount.accountKey)} · ${topAccount.minerCount} ${t('mineur(s)', 'miner(s)')}` : t('Aucun record de compte enregistré', 'No account record saved')}
           </div>
         </div>
 
@@ -219,7 +220,7 @@ export default function RecordPanels() {
                 <div key={account.accountKey} className="flex items-center gap-3 py-2.5 px-1">
                   <RankBadge index={index} />
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm text-slate-200 font-medium font-mono truncate">{account.accountKey}</div>
+                    <div className="text-sm text-slate-200 font-medium font-mono truncate" title={account.accountKey}>{shortAddress(account.accountKey)}</div>
                     <div className="text-[11px] text-slate-500 font-mono truncate">
                       {account.minerCount} {t('mineur(s)', 'miner(s)')} · {account.minerName || t('mineur inconnu', 'unknown miner')} · {formatDate(account.bestDiffAt)}
                     </div>
@@ -276,7 +277,7 @@ export default function RecordPanels() {
               )}
               {(records?.recentAccountRecords || []).map((row) => (
                 <tr key={`${row.accountKey}-${row.updatedAt}`} className="hover:bg-white/[0.02] transition-colors">
-                  <td className="py-3 px-4 text-slate-200">{row.accountKey}</td>
+                  <td className="py-3 px-4 text-slate-200" title={row.accountKey}>{shortAddress(row.accountKey)}</td>
                   <td className="py-3 px-4 text-right font-bold text-gold-400">{formatDiff(row.bestDiff)}</td>
                   <td className="py-3 px-4 text-right text-slate-400">{formatDiff(row.lastDiff)}</td>
                   <td className="py-3 px-4 text-slate-500">{row.poolUrl || '—'}</td>

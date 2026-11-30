@@ -21,6 +21,13 @@ export type SaasUser = {
   backupCodes?: string[];
   /** Lien « mot de passe oublie » en cours : empreinte du jeton et echeance. */
   reset?: { tokenHash: string; expiresAt: number };
+  /**
+   * Confirmation de l'adresse en attente : empreinte du jeton envoye a
+   * l'inscription et echeance. Absent : adresse confirmee (ou compte d'avant
+   * cette verification).
+   */
+  emailVerify?: { tokenHash: string; expiresAt: number };
+  emailVerifiedAt?: number;
 };
 
 export type SaasOrganization = {
@@ -113,7 +120,7 @@ async function writeStore(store: SaasStore) {
 }
 
 function sanitizeUser(user: SaasUser) {
-  return { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt };
+  return { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt, emailVerified: !user.emailVerify };
 }
 
 function setSessionCookie(res: NextApiResponse, token: string) {
@@ -182,6 +189,8 @@ export async function signupAndCreateSession(
 
   const now = Date.now();
   const salt = crypto.randomBytes(16).toString('hex');
+  // Jeton du lien de confirmation, envoye a l'adresse donnee (api/auth/signup).
+  const verifyToken = crypto.randomBytes(32).toString('hex');
   const user: SaasUser = {
     id: makeId('usr'),
     name: input.name.trim() || email.split('@')[0] || 'Operator',
@@ -189,6 +198,7 @@ export async function signupAndCreateSession(
     passwordSalt: salt,
     passwordHash: hashPassword(input.password, salt),
     createdAt: now,
+    emailVerify: { tokenHash: sha256(verifyToken), expiresAt: now + VERIFY_TTL_MS },
   };
 
   const baseOrgName = input.organizationName?.trim() || `${user.name}'s Org`;
@@ -223,6 +233,8 @@ export async function signupAndCreateSession(
     user: sanitizeUser(user),
     organization: org,
     organizations: [org],
+    /** A envoyer par e-mail, jamais au navigateur. */
+    emailVerifyToken: verifyToken,
   };
 }
 
@@ -399,6 +411,37 @@ export async function resetPassword(token: string, password: string): Promise<vo
   user.passwordHash = hashPassword(password, user.passwordSalt);
   user.reset = undefined;
   store.sessions = store.sessions.filter((s) => s.userId !== user.id);
+  await writeStore(store);
+}
+
+/** Duree de vie du lien de confirmation d'adresse. */
+const VERIFY_TTL_MS = 48 * 3_600_000;
+
+/**
+ * Prepare un nouveau lien de confirmation pour ce compte. Rend le jeton a
+ * envoyer, ou null si l'adresse est deja confirmee.
+ */
+export async function createEmailVerification(userId: string): Promise<{ email: string; token: string } | null> {
+  const store = await readStore();
+  const user = store.users.find((u) => u.id === userId);
+  if (!user || !user.emailVerify) return null;
+  const token = crypto.randomBytes(32).toString('hex');
+  user.emailVerify = { tokenHash: sha256(token), expiresAt: Date.now() + VERIFY_TTL_MS };
+  await writeStore(store);
+  return { email: user.email, token };
+}
+
+/** Confirme l'adresse avec le jeton recu. Le jeton ne sert qu'une fois. */
+export async function verifyEmail(token: string): Promise<void> {
+  const invalid = 'Lien invalide ou expiré. Demande un nouveau lien depuis l’application.';
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new Error(invalid);
+  const store = await readStore();
+  const hash = Buffer.from(sha256(token), 'hex');
+  const now = Date.now();
+  const user = store.users.find((u) => u.emailVerify && u.emailVerify.expiresAt > now && crypto.timingSafeEqual(Buffer.from(u.emailVerify.tokenHash, 'hex'), hash));
+  if (!user) throw new Error(invalid);
+  user.emailVerify = undefined;
+  user.emailVerifiedAt = now;
   await writeStore(store);
 }
 

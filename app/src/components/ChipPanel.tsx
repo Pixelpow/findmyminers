@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Cpu } from 'lucide-react';
 import { useLang, useT } from '@/lib/i18n';
-import { fmtHash } from '@/lib/format';
+import { fmtHash, num } from '@/lib/format';
 import { Hint } from '@/components/ui';
 import { useSmartPolling } from '@/lib/use-smart-polling';
 import { clockLabel } from '@/lib/use-fleet-history';
@@ -171,7 +171,7 @@ export function ChipPanel({ minerId, report, online }: { minerId: string; report
         {analysis?.errorRatePct !== undefined && (
           <div className="ml-auto flex items-center gap-1.5 pb-0.5">
             <span className={`text-[12px] font-mono font-semibold border px-2 py-0.5 rounded ${ERROR_TONE[analysis.errorLevel]}`}>
-              {t('Erreurs', 'Errors')} {analysis.errorRatePct.toFixed(1)} % · {errorLabel(analysis.errorLevel)}
+              {t('Erreurs', 'Errors')} {num(analysis.errorRatePct, 1)} % · {errorLabel(analysis.errorLevel)}
             </span>
             <Hint>
               {t(
@@ -224,7 +224,7 @@ export function ChipPanel({ minerId, report, online }: { minerId: string; report
                         {t(`Puce ${chip.index + 1}`, `Chip ${chip.index + 1}`)}
                       </span>
                       {chip.tempC !== undefined && level && (
-                        <span className={`font-mono text-[12.5px] ${TEMP_TEXT[level]}`}>{chip.tempC.toFixed(1)} °C</span>
+                        <span className={`font-mono text-[12.5px] ${TEMP_TEXT[level]}`}>{num(chip.tempC, 1)} °C</span>
                       )}
                     </div>
 
@@ -270,7 +270,7 @@ export function ChipPanel({ minerId, report, online }: { minerId: string; report
                           : t('Erreurs', 'Errors')}
                         {chip.errorRatePct !== undefined && (
                           <span className={`font-mono ml-1 ${chip.errorRatePct >= ERROR_RATE_ALERT_PCT ? 'text-rose-400' : chip.errorRatePct >= ERROR_RATE_WARN_PCT ? 'text-amber-400' : 'text-slate-300'}`}>
-                            ≈ {chip.errorRatePct.toFixed(1)} %
+                            ≈ {num(chip.errorRatePct, 1)} %
                           </span>
                         )}
                       </div>

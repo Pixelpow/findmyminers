@@ -187,9 +187,11 @@ type AlertState = {
 };
 const states = new Map<string, AlertState>();
 
-function track(key: string, kind: AlertKind, condition: boolean): 'raise' | 'remind' | 'resolve' | null {
+function track(key: string, kind: AlertKind, condition: boolean, since?: number): 'raise' | 'remind' | 'resolve' | null {
   const now = Date.now();
-  const state = states.get(key) ?? { streak: 0, active: false, notifiedAt: 0, since: now };
+  // `since` : debut reel quand l'appelant le connait (derniere reponse d'un
+  // mineur muet), sinon la premiere mesure ou la condition est vraie.
+  const state = states.get(key) ?? { streak: 0, active: false, notifiedAt: 0, since: since && since < now ? since : now };
   if (!condition) {
     states.delete(key);
     return state.active ? 'resolve' : null;
@@ -367,6 +369,34 @@ function duration(settings: AlertSettings, ms: number): string {
   return tr(settings, `${days} j ${hours % 24} h`, `${days} d ${hours % 24} h`);
 }
 
+/** Ecart maximal entre deux pannes pour qu'elles forment une panne groupee. */
+const OUTAGE_CLUSTER_MS = 10 * 60_000;
+
+/** « 08:48 » le jour meme, « le 29/11 à 03:06 » au-dela : une panne peut dater de la veille. */
+function moment(settings: AlertSettings, ts: number): string {
+  const date = new Date(ts);
+  if (date.toDateString() === new Date().toDateString()) return tr(settings, clock(ts), `at ${clock(ts)}`);
+  const day = `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}`;
+  return tr(settings, `le ${day} à ${clock(ts)}`, `on ${day} at ${clock(ts)}`);
+}
+
+/**
+ * Ce qu'une panne groupee dit de sa cause. D'autres mineurs repondent encore :
+ * la box et le reseau tiennent, le defaut est propre a ce groupe (multiprise,
+ * switch, borne Wi-Fi). Plus aucun ne repond : coupure generale ou box.
+ */
+export function outageCause(settings: Pick<AlertSettings, 'language'>, down: number, stillUp: number): string {
+  const fr = settings.language === 'fr';
+  if (stillUp > 0) {
+    return fr
+      ? ` ${stillUp} autre${stillUp > 1 ? 's répondent' : ' répond'} encore : la box et le réseau tiennent. Cherche ce que ces ${down} machines ont en commun, une multiprise, un switch ou une borne Wi-Fi.`
+      : ` ${stillUp} other${stillUp > 1 ? 's still answer' : ' still answers'}: the router and network are up. Look for what these ${down} machines share, a power strip, a switch or a Wi-Fi access point.`;
+  }
+  return fr
+    ? ' Plus aucun mineur ne répond : coupure de courant générale, box ou Wi-Fi.'
+    : ' No miner answers any more: general power cut, router or Wi-Fi.';
+}
+
 function nameList(settings: AlertSettings, names: string[]): string {
   const shown = names.slice(0, 8).join(', ');
   const more = names.length - 8;
@@ -407,13 +437,17 @@ async function groupPingHint(settings: AlertSettings, views: FleetMinerView[]): 
 
 async function evaluateOffline(orgId: string, settings: AlertSettings, fleet: FleetMinerView[]): Promise<void> {
   const key = (id: string) => `${orgId}:${id}:offline`;
-  // Hors ligne : seulement pour un mineur deja vu en ligne et cense miner.
+  // Hors ligne : pour un mineur deja vu en ligne et cense repondre. Un mineur
+  // en veille repond toujours (puce en pause, carte coupee ou ralentie) : muet,
+  // il est en panne lui aussi. Avant, le passage en veille d'un mineur deja
+  // tombe l'annoncait « de nouveau en ligne » et faisait taire son alerte.
+  // Seul l'arret decide par l'utilisateur (machine peut-etre debranchee) et les
+  // coupures attendues (banc d'essai, mise a jour de firmware) sont exclus.
   const steps = fleet.map((view) => {
-    // Banc d'essai : ThorOS redemarre a chaque point, la coupure est attendue ;
-    // mise a jour de firmware : envoi puis redemarrage, aussi.
-    const mining = (view.powerMode ?? 'mining') === 'mining' && !isAutotuneTesting(orgId, view.id) && !isFirmwareSettling(orgId, view.id);
-    const offline = !view.online && mining && Boolean(view.latest);
-    return { view, step: track(key(view.id), 'offline', offline) };
+    const expected = view.powerMode !== 'stopped' && !isAutotuneTesting(orgId, view.id) && !isFirmwareSettling(orgId, view.id);
+    const offline = !view.online && expected && Boolean(view.latest);
+    // Debut de la panne : la derniere mesure du mineur, pas l'heure du constat.
+    return { view, step: track(key(view.id), 'offline', offline, view.latest?.ts) };
   });
   const present = new Set(fleet.map((view) => view.id));
   const groups = (outageGroups.get(orgId) ?? []).filter((group) => {
@@ -431,30 +465,43 @@ async function evaluateOffline(orgId: string, settings: AlertSettings, fleet: Fl
       if (step === null && promote(key(view.id), 'offline')) raised.push(view);
     }
   }
-  if (raised.length >= GROUP_MIN) {
-    const since = Math.min(...raised.map((view) => states.get(key(view.id))?.since ?? Date.now()));
-    groups.push({ since, members: new Map(raised.map((view) => [view.id, view.name])), back: new Map(), firstBackAt: 0, size: raised.length });
-    const names = nameList(settings, raised.map((view) => view.name));
-    const pingHint = await groupPingHint(settings, raised).catch(() => '');
-    await notifyMany({
-      orgId, settings, miners: raised, type: 'offline', severity: 'critical',
-      message: tr(settings,
-        `⚡ ${raised.length} mineurs ne répondent plus depuis ${clock(since)} : ${names}. Plusieurs machines en même temps : une coupure de courant, une multiprise ou le Wi-Fi est sans doute en cause.`,
-        `⚡ ${raised.length} miners stopped responding at ${clock(since)}: ${names}. Several machines at once: a power cut, a power strip or the Wi-Fi is the likely cause.`) + pingHint,
-      perMiner: (name) => tr(settings,
-        `🔌 ${name} ne répond plus (panne groupée de ${raised.length} mineurs depuis ${clock(since)}).`,
-        `🔌 ${name} is not responding (group outage of ${raised.length} miners since ${clock(since)}).`),
-      push: tr(settings, `${raised.length} mineurs hors ligne`, `${raised.length} miners offline`),
-    });
-  } else {
-    for (const view of raised) {
+  // Tombes ensemble (a moins de dix minutes d'ecart) : une seule cause, un seul
+  // message. Deux pannes constatees au meme poll mais nees a des heures
+  // d'ecart (apres un redemarrage de l'application) restent deux pannes.
+  const sinceOf = (view: FleetMinerView) => states.get(key(view.id))?.since ?? Date.now();
+  const clusters: FleetMinerView[][] = [];
+  for (const view of [...raised].sort((a, b) => sinceOf(a) - sinceOf(b))) {
+    const last = clusters[clusters.length - 1];
+    if (last && sinceOf(view) - sinceOf(last[last.length - 1]) <= OUTAGE_CLUSTER_MS) last.push(view);
+    else clusters.push([view]);
+  }
+  const stillUp = fleet.filter((view) => view.online).length;
+  for (const cluster of clusters) {
+    if (cluster.length < GROUP_MIN) {
+      const view = cluster[0];
       const reachable = await pingHost(view.ip).catch(() => null);
       await notify({
         orgId, settings, miner: view, type: 'offline', severity: 'critical',
         message: offlineMessage(settings, view.name, reachable),
         push: tr(settings, `${view.name} hors ligne`, `${view.name} offline`),
       });
+      continue;
     }
+    const since = sinceOf(cluster[0]);
+    groups.push({ since, members: new Map(cluster.map((view) => [view.id, view.name])), back: new Map(), firstBackAt: 0, size: cluster.length });
+    const names = nameList(settings, cluster.map((view) => view.name));
+    const pingHint = await groupPingHint(settings, cluster).catch(() => '');
+    const at = moment(settings, since);
+    await notifyMany({
+      orgId, settings, miners: cluster, type: 'offline', severity: 'critical',
+      message: tr(settings,
+        `⚡ ${cluster.length} mineurs ne répondent plus depuis ${at} : ${names}.`,
+        `⚡ ${cluster.length} miners stopped responding ${at}: ${names}.`) + outageCause(settings, cluster.length, stillUp) + pingHint,
+      perMiner: (name) => tr(settings,
+        `🔌 ${name} ne répond plus (panne groupée de ${cluster.length} mineurs depuis ${at}).`,
+        `🔌 ${name} is not responding (group outage of ${cluster.length} miners since ${at}).`),
+      push: tr(settings, `${cluster.length} mineurs hors ligne`, `${cluster.length} miners offline`),
+    });
   }
 
   // 2. Retours en ligne, avant les rappels : un mineur qui revient ne doit
@@ -463,6 +510,13 @@ async function evaluateOffline(orgId: string, settings: AlertSettings, fleet: Fl
   for (const { view, step } of steps) {
     if (step !== 'resolve') continue;
     const group = groupOf(view.id);
+    // L'alerte cesse sans que le mineur reponde (arrete par l'utilisateur,
+    // mise a jour de firmware) : elle se ferme sans annoncer un retour.
+    if (!view.online) {
+      group?.members.delete(view.id);
+      await markAlertsResolved(orgId, view.id, 'offline');
+      continue;
+    }
     const message = tr(settings, `✅ ${view.name} est de nouveau en ligne.`, `✅ ${view.name} is back online.`);
     if (!group) {
       await notifyResolved(orgId, settings, view, 'offline', message);
@@ -487,11 +541,11 @@ async function evaluateOffline(orgId: string, settings: AlertSettings, fleet: Fl
       miners: missing.map(([id, name]) => ({ id, name })),
       type: 'offline', severity: 'critical',
       message: tr(settings,
-        `🔌 Toujours hors ligne depuis ${clock(group.since)} (${duration(settings, Date.now() - group.since)}) : ${names}.`,
-        `🔌 Still offline since ${clock(group.since)} (${duration(settings, Date.now() - group.since)}): ${names}.`),
+        `🔌 Toujours hors ligne depuis ${moment(settings, group.since)} (${duration(settings, Date.now() - group.since)}) : ${names}.`,
+        `🔌 Still offline since ${moment(settings, group.since)} (${duration(settings, Date.now() - group.since)}): ${names}.`),
       perMiner: (name) => tr(settings,
-        `🔌 ${name} est toujours hors ligne (panne groupée depuis ${clock(group.since)}).`,
-        `🔌 ${name} is still offline (group outage since ${clock(group.since)}).`),
+        `🔌 ${name} est toujours hors ligne (panne groupée depuis ${moment(settings, group.since)}).`,
+        `🔌 ${name} is still offline (group outage since ${moment(settings, group.since)}).`),
     });
   }
   for (const view of reminds) {

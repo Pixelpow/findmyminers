@@ -1,22 +1,50 @@
 /**
  * Shared formatting utilities used across dashboard pages.
  *
- * Règle de formatage des nombres : point décimal, pas de séparateur de
- * milliers, quelle que soit la locale du navigateur — sinon « 70,5G » (fr)
- * côtoie « 21.2 » (formaté en dur) dans la même interface.
+ * Règle de formatage des nombres : un seul séparateur décimal dans toute
+ * l'interface, celui de la langue choisie (virgule en français, point en
+ * anglais), et pas de séparateur de milliers. Tout nombre affiché passe par
+ * `num()` : un `toFixed()` écrit en dur ressortirait avec un point au milieu
+ * de nombres à virgule.
  */
 
-/** Nombre → chaîne, point décimal, zéros de fin retirés (après la virgule seulement). */
+let decimalComma = true;
+
+/** Appelé par le fournisseur de langue (lib/i18n) à chaque changement. */
+export function setNumberLocale(lang: 'fr' | 'en'): void {
+  decimalComma = lang === 'fr';
+}
+
+/** Nombre à décimales fixes, avec le séparateur de la langue : « 21,2 » ou « 21.2 ». */
+export function num(value: number, decimals = 0): string {
+  const out = value.toFixed(decimals);
+  return decimalComma ? out.replace('.', ',') : out;
+}
+
+/** Nombre → chaîne, zéros de fin retirés (après la virgule seulement). */
 function fixed(value: number, decimals: number): string {
   const out = value.toFixed(decimals);
-  return out.includes('.') ? out.replace(/0+$/, '').replace(/\.$/, '') : out;
+  const trimmed = out.includes('.') ? out.replace(/0+$/, '').replace(/\.$/, '') : out;
+  return decimalComma ? trimmed.replace('.', ',') : trimmed;
+}
+
+/**
+ * Adresse de paiement raccourcie : « bc1qxy…k3f9a2 ». Le nom d'ouvrier
+ * (« .bitaxe ») reste lisible ; l'adresse entière n'a pas à s'afficher sur un
+ * écran qu'on montre ou qu'on partage.
+ */
+export function shortAddress(key: string | null | undefined): string {
+  if (!key) return '—';
+  const [wallet, ...rest] = key.split('.');
+  const worker = rest.length ? `.${rest.join('.')}` : '';
+  return wallet.length > 18 ? `${wallet.slice(0, 6)}…${wallet.slice(-6)}${worker}` : key;
 }
 
 /** Format hashrate from TH/s to the most readable unit. */
 export function fmtHash(ths: number): string {
-  if (ths >= 1) return `${ths.toFixed(2)} TH/s`;
-  if (ths >= 0.001) return `${(ths * 1000).toFixed(1)} GH/s`;
-  if (ths > 0) return `${(ths * 1e6).toFixed(0)} MH/s`;
+  if (ths >= 1) return `${num(ths, 2)} TH/s`;
+  if (ths >= 0.001) return `${num(ths * 1000, 1)} GH/s`;
+  if (ths > 0) return `${num(ths * 1e6, 0)} MH/s`;
   return '0 H/s';
 }
 
@@ -51,16 +79,17 @@ export function formatDiff(value: number | null | undefined): string {
   return `${fixed(scaled, decimals)}${suffixes[suffixIndex]}`;
 }
 
-/** Montant en euros, au format de l'application (« €1.24 », « €312 »). */
-export function fmtEur(value: number | null | undefined): string {
+/** Montant en euros : « 1,24 € » en français, « €1.24 » en anglais ; sans centimes au-delà de 100. */
+export function fmtEur(value: number | null | undefined, decimals?: number): string {
   if (value == null || !Number.isFinite(value)) return '—';
-  return `€${value.toFixed(Math.abs(value) >= 100 ? 0 : 2)}`;
+  const amount = num(value, decimals ?? (Math.abs(value) >= 100 ? 0 : 2));
+  return decimalComma ? `${amount} €` : `€${amount}`;
 }
 
 /** Format a number with fixed decimals, returning '—' for invalid values. */
 export function fmt(value: number | undefined, digits = 2): string {
   if (value == null || Number.isNaN(value)) return '—';
-  return value.toFixed(digits);
+  return num(value, digits);
 }
 
 /** Format a timestamp as relative time (e.g. "2 h ago" / « il y a 2 h »). */

@@ -8,7 +8,8 @@
  *
  * Usage :  const t = useT();  <h1>{t('Tableau de bord', 'Dashboard')}</h1>
  */
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useState } from 'react';
+import { setNumberLocale } from '@/lib/format';
 
 export type Lang = 'en' | 'fr';
 
@@ -29,6 +30,8 @@ export function LangProvider({ children }: { children: React.ReactNode }) {
   // l'appli est livrée en français (<html lang="fr">). En anglais, chaque
   // chargement affichait la page en anglais puis la redessinait en français.
   const [lang, setLangState] = useState<Lang>('fr');
+  // Les nombres suivent la langue : virgule en français, point en anglais.
+  setNumberLocale(lang);
 
   useEffect(() => {
     // Rendu serveur + premier rendu client = 'fr' (pas de mismatch d'hydratation) ;
@@ -55,7 +58,7 @@ export function LangProvider({ children }: { children: React.ReactNode }) {
 
   const t = useCallback((fr: string, en: string) => (lang === 'fr' ? fr : en), [lang]);
 
-  return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ lang, setLang, t }}><Fragment key={lang}>{children}</Fragment></Ctx.Provider>;
 }
 
 export const useLang = () => useContext(Ctx);

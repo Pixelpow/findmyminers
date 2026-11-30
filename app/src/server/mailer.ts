@@ -64,3 +64,26 @@ export async function sendMail(mail: Mail): Promise<boolean> {
     clearTimeout(timer);
   }
 }
+
+/**
+ * Lien de confirmation d'adresse, envoye a l'inscription. Bati sur
+ * PUBLIC_URL, jamais sur l'en-tete Host de la requete (voir api/auth/forgot).
+ */
+export async function sendVerificationMail(email: string, token: string): Promise<boolean> {
+  const base = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+  const link = `${base || '[adresse du serveur]'}/verify?token=${token}`;
+  return sendMail({
+    to: email,
+    subject: 'FindMyMiners : confirme ton adresse e-mail',
+    text: [
+      'Bonjour,',
+      '',
+      'Un compte FindMyMiners vient d’être créé avec cette adresse.',
+      'Pour la confirmer, ouvre ce lien dans les 48 heures :',
+      '',
+      link,
+      '',
+      'Si tu n’es pas à l’origine de cette inscription, ignore ce message.',
+    ].join('\n'),
+  });
+}

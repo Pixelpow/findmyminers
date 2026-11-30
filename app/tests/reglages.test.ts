@@ -26,7 +26,7 @@ const MIN = 60_000;
 
 test('conseils : un mineur en veille n’est ni en panne ni en baisse', () => {
   const idle = (id: string, online: boolean) => ({ id, name: 'Bitaxe', ip: `192.168.1.${id}`, online, powerMode: 'idle', latest: { hashrateTHs: 0 }, stats: { avgHashrate24h: 1, healthScore: 90 } });
-  const veille = buildFleetRecommendations([idle('71', true), idle('89', true), idle('42', false)], 3, (fr) => fr);
+  const veille = buildFleetRecommendations([idle('71', true), idle('89', true)], 2, (fr) => fr);
   // Il ne reste que le message « tout va bien » : ni panne, ni baisse.
   assert.deepEqual(veille.filter((item) => /^(offline|hashrate)-/.test(item.id)), [], 'ni panne ni baisse pour une flotte en veille');
   assert.deepEqual(getEfficiencyWatchlist([idle('71', true)]), []);

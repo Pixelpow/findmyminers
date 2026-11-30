@@ -8,6 +8,7 @@
  * (classes Tailwind et variables CSS), jamais de valeurs en dur.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { num } from '@/lib/format';
 import { createPortal } from 'react-dom';
 import { CircleCheck, OctagonAlert, TriangleAlert } from 'lucide-react';
 import { useT, type Lang } from '@/lib/i18n';
@@ -474,7 +475,7 @@ export function TempValue({ celsius, decimals = 0, className = '' }: { celsius: 
       <span role="img" aria-label={label} title={label} className="inline-flex">
         <Icon className="w-3.5 h-3.5 shrink-0" style={{ color }} aria-hidden="true" />
       </span>
-      {celsius.toFixed(decimals)} °C
+      {num(celsius, decimals)} °C
     </span>
   );
 }

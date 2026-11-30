@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { idleReason, type IdleInfo } from '@/lib/idle-reason';
 import { FleetTabs } from '@/components/PageTabs';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -25,7 +26,7 @@ import {
 } from 'lucide-react';
 import { buildFleetRecommendations } from '@/lib/advisor';
 import { TIER_META, type OcTier } from '@/lib/overclock';
-import { formatDiff, formatTime, fmtCompact, fmtEur } from '@/lib/format';
+import { formatDiff, formatTime, fmtCompact, fmtEur, num } from '@/lib/format';
 import { feedItems, feedText, isStale, PROBLEM_TYPES, type AlertEvent } from '@/lib/alert-feed';
 import { useSmartPolling, getPollCache, setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
@@ -115,6 +116,8 @@ type FleetMiner = {
   coin?: Coin;
   coinTicker?: string;
   powerMode?: 'mining' | 'idle' | 'stopped';
+  /** Cause de la veille et heure de reprise (lib/idle-reason) ; absent quand il mine. */
+  idle?: IdleInfo;
   /** Puce en pause (AxeOS 2.15+) ; absent quand le firmware ne sait pas s'arreter. */
   miningPaused?: boolean;
   /** Carte coupee (firmware NerdQAxe : commande d'arret ou surchauffe) ; absent ailleurs. */
@@ -233,7 +236,7 @@ function minerStatus(miner: FleetMiner, t: (fr: string, en: string) => string): 
       : miner.shutdown
         ? t('carte coupée', 'board off')
         : miner.miningPaused === undefined && miner.shutdown === undefined ? t('ralenti au minimum', 'slowed to the minimum') : '';
-    return { dot: 'bg-slate-400', label: how ? `${state} · ${how}` : state };
+    return { dot: 'bg-slate-400', label: [state, how, idleReason(miner.idle, t)].filter(Boolean).join(' · ') };
   }
   // Un NerdQAxe coupe sa carte de lui-meme quand il surchauffe.
   if (miner.shutdown) return { dot: 'bg-rose-500 dot-glow-rose', label: t('Arrêté par le mineur (surchauffe ?)', 'Stopped by the miner (overheating?)') };
@@ -249,7 +252,7 @@ function minerStatus(miner: FleetMiner, t: (fr: string, en: string) => string): 
  * « 3.79 TH/s » obligeait a convertir de tete pour comparer.
  */
 function thsLabel(ths: number): string {
-  return ths > 0 && ths < 0.005 ? '< 0.01' : ths.toFixed(2);
+  return ths > 0 && ths < 0.005 ? `< ${num(0.01, 2)}` : num(ths, 2);
 }
 
 /**
@@ -435,7 +438,7 @@ function Delta({ value, upIsGood, suffix }: { value: number | null; upIsGood: bo
   return (
     <div className="mt-2 flex items-center gap-1.5 text-[12px] text-slate-400">
       <span aria-hidden="true" style={{ color }}>{up ? '▲' : '▼'}</span>
-      {up ? '+' : ''}{value.toFixed(1)} % {suffix}
+      {up ? '+' : ''}{num(value, 1)} % {suffix}
     </div>
   );
 }
@@ -482,7 +485,7 @@ function EnergyBill({ energy }: { energy: EnergyReport }) {
   const notes = [
     lang === 'fr' ? tariff.offer : tariff.offerEn,
     tariff.discountPct ? t(`remise de ${tariff.discountPct} % incluse`, `${tariff.discountPct}% discount included`) : null,
-    average !== null ? t(`prix moyen payé €${average.toFixed(4)}/kWh`, `average price paid €${average.toFixed(4)}/kWh`) : null,
+    average !== null ? t(`prix moyen payé ${fmtEur(average, 4)}/kWh`, `average price paid ${fmtEur(average, 4)}/kWh`) : null,
     tariff.offPeakAssumed ? t('heures creuses supposées de 22 h à 6 h', 'off-peak hours assumed 10 pm–6 am') : null,
     estimatedShare >= 0.01
       ? t(`${Math.round(estimatedShare * 100)} % des kWh au prix moyen (couleur Tempo inconnue)`, `${Math.round(estimatedShare * 100)}% of kWh at the average price (Tempo colour unknown)`)
@@ -493,10 +496,10 @@ function EnergyBill({ energy }: { energy: EnergyReport }) {
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
         <div className="kicker-sm">{t('Énergie facturée', 'Billed energy')}</div>
         <div className="text-[12px] text-slate-400">
-          <span className="num-sub text-slate-100">{today.kwh.toFixed(today.kwh >= 10 ? 1 : 2)} kWh</span> {t('aujourd’hui', 'today')}
+          <span className="num-sub text-slate-100">{num(today.kwh, today.kwh >= 10 ? 1 : 2)} kWh</span> {t('aujourd’hui', 'today')}
         </div>
         <div className="text-[12px] text-slate-400">
-          <span className="num-sub text-slate-100">{month.kwh.toFixed(month.kwh >= 100 ? 0 : 1)} kWh</span> {t('depuis le 1er du mois', 'since the 1st of the month')}
+          <span className="num-sub text-slate-100">{num(month.kwh, month.kwh >= 100 ? 0 : 1)} kWh</span> {t('depuis le 1er du mois', 'since the 1st of the month')}
         </div>
       </div>
       <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">{notes.join(' · ')}</p>
@@ -528,14 +531,14 @@ function chipTrouble(miner: FleetMiner): ChipTrouble | null {
     return { kind: 'weak', level: 'warn', label: ['puce faible', 'weak chip'], detail: ['Une puce ou un de ses domaines produit nettement moins que les autres.', 'A chip or one of its domains produces clearly less than the others.'] };
   }
   if (pct !== undefined && pct >= ERROR_RATE_WARN_PCT) {
-    const rounded = pct.toFixed(pct >= 10 ? 0 : 1);
+    const rounded = num(pct, pct >= 10 ? 0 : 1);
     return {
       kind: 'errors',
       level: pct >= ERROR_RATE_ALERT_PCT ? 'high' : 'warn',
       label: [`${rounded} % err.`, `${rounded}% err.`],
       detail: [
-        `${pct.toFixed(1)} % d'erreurs sur ses puces (repère : sous ${ERROR_RATE_WARN_PCT} % normal, alerte au-delà de ${ERROR_RATE_ALERT_PCT} %).`,
-        `${pct.toFixed(1)}% chip errors (guide: under ${ERROR_RATE_WARN_PCT}% normal, alert above ${ERROR_RATE_ALERT_PCT}%).`,
+        `${num(pct, 1)} % d'erreurs sur ses puces (repère : sous ${ERROR_RATE_WARN_PCT} % normal, alerte au-delà de ${ERROR_RATE_ALERT_PCT} %).`,
+        `${num(pct, 1)}% chip errors (guide: under ${ERROR_RATE_WARN_PCT}% normal, alert above ${ERROR_RATE_ALERT_PCT}%).`,
       ],
     };
   }
@@ -652,8 +655,8 @@ function AttentionBanner({
               <span className={tagDown}>{t('SURCHAUFFE', 'OVERHEATING')}</span>
               <span className={textClass}>
                 {t(
-                  `${hot.map((m) => `${nameOf(m.id, m.name)} à ${m.temp.toFixed(0)} °C`).join(', ')} : température critique. Vérifie la ventilation, ou baisse son palier.`,
-                  `${hot.map((m) => `${nameOf(m.id, m.name)} at ${m.temp.toFixed(0)} °C`).join(', ')}: critical temperature. Check the airflow, or lower its tier.`,
+                  `${hot.map((m) => `${nameOf(m.id, m.name)} à ${num(m.temp, 0)} °C`).join(', ')} : température critique. Vérifie la ventilation, ou baisse son palier.`,
+                  `${hot.map((m) => `${nameOf(m.id, m.name)} at ${num(m.temp, 0)} °C`).join(', ')}: critical temperature. Check the airflow, or lower its tier.`,
                 )}
               </span>
               <Link href={`/overclock?miner=${encodeURIComponent(hot[0].id)}`} className={actionClass}>
@@ -1014,11 +1017,20 @@ export default function DashboardPage() {
   // journal : une alerte ancienne jamais close n'est pas un probleme actuel.
   const feedList = useMemo(() => feedItems(feed, 5), [feed]);
 
+  // Mineurs en veille : combien, pourquoi, et quand ils reprennent.
+  const idleSummary = useMemo(() => {
+    const idle = fleet.filter((m) => m.online && m.powerMode === 'idle' && m.idle);
+    if (!idle.length) return '';
+    const reasons = [...new Set(idle.map((m) => idleReason(m.idle, t)))];
+    const head = `${idle.length} ${t('en veille', 'idle')}`;
+    return reasons.length === 1 ? `${head} · ${reasons[0]}` : head;
+  }, [fleet, t]);
+
   // A traiter maintenant : mineurs muets, surchauffe critique, pool perdu.
   const attention = useMemo(() => {
     const mining = (m: FleetMiner) => (m.powerMode ?? 'mining') === 'mining';
     const down = fleet
-      .filter((m) => !m.online && mining(m))
+      .filter((m) => !m.online && m.powerMode !== 'stopped')
       .map((m) => ({ id: m.id, name: m.name, since: m.latest?.ts ?? null }))
       .sort((a, b) => (a.since ?? 0) - (b.since ?? 0));
     // La temperature affichee partout (celle des puces), pas celle du regulateur.
@@ -1173,8 +1185,8 @@ export default function DashboardPage() {
   const blockOdds = lottery?.odds ?? null;
 
   const fmtOdds = (p: number) => {
-    if (p >= 0.01) return `${(p * 100).toFixed(1)} %`;
-    if (p >= 0.0001) return `${(p * 100).toFixed(3)} %`;
+    if (p >= 0.01) return `${num((p * 100), 1)} %`;
+    if (p >= 0.0001) return `${num((p * 100), 3)} %`;
     return `${t('1 sur', '1 in')} ${fmtCompact(Math.round(1 / p))}`;
   };
 
@@ -1372,7 +1384,7 @@ export default function DashboardPage() {
             <Hint>{t('La puissance de calcul de toute la flotte : combien d’essais par seconde pour trouver un bloc. 1 TH/s = mille milliards d’essais par seconde.', 'The computing power of your whole fleet: how many guesses per second at finding a block. 1 TH/s = a trillion guesses per second.')}</Hint>
           </div>
           <div className="num-hero mt-4 flex items-baseline gap-1.5">
-            {loading ? '—' : <AnimatedNumber value={hashrateTHs} format={(n) => n.toFixed(2)} />}
+            {loading ? '—' : <AnimatedNumber value={hashrateTHs} format={(n) => num(n, 2)} />}
             <span className="num-hero-unit">TH/s</span>
           </div>
           <Delta value={hrDelta} upIsGood suffix={deltaSuffix} />
@@ -1434,7 +1446,7 @@ export default function DashboardPage() {
         <div className="kpi-card nova-glass p-4 @md:p-5 flex flex-col min-w-0">
           <div className="kicker">{t('Consommation', 'Power')}</div>
           <div className="num-hero mt-4 flex items-baseline gap-1.5">
-            {loading ? '—' : <AnimatedNumber value={powerW} format={(n) => n.toFixed(0)} />}
+            {loading ? '—' : <AnimatedNumber value={powerW} format={(n) => num(n, 0)} />}
             <span className="num-hero-unit">W</span>
           </div>
           <div className="mt-3"><Sparkline values={powerSeries} width={140} height={28} /></div>
@@ -1455,7 +1467,7 @@ export default function DashboardPage() {
             <Hint>{t('Joules par terahash : l’électricité dépensée pour chaque TH calculé. Plus c’est bas, mieux c’est — sous 20 J/TH, c’est excellent.', 'Joules per terahash: the electricity spent for each TH computed. Lower is better — under 20 J/TH is excellent.')}</Hint>
           </div>
           <div className="num-hero mt-4 flex items-baseline gap-1.5">
-            {fleetEfficiency !== null ? fleetEfficiency.toFixed(1) : '—'}
+            {fleetEfficiency !== null ? num(fleetEfficiency, 1) : '—'}
             <span className="num-hero-unit">J/TH</span>
           </div>
           <div className="mt-3">
@@ -1467,7 +1479,7 @@ export default function DashboardPage() {
         <div className="kpi-card nova-glass p-4 @md:p-5 flex flex-col min-w-0">
           <div className="kicker">{t('Température max', 'Max temperature')}</div>
           <div className="num-hero mt-4 flex items-baseline gap-1.5">
-            {maxTemp !== null ? maxTemp.toFixed(0) : '—'}
+            {maxTemp !== null ? num(maxTemp, 0) : '—'}
             <span className="num-hero-unit">°C</span>
           </div>
           <div className="mt-3">
@@ -1512,6 +1524,11 @@ export default function DashboardPage() {
                   ) : fleetData?.nightModeActive && (
                     <span className="text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border-blue-500/20" title={t('Le planning nuit (ventilation / mode réduit) est actuellement appliqué', 'Night schedule (reduced fan/mode) is currently applied')}>
                       🌙 {t('MODE NUIT', 'NIGHT MODE')}
+                    </span>
+                  )}
+                  {idleSummary && (
+                    <span className="text-[11px] font-mono font-semibold border px-1.5 py-0.5 rounded bg-slate-400/10 text-slate-300 border-slate-400/25" title={t('Pourquoi ces mineurs ne minent pas, et quand ils reprennent', 'Why these miners are not mining, and when they resume')}>
+                      {idleSummary}
                     </span>
                   )}
                   {fleetData?.vacationMode && (
@@ -1709,8 +1726,8 @@ export default function DashboardPage() {
 
                   <div className="mt-2.5 flex items-center gap-4 font-mono text-[11px] text-slate-500 flex-wrap">
                     {miner.online ? <TempValue celsius={temp} /> : <span>—</span>}
-                    <span>{power > 0 ? `${power.toFixed(0)} W` : '—'}</span>
-                    {efficiency !== null && <span>{efficiency.toFixed(1)} J/TH</span>}
+                    <span>{power > 0 ? `${num(power, 0)} W` : '—'}</span>
+                    {efficiency !== null && <span>{num(efficiency, 1)} J/TH</span>}
                     {diff > 0 && <span className="text-gold-400 font-semibold">{formatDiff(diff)}</span>}
                     {miner.online && shares.refused > 0 && (
                       <span className={REJECT_TONE_CLASS[rejectTone(shares.pct)]}>
@@ -1948,14 +1965,14 @@ export default function DashboardPage() {
                         </td>
                         {/* Conso et efficacite disent la meme chose sous deux
                             angles : elles tiennent dans une colonne. */}
-                        <td className="py-3 px-3 text-right" title={efficiency !== null ? t(`${efficiency.toFixed(1)} joules par terahash — plus bas est meilleur`, `${efficiency.toFixed(1)} joules per terahash — lower is better`) : undefined}>
+                        <td className="py-3 px-3 text-right" title={efficiency !== null ? t(`${num(efficiency, 1)} joules par terahash — plus bas est meilleur`, `${num(efficiency, 1)} joules per terahash — lower is better`) : undefined}>
                           <span className={!miner.online ? 'text-slate-500' : 'text-slate-400'}>
-                            {power > 0 ? <>{power.toFixed(0)}<span className="text-slate-600"> W</span></> : '—'}
+                            {power > 0 ? <>{num(power, 0)}<span className="text-slate-600"> W</span></> : '—'}
                           </span>
                           {efficiency !== null && (
                             <>
                               <span className="text-slate-700"> · </span>
-                              <span className={!miner.online ? 'text-slate-500' : effTone}>{efficiency.toFixed(1)}<span className="text-slate-600"> J/TH</span></span>
+                              <span className={!miner.online ? 'text-slate-500' : effTone}>{num(efficiency, 1)}<span className="text-slate-600"> J/TH</span></span>
                             </>
                           )}
                           {/* Ce que ce mineur coute en electricite, par jour. */}
@@ -2074,11 +2091,11 @@ export default function DashboardPage() {
                       yTicks={scale.ticks}
                       markers={markers}
                       height={240}
-                      endLabel={last != null ? `${last.toFixed(1)} TH/s` : undefined}
+                      endLabel={last != null ? `${num(last, 1)} TH/s` : undefined}
                       columnTitle={(i) => {
                         const hr = h.fleet.hashrate[i];
                         const w = h.fleet.power[i];
-                        return `${bucketLabel(h, i, lang)}\n${hr == null ? t('Pas de mesure', 'No data') : `${hr.toFixed(2)} TH/s${w != null ? ` · ${Math.round(w)} W` : ''}`}`;
+                        return `${bucketLabel(h, i, lang)}\n${hr == null ? t('Pas de mesure', 'No data') : `${num(hr, 2)} TH/s${w != null ? ` · ${Math.round(w)} W` : ''}`}`;
                       }}
                       gapLabel={t('Pas de mesure', 'No data')}
                       ariaLabel={t(`Hashrate de la flotte sur ${rangeText}`, `Fleet hashrate over ${rangeText}`)}
@@ -2114,7 +2131,7 @@ export default function DashboardPage() {
                     <div className="flex flex-wrap gap-x-4 gap-y-1 mb-2 text-[12px] text-slate-400">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-4 h-0.5 rounded-full" style={{ background: 'var(--info)' }} aria-hidden="true" />
-                        {nameOf(focus.id, focus.name)} · {t('pic', 'peak')} {peakOf(focus.temp).toFixed(0)} °C
+                        {nameOf(focus.id, focus.name)} · {t('pic', 'peak')} {num(peakOf(focus.temp), 0)} °C
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-4 h-0.5 rounded-full bg-slate-600" aria-hidden="true" />
@@ -2134,12 +2151,12 @@ export default function DashboardPage() {
                       ]}
                       markers={markers}
                       height={230}
-                      endLabel={lastTemp != null ? `${lastTemp.toFixed(0)} °C` : undefined}
+                      endLabel={lastTemp != null ? `${num(lastTemp, 0)} °C` : undefined}
                       columnTitle={(i) => {
                         const rows = withTemps
                           .filter((m) => m.temp[i] != null)
                           .sort((a, b) => (b.temp[i] as number) - (a.temp[i] as number))
-                          .map((m) => `${nameOf(m.id, m.name)} : ${(m.temp[i] as number).toFixed(0)} °C`);
+                          .map((m) => `${nameOf(m.id, m.name)} : ${num((m.temp[i] as number), 0)} °C`);
                         return `${bucketLabel(h, i, lang)}\n${rows.length ? rows.join('\n') : t('Pas de mesure', 'No data')}`;
                       }}
                       gapLabel={t('Pas de mesure', 'No data')}
@@ -2200,7 +2217,7 @@ export default function DashboardPage() {
                       columnTitle={(i) => {
                         const w = h.fleet.power[i];
                         const hr = h.fleet.hashrate[i];
-                        return `${bucketLabel(h, i, lang)}\n${w == null ? t('Pas de mesure', 'No data') : `${Math.round(w)} W${hr ? ` · ${(w / hr).toFixed(1)} J/TH` : ''}`}`;
+                        return `${bucketLabel(h, i, lang)}\n${w == null ? t('Pas de mesure', 'No data') : `${Math.round(w)} W${hr ? ` · ${num((w / hr), 1)} J/TH` : ''}`}`;
                       }}
                       gapLabel={t('Pas de mesure', 'No data')}
                       ariaLabel={t(`Consommation de la flotte sur ${rangeText}`, `Fleet power draw over ${rangeText}`)}
@@ -2209,8 +2226,8 @@ export default function DashboardPage() {
                     <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
                       <div>
                         <div className="kicker-sm">{t('Énergie mesurée', 'Measured energy')}</div>
-                        <div className="num-sub mt-1">{kwh.toFixed(kwh >= 10 ? 1 : 2)} kWh</div>
-                        <div className="text-[11px] text-slate-500">{t(`sur ${measuredHours.toFixed(1)} h de mesures`, `over ${measuredHours.toFixed(1)} h of data`)}</div>
+                        <div className="num-sub mt-1">{num(kwh, kwh >= 10 ? 1 : 2)} kWh</div>
+                        <div className="text-[11px] text-slate-500">{t(`sur ${num(measuredHours, 1)} h de mesures`, `over ${num(measuredHours, 1)} h of data`)}</div>
                       </div>
                       <div>
                         <div className="kicker-sm">{t('Moyenne', 'Average')}</div>
@@ -2249,7 +2266,7 @@ export default function DashboardPage() {
               {lottery && (
                 <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 font-mono">
                   <CoinLogo coin={lottery.coin} size={13} />
-                  {t(COIN_LABELS[lottery.coin][0], COIN_LABELS[lottery.coin][1])} · {lottery.ths.toFixed(1)} TH/s · {t(`${lottery.miners} mineur${lottery.miners > 1 ? 's' : ''}`, `${lottery.miners} miner${lottery.miners > 1 ? 's' : ''}`)}
+                  {t(COIN_LABELS[lottery.coin][0], COIN_LABELS[lottery.coin][1])} · {num(lottery.ths, 1)} TH/s · {t(`${lottery.miners} mineur${lottery.miners > 1 ? 's' : ''}`, `${lottery.miners} miner${lottery.miners > 1 ? 's' : ''}`)}
                 </div>
               )}
             </div>
@@ -2269,7 +2286,7 @@ export default function DashboardPage() {
                     title={l.odds ? undefined : t('Difficulté de ce réseau inconnue : pas de calcul', 'This network’s difficulty is unknown: no estimate')}
                   >
                     <CoinLogo coin={l.coin} size={14} />
-                    {t(COIN_LABELS[l.coin][0], COIN_LABELS[l.coin][1])} · {l.ths.toFixed(1)} TH/s
+                    {t(COIN_LABELS[l.coin][0], COIN_LABELS[l.coin][1])} · {num(l.ths, 1)} TH/s
                   </button>
                 ))}
               </div>
@@ -2322,7 +2339,7 @@ export default function DashboardPage() {
                 {/* Le record face a un bloc : la jauge la plus parlante en solo. */}
                 {lottery?.record && (() => {
                   const { diff, difficulty, pct, minerId, minerName } = lottery.record;
-                  const pctText = pct >= 1 ? t('un bloc !', 'a block!') : `${(pct * 100).toFixed(pct < 0.01 ? 3 : 1)} %`;
+                  const pctText = pct >= 1 ? t('un bloc !', 'a block!') : `${num((pct * 100), pct < 0.01 ? 3 : 1)} %`;
                   const coin = t(COIN_LABELS[lottery.coin][0], COIN_LABELS[lottery.coin][1]);
                   return (
                     <div className="mt-3 pt-3 border-t border-white/5">
@@ -2513,7 +2530,7 @@ function FleetBlocks({ miners }: { miners: FleetMiner[] }) {
     const temp = m.latest?.tempAvg || 0;
     return temp > 65 ? 'is-hot' : temp >= 50 ? 'is-mid' : 'is-cool';
   };
-  const short = (ths: number) => (ths >= 1 ? `${ths.toFixed(2)}T` : `${Math.round(ths * 1000)}G`);
+  const short = (ths: number) => (ths >= 1 ? `${num(ths, 2)}T` : `${Math.round(ths * 1000)}G`);
   return (
     <section className="nova-glass p-5 flex flex-col gap-4" aria-label={t('La flotte en blocs', 'The fleet as blocks')}>
       <div className="flex flex-wrap items-center justify-between gap-3">

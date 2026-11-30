@@ -1,4 +1,5 @@
 import { useRouter } from 'next/router';
+import { num, fmtEur } from '@/lib/format';
 import Link from 'next/link';
 import { useState, useEffect } from 'react';
 import {
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '@/lib/theme';
 import UpdateBanner from '@/components/UpdateBanner';
+import VerifyEmailBanner from '@/components/VerifyEmailBanner';
 import { buildFleetRecommendations, type AdvisorFleetMiner } from '@/lib/advisor';
 import { setPollCache, onConfigChanged } from '@/lib/use-smart-polling';
 import { useLang } from '@/lib/i18n';
@@ -114,8 +116,8 @@ const fmtEur0 = (n?: number) =>
 
 const fmtDifficulty = (n?: number) => {
   if (!n) return '—';
-  if (n >= 1e12) return `${(n / 1e12).toFixed(1)}T`;
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}G`;
+  if (n >= 1e12) return `${num((n / 1e12), 1)}T`;
+  if (n >= 1e9) return `${num((n / 1e9), 1)}G`;
   return n.toLocaleString();
 };
 
@@ -634,7 +636,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   <div className="flex items-baseline gap-2">
                     <span className="text-slate-500 uppercase text-[11px] tracking-wider font-semibold">{t('Élec moy.', 'Avg. power')}</span>
                     <span className="font-mono text-slate-200">
-                      {profitConfig?.elecCostEurKwh !== undefined ? `€${profitConfig.elecCostEurKwh.toFixed(3)}/kWh` : '—'}
+                      {profitConfig?.elecCostEurKwh !== undefined ? `${fmtEur(profitConfig.elecCostEurKwh, 3)}/kWh` : '—'}
                     </span>
                   </div>
                   <div className="w-px h-4 bg-white/10" />
@@ -653,6 +655,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
         <div className="shell-content flex-1 p-4 sm:p-6 lg:p-8 space-y-6">
           <UpdateBanner />
+          <VerifyEmailBanner />
           {children}
         </div>
 

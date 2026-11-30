@@ -17,7 +17,7 @@ import { useToast } from '@/components/ToastProvider';
 import { useDialog } from '@/components/ui';
 import { UndoTuningButton } from '@/components/undo-tuning';
 import { useT } from '@/lib/i18n';
-import { fmtHash } from '@/lib/format';
+import { fmtHash, num } from '@/lib/format';
 import { distinctNames } from '@/lib/use-fleet-history';
 import {
   TIER_ORDER,
@@ -719,7 +719,7 @@ function MinerTuneCard({ miner, name, job, blocker, onAutotune }: {
               : t('Dernière mesure : ', 'Last reading: ')}
           </span>
         )}
-        {fmtHash(hashrate)} · {power ? `${power.toFixed(1)} W` : '— W'} · {jth ? `${jth.toFixed(1)} J/TH` : '— J/TH'} · {temp ? `${Math.round(temp)} °C` : '— °C'}
+        {fmtHash(hashrate)} · {power ? `${num(power, 1)} W` : '— W'} · {jth ? `${num(jth, 1)} J/TH` : '— J/TH'} · {temp ? `${Math.round(temp)} °C` : '— °C'}
       </div>
       {running && job && (
         <div className="text-[11.5px] text-btc-400">
@@ -728,7 +728,7 @@ function MinerTuneCard({ miner, name, job, blocker, onAutotune }: {
       )}
       {best && !best.isOriginal && (
         <div className="text-[11.5px] text-emerald-300">
-          {t('Résultat prêt', 'Result ready')} : {best.freqMHz}/{best.applyVoltageMV} · {best.jth ? `${best.jth.toFixed(1)} J/TH` : fmtHash(best.hashrateTHs)}
+          {t('Résultat prêt', 'Result ready')} : {best.freqMHz}/{best.applyVoltageMV} · {best.jth ? `${num(best.jth, 1)} J/TH` : fmtHash(best.hashrateTHs)}
         </div>
       )}
       <div className="flex items-center gap-2 mt-1">

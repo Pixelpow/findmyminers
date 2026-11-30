@@ -1,4 +1,5 @@
 import { TEMP_CRIT_C } from '@/lib/temperature';
+import { num } from '@/lib/format';
 import { distinctNames } from '@/lib/miner-names';
 
 export type AdvisorFleetMiner = {
@@ -43,8 +44,8 @@ export { fmtCompact } from '@/lib/format';
 
 /**
  * Ce mineur est-il cense miner ? En veille ou a l'arret (planning, Tempo, a
- * la main), son hashrate a zero et son silence sont voulus : ni panne, ni
- * baisse a signaler.
+ * la main), son hashrate a zero est voulu : pas de baisse a signaler. Il
+ * repond toujours, en revanche : muet, il est en panne (voir `offline`).
  */
 export function isMeantToMine(miner: Pick<AdvisorFleetMiner, 'powerMode' | 'miningPaused'>): boolean {
   return (miner.powerMode ?? 'mining') === 'mining' && !miner.miningPaused;
@@ -75,8 +76,8 @@ export function buildFleetRecommendations(
       severity: 'critical',
       title: `${miner.name} ${t('hashe dans le vide', 'is hashing into the void')}`,
       detail: t(
-        `La machine produit ${(miner.latest?.hashrateTHs || 0).toFixed(2)} TH/s, mais le pool ne voit aucune session pour son adresse. Vérifie l'adresse de paiement et le pool configurés dessus : tout ce qu'elle calcule est perdu.`,
-        `The machine reports ${(miner.latest?.hashrateTHs || 0).toFixed(2)} TH/s, but the pool sees no session for its address. Check the payout address and pool configured on it: everything it computes is lost.`,
+        `La machine produit ${num((miner.latest?.hashrateTHs || 0), 2)} TH/s, mais le pool ne voit aucune session pour son adresse. Vérifie l'adresse de paiement et le pool configurés dessus : tout ce qu'elle calcule est perdu.`,
+        `The machine reports ${num((miner.latest?.hashrateTHs || 0), 2)} TH/s, but the pool sees no session for its address. Check the payout address and pool configured on it: everything it computes is lost.`,
       ),
       href: `/miners/${miner.id}`,
       actionLabel: t('Ouvrir le mineur', 'Open miner'),
@@ -93,8 +94,8 @@ export function buildFleetRecommendations(
       severity: 'critical',
       title: `${t('Refroidir', 'Cool down')} ${hottestMiner.name}`,
       detail: t(
-        `Température moyenne à ${(hottestMiner.latest?.tempAvg || 0).toFixed(0)}°C. Réduis le mode ou force les ventilateurs avant le throttling thermique.`,
-        `Average temperature at ${(hottestMiner.latest?.tempAvg || 0).toFixed(0)}°C. Lower the mode or force the fans before thermal throttling.`,
+        `Température moyenne à ${num((hottestMiner.latest?.tempAvg || 0), 0)}°C. Réduis le mode ou force les ventilateurs avant le throttling thermique.`,
+        `Average temperature at ${num((hottestMiner.latest?.tempAvg || 0), 0)}°C. Lower the mode or force the fans before thermal throttling.`,
       ),
       href: `/miners/${hottestMiner.id}`,
       actionLabel: t('Ouvrir le mineur', 'Open miner'),
@@ -116,8 +117,8 @@ export function buildFleetRecommendations(
         severity: 'warning',
         title: `${t('Inspecter', 'Inspect')} ${weakestMiner.name}`,
         detail: t(
-          `Le hashrate actuel est à ${(baselineRatio * 100).toFixed(0)}% de sa baseline 24h. Vérifie le pool, la thermique et le tuning.`,
-          `Current hashrate is at ${(baselineRatio * 100).toFixed(0)}% of its 24h baseline. Check the pool, thermals and tuning.`,
+          `Le hashrate actuel est à ${num((baselineRatio * 100), 0)}% de sa baseline 24h. Vérifie le pool, la thermique et le tuning.`,
+          `Current hashrate is at ${num((baselineRatio * 100), 0)}% of its 24h baseline. Check the pool, thermals and tuning.`,
         ),
         href: `/miners/${weakestMiner.id}`,
         actionLabel: t('Inspecter', 'Inspect'),
@@ -126,7 +127,7 @@ export function buildFleetRecommendations(
   }
 
   // Hors ligne : seulement ceux qui devraient miner, et tous a la fois.
-  const offline = fleet.filter((miner) => !miner.online && isMeantToMine(miner));
+  const offline = fleet.filter((miner) => !miner.online && miner.powerMode !== 'stopped');
   const offlineMiner = offline[0];
   if (offlineMiner) {
     items.push({

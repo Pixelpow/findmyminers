@@ -33,6 +33,7 @@ type AutomationForm = {
   idleWindows: IdleWindowForm[];
   tempoEnabled: boolean;
   tempoColours: string[];
+  tempoPeakOnly: boolean;
 };
 
 const EMPTY_FORM: AutomationForm = {
@@ -42,6 +43,7 @@ const EMPTY_FORM: AutomationForm = {
   idleWindows: [],
   tempoEnabled: false,
   tempoColours: ['rouge'],
+  tempoPeakOnly: false,
 };
 
 /** Initiales des jours, dimanche en tete comme le renvoie getDay(). */
@@ -81,6 +83,7 @@ export default function AutomationPage() {
           idleWindows: (config.minerPower?.schedule?.windows || []) as IdleWindowForm[],
           tempoEnabled: !!config.minerPower?.tempo?.enabled,
           tempoColours: config.minerPower?.tempo?.colours?.length ? config.minerPower.tempo.colours : ['rouge'],
+          tempoPeakOnly: !!config.minerPower?.tempo?.peakOnly,
         };
         setSaved(loaded);
         setForm(loaded);
@@ -106,7 +109,7 @@ export default function AutomationPage() {
           vacationMode: { enabled: form.vacationMode },
           minerPower: {
             schedule: { enabled: form.idleEnabled, windows: form.idleWindows },
-            tempo: { enabled: form.tempoEnabled, colours: form.tempoColours },
+            tempo: { enabled: form.tempoEnabled, colours: form.tempoColours, peakOnly: form.tempoPeakOnly },
           },
         }),
       });
@@ -304,6 +307,15 @@ export default function AutomationPage() {
                   </button>
                 );
               })}
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[12.5px] text-slate-400 max-w-xl">
+                {t(
+                  'Seulement en heures pleines (6 h - 22 h). Le prix de nuit reste bas même un jour rouge : la flotte reprend à 22 h et se rendort à 6 h.',
+                  'Peak hours only (6 am - 10 pm). The night price stays low even on a red day: the fleet resumes at 10 pm and idles again at 6 am.',
+                )}
+              </div>
+              <Switch checked={form.tempoPeakOnly} onChange={(v) => patch({ tempoPeakOnly: v })} label={t('Heures pleines seulement', 'Peak hours only')} />
             </div>
           </div>
         </SettingSection>

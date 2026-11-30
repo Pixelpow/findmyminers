@@ -11,7 +11,7 @@ import { useSmartPolling } from '@/lib/use-smart-polling';
 import { useToast } from '@/components/ToastProvider';
 import { useDialog } from '@/components/ui';
 import { useT } from '@/lib/i18n';
-import { fmtHash } from '@/lib/format';
+import { fmtHash, num } from '@/lib/format';
 import {
   AUTOTUNE_GOALS,
   MINER_MODELS,
@@ -455,8 +455,8 @@ export default function AutotunePanel({
 function PointLine({ point, t }: { point: AutotunePoint; t: Translate }) {
   return (
     <span className="font-mono">
-      {fmtHash(point.hashrateTHs)} · {point.powerW.toFixed(1)} W · {point.jth ? `${point.jth.toFixed(1)} J/TH` : '—'} · {Math.round(point.asicC)} °C
-      {point.errorPct !== undefined && <span className="text-slate-500"> · {t('erreurs', 'errors')} {point.errorPct.toFixed(1)} %</span>}
+      {fmtHash(point.hashrateTHs)} · {num(point.powerW, 1)} W · {point.jth ? `${num(point.jth, 1)} J/TH` : '—'} · {Math.round(point.asicC)} °C
+      {point.errorPct !== undefined && <span className="text-slate-500"> · {t('erreurs', 'errors')} {num(point.errorPct, 1)} %</span>}
     </span>
   );
 }
@@ -543,7 +543,7 @@ function AutotuneJobCard({ job, now, refetch }: { job: AutotuneJobView; now: num
           </div>
           {job.live && (
             <div className="text-[12px] text-slate-500 font-mono">
-              {t('en direct', 'live')} : {fmtHash(job.live.hashrateTHs)} · {job.live.powerW.toFixed(1)} W · {Math.round(job.live.asicC)} °C
+              {t('en direct', 'live')} : {fmtHash(job.live.hashrateTHs)} · {num(job.live.powerW, 1)} W · {Math.round(job.live.asicC)} °C
               {job.live.vrC ? ` · VR ${Math.round(job.live.vrC)} °C` : ''}
             </div>
           )}
@@ -650,7 +650,7 @@ function AutotuneChart({ job, t }: { job: AutotuneJobView; t: Translate }) {
   const ticks = (min: number, max: number) => [min, (min + max) / 2, max];
   const best = job.best;
   const tip = (point: AutotunePoint, label: string) =>
-    `${point.freqMHz} MHz / ${point.coreVoltageMV} mV — ${label}\n${point.hashrateTHs.toFixed(2)} TH/s · ${point.powerW.toFixed(1)} W · ${point.jth.toFixed(1)} J/TH · ${Math.round(point.asicC)} °C`;
+    `${point.freqMHz} MHz / ${point.coreVoltageMV} mV — ${label}\n${num(point.hashrateTHs, 2)} TH/s · ${num(point.powerW, 1)} W · ${num(point.jth, 1)} J/TH · ${Math.round(point.asicC)} °C`;
 
   return (
     <div className="mt-2">
@@ -658,11 +658,11 @@ function AutotuneChart({ job, t }: { job: AutotuneJobView; t: Translate }) {
         {ticks(yMin, yMax).map((v) => (
           <g key={`y${v}`}>
             <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} className="stroke-white/[0.06]" />
-            <text x={pad.l - 6} y={y(v) + 3} textAnchor="end" className="fill-slate-500 text-[10px] font-mono">{v.toFixed(1)}</text>
+            <text x={pad.l - 6} y={y(v) + 3} textAnchor="end" className="fill-slate-500 text-[10px] font-mono">{num(v, 1)}</text>
           </g>
         ))}
         {ticks(xMin, xMax).map((v, i) => (
-          <text key={`x${v}`} x={x(v)} y={H - pad.b + 14} textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'} className="fill-slate-500 text-[10px] font-mono">{v.toFixed(2)}</text>
+          <text key={`x${v}`} x={x(v)} y={H - pad.b + 14} textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'} className="fill-slate-500 text-[10px] font-mono">{num(v, 2)}</text>
         ))}
         <text x={W - pad.r} y={H - 3} textAnchor="end" className="fill-slate-500 text-[10px]">{t('hashrate, TH/s →', 'hashrate, TH/s →')}</text>
         <text x={pad.l} y={12} className="fill-slate-500 text-[10px]">{t('J/TH (plus bas = mieux)', 'J/TH (lower = better)')}</text>
@@ -717,9 +717,9 @@ function AutotuneChart({ job, t }: { job: AutotuneJobView; t: Translate }) {
                 <tr key={index} className="border-t border-white/5">
                   <td className="py-1 pr-3">{point.freqMHz}</td>
                   <td className="py-1 pr-3">{point.coreVoltageMV}</td>
-                  <td className="py-1 pr-3 text-right">{point.hashrateTHs.toFixed(2)}</td>
-                  <td className="py-1 pr-3 text-right">{point.powerW.toFixed(1)}</td>
-                  <td className="py-1 pr-3 text-right">{point.jth ? point.jth.toFixed(1) : '—'}</td>
+                  <td className="py-1 pr-3 text-right">{num(point.hashrateTHs, 2)}</td>
+                  <td className="py-1 pr-3 text-right">{num(point.powerW, 1)}</td>
+                  <td className="py-1 pr-3 text-right">{point.jth ? num(point.jth, 1) : '—'}</td>
                   <td className="py-1 pr-3 text-right">{Math.round(point.asicC)}</td>
                   <td className="py-1 pr-3 text-right">{point.ratio ? `${Math.round(point.ratio * 100)} %` : '—'}</td>
                   <td className={`py-1 font-sans ${point.status === 'stable' ? 'text-slate-300' : point.status === 'unstable' ? 'text-slate-500' : 'text-rose-300'}`}>{t(...STATUS_LABEL[point.status])}</td>

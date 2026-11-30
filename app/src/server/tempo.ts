@@ -169,13 +169,63 @@ export type TempoIdleConfig = {
   enabled: boolean;
   /** Par defaut, seuls les jours rouges. */
   colours?: TempoColour[];
+  /**
+   * Veille seulement en heures pleines (6 h - 22 h). Le prix de nuit reste bas
+   * meme un jour rouge : la flotte mine de 22 h a 6 h, et se rendort a 6 h.
+   */
+  peakOnly?: boolean;
 };
+
+/** Heures creuses Tempo : de 22 h a 6 h, tous les jours. */
+export function isTempoOffPeak(now = new Date()): boolean {
+  return now.getHours() >= 22 || now.getHours() < 6;
+}
+
+/** Ce que Tempo impose maintenant, et jusqu'a quand. */
+export type TempoIdleStatus = {
+  idle: boolean;
+  colour: TempoColour;
+  /** Fin de la veille en cours (ms) : 22 h en heures pleines seulement, sinon 6 h. */
+  until: number | null;
+  /** Couleur du jour Tempo suivant, si elle est publiee. */
+  nextColour: TempoColour;
+  /** Le jour Tempo suivant impose-t-il aussi la veille ? null : pas encore publie. */
+  thenIdleAgain: boolean | null;
+  peakOnly: boolean;
+};
+
+function nextHour(now: Date, hour: number): number {
+  const next = new Date(now);
+  next.setHours(hour, 0, 0, 0);
+  if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
+  return next.getTime();
+}
+
+/**
+ * Faut-il etre en veille maintenant, au vu de la couleur du jour, et quand la
+ * veille finit. « inconnu » ne met jamais en veille : dans le doute, on mine.
+ */
+export async function tempoIdleStatus(config: TempoIdleConfig | undefined, now = new Date()): Promise<TempoIdleStatus> {
+  const peakOnly = Boolean(config?.peakOnly);
+  const off: TempoIdleStatus = { idle: false, colour: 'inconnu', until: null, nextColour: 'inconnu', thenIdleAgain: null, peakOnly };
+  if (!config?.enabled) return off;
+  const wanted = config.colours?.length ? config.colours : ['rouge' as TempoColour];
+  const colour = await tempoColour(tempoDayKey(now));
+  if (colour === 'inconnu' || !wanted.includes(colour)) return { ...off, colour };
+  if (peakOnly && isTempoOffPeak(now)) return { ...off, colour };
+  // Le jour Tempo suivant commence a 6 h : avant 6 h, c'est le « today » de l'API.
+  const nextColour = await tempoColour(now.getHours() < 6 ? 'today' : 'tomorrow').catch(() => 'inconnu' as TempoColour);
+  return {
+    idle: true,
+    colour,
+    until: nextHour(now, peakOnly ? 22 : 6),
+    nextColour,
+    thenIdleAgain: nextColour === 'inconnu' ? null : wanted.includes(nextColour),
+    peakOnly,
+  };
+}
 
 /** Faut-il etre en veille maintenant, au vu de la couleur du jour ? */
 export async function tempoWantsIdle(config: TempoIdleConfig | undefined): Promise<boolean> {
-  if (!config?.enabled) return false;
-  const wanted = config.colours?.length ? config.colours : ['rouge' as TempoColour];
-  const colour = await tempoColour(tempoDayKey());
-  // « inconnu » ne met jamais en veille : dans le doute, on mine.
-  return colour !== 'inconnu' && wanted.includes(colour);
+  return (await tempoIdleStatus(config)).idle;
 }

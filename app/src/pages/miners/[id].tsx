@@ -1,10 +1,12 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import TuningHistory from '@/components/TuningHistory';
+import { idleReason, type IdleInfo } from '@/lib/idle-reason';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { MoreHorizontal, ChevronDown, ChevronUp, RefreshCw, Fan, Leaf, Zap, Flame, Sparkles, Search, ArrowLeft, ExternalLink, Settings2, Pencil } from 'lucide-react';
 import { appCardStyle as baseCardStyle } from '@/lib/styles';
-import { fmtEur, fmtHash, formatDiff as fmtDiff } from '@/lib/format';
+import { fmtEur, fmtHash, formatDiff as fmtDiff, num } from '@/lib/format';
 import { useLang, useT } from '@/lib/i18n';
 import PageTabs from '@/components/PageTabs';
 import { Hint, SettingSection } from '@/components/ui';
@@ -111,6 +113,8 @@ type FleetEntry = {
   group?: string;
   online: boolean;
   powerMode?: 'mining' | 'idle' | 'stopped';
+  /** Cause de la veille et heure de reprise (lib/idle-reason) ; absent quand il mine. */
+  idle?: IdleInfo;
   /** Puce en pause (AxeOS 2.15+) ; absent quand le firmware ne sait pas s'arreter. */
   miningPaused?: boolean;
   /** Carte coupee (firmware NerdQAxe : commande d'arret ou surchauffe) ; absent ailleurs. */
@@ -749,6 +753,9 @@ function MinerDetail({ id }: { id: string }) {
 
   // L'état en une phrase, du plus grave au plus rassurant.
   const powerState = powerMode === 'idle' ? t('En veille', 'Idle') : t('Arrêté', 'Stopped');
+  // La cause et la suite : « Jour Tempo rouge · reprise demain à 6 h ».
+  const idleWhy = idleReason(fleetEntry?.idle, t);
+  const idleNote = idleWhy ? ` ${idleWhy}.` : '';
   const status: { tone: 'ok' | 'warn' | 'bad'; text: string } = !isOnline
     ? (powerMode === 'stopped'
       ? { tone: 'warn', text: t('Arrêté par un créneau programmé : il reprendra seul.', 'Stopped by a schedule: it will resume on its own.') }
@@ -757,9 +764,9 @@ function MinerDetail({ id }: { id: string }) {
     // seulement ralentie. Entre la commande et le poll suivant, il mine encore.
     : powerMode !== 'mining'
       ? { tone: 'warn', text: fleetEntry?.miningPaused
-        ? t(`${powerState} : puce arrêtée, il ne mine pas (créneau, Tempo ou commande).`, `${powerState}: chip stopped, it is not mining (schedule, Tempo or command).`)
+        ? t(`${powerState} : puce arrêtée, il ne mine pas.${idleNote}`, `${powerState}: chip stopped, it is not mining.${idleNote}`)
         : fleetEntry?.shutdown
-          ? t(`${powerState} : carte coupée, il ne mine pas (créneau, Tempo ou commande). Il redémarrera pour reprendre.`, `${powerState}: board powered down, it is not mining (schedule, Tempo or command). It will restart to resume.`)
+          ? t(`${powerState} : carte coupée, il ne mine pas.${idleNote} Il redémarrera pour reprendre.`, `${powerState}: board powered down, it is not mining.${idleNote} It will restart to resume.`)
           : fleetEntry?.miningPaused === false || fleetEntry?.shutdown === false
             ? t(`${powerState} : arrêt demandé, il mine encore quelques secondes.`, `${powerState}: stop requested, it is still mining for a few seconds.`)
             : t(`${powerState} : ralenti au minimum de sa puce, il mine encore un peu. Ce firmware ne sait pas arrêter sa puce.`, `${powerState}: slowed to its chip minimum, it still mines a little. This firmware cannot stop its chip.`) }
@@ -771,13 +778,13 @@ function MinerDetail({ id }: { id: string }) {
       // 80 / 90 °C, un mineur « critique » au tableau de bord tournait ici
       // « normalement ».
       : tempAvg >= TEMP_CRIT_C
-        ? { tone: 'bad', text: t(`Il chauffe trop (${tempAvg.toFixed(0)} °C) : vérifie la ventilation et la poussière, ou baisse son palier dans Réglages.`, `It is running too hot (${tempAvg.toFixed(0)} °C): check airflow and dust, or lower its tier in Tuning.`) }
+        ? { tone: 'bad', text: t(`Il chauffe trop (${num(tempAvg, 0)} °C) : vérifie la ventilation et la poussière, ou baisse son palier dans Réglages.`, `It is running too hot (${num(tempAvg, 0)} °C): check airflow and dust, or lower its tier in Tuning.`) }
         : tempAvg >= TEMP_WARN_C
-          ? { tone: 'warn', text: t(`Un peu chaud (${tempAvg.toFixed(0)} °C), mais il tourne. À surveiller.`, `A bit warm (${tempAvg.toFixed(0)} °C), but running. Keep an eye on it.`) }
+          ? { tone: 'warn', text: t(`Un peu chaud (${num(tempAvg, 0)} °C), mais il tourne. À surveiller.`, `A bit warm (${num(tempAvg, 0)} °C), but running. Keep an eye on it.`) }
           : shares.pct !== null && shares.pct >= REJECT_ALERT_PCT
             ? { tone: 'warn', text: t(`Beaucoup de partages refusés par le pool (${rejectLabel}) : la connexion au pool est peut-être instable.`, `Many shares refused by the pool (${rejectLabel}): the pool connection may be unstable.`) }
             : yieldPct !== null && yieldPct < 85
-              ? { tone: 'warn', text: t(`Il produit ${yieldPct.toFixed(0)} % de ce que sa fréquence promet : refroidissement, alimentation ou réglage trop poussé.`, `It delivers ${yieldPct.toFixed(0)}% of what its frequency promises: cooling, power supply or tuning pushed too far.`) }
+              ? { tone: 'warn', text: t(`Il produit ${num(yieldPct, 0)} % de ce que sa fréquence promet : refroidissement, alimentation ou réglage trop poussé.`, `It delivers ${num(yieldPct, 0)}% of what its frequency promises: cooling, power supply or tuning pushed too far.`) }
               : { tone: 'ok', text: elapsed > 0 ? t(`Tourne normalement depuis ${fmtUptime(elapsed)}.`, `Running normally for ${fmtUptime(elapsed)}.`) : t('Tourne normalement.', 'Running normally.') };
 
   const tempTone = tempLevel(tempAvg);
@@ -918,7 +925,7 @@ function MinerDetail({ id }: { id: string }) {
               </div>
               {yieldPct !== null && expectedNow !== null && (
                 <div className={`mt-2 text-[12px] ${yieldPct < 85 ? 'text-amber-400' : 'text-slate-400'}`}>
-                  {t(`${yieldPct.toFixed(0)} % de l’attendu (${fmtHash(expectedNow)})`, `${yieldPct.toFixed(0)}% of expected (${fmtHash(expectedNow)})`)}
+                  {t(`${num(yieldPct, 0)} % de l’attendu (${fmtHash(expectedNow)})`, `${num(yieldPct, 0)}% of expected (${fmtHash(expectedNow)})`)}
                 </div>
               )}
               <div className="mt-1 text-[12px] text-slate-500">
@@ -934,13 +941,13 @@ function MinerDetail({ id }: { id: string }) {
             <div className="kpi-card nova-glass p-5 flex flex-col">
               <div className="kicker">{t('Température', 'Temperature')}</div>
               <div className={`num-hero mt-4 flex items-baseline gap-1.5 ${isOnline && tempTone === 'crit' ? 'text-rose-400' : isOnline && tempTone === 'warn' ? 'text-amber-400' : ''}`}>
-                {isOnline && tempAvg > 0 ? <>{tempAvg.toFixed(0)}<span className="num-hero-unit">°C</span></> : '—'}
+                {isOnline && tempAvg > 0 ? <>{num(tempAvg, 0)}<span className="num-hero-unit">°C</span></> : '—'}
               </div>
               <div className="mt-2 text-[12px] text-slate-400">
                 {chipTemps.length
-                  ? t(`puces jusqu’à ${Math.max(...chipTemps).toFixed(0)} °C`, `chips up to ${Math.max(...chipTemps).toFixed(0)} °C`)
+                  ? t(`puces jusqu’à ${num(Math.max(...chipTemps), 0)} °C`, `chips up to ${num(Math.max(...chipTemps), 0)} °C`)
                   : vrNow !== null
-                    ? t(`régulateur ${vrNow.toFixed(0)} °C`, `voltage regulator ${vrNow.toFixed(0)} °C`)
+                    ? t(`régulateur ${num(vrNow, 0)} °C`, `voltage regulator ${num(vrNow, 0)} °C`)
                     : t('moyenne des capteurs', 'sensor average')}
               </div>
             </div>
@@ -948,10 +955,10 @@ function MinerDetail({ id }: { id: string }) {
             <div className="kpi-card nova-glass p-5 flex flex-col">
               <div className="kicker">{t('Consommation', 'Power')}</div>
               <div className="num-hero mt-4 flex items-baseline gap-1.5">
-                {isOnline && powerW > 0 ? <>{powerW.toFixed(0)}<span className="num-hero-unit">W</span></> : '—'}
+                {isOnline && powerW > 0 ? <>{num(powerW, 0)}<span className="num-hero-unit">W</span></> : '—'}
               </div>
               <div className="mt-2 text-[12px] text-slate-400">
-                {efficiencyJth !== null ? `${efficiencyJth.toFixed(1)} J/TH` : hardware?.MPO ? `${t('limite', 'limit')} ${hardware.MPO} W` : '—'}
+                {efficiencyJth !== null ? `${num(efficiencyJth, 1)} J/TH` : hardware?.MPO ? `${t('limite', 'limit')} ${hardware.MPO} W` : '—'}
               </div>
             </div>
 
@@ -965,7 +972,7 @@ function MinerDetail({ id }: { id: string }) {
               </div>
               <div className="mt-2 text-[12px] text-slate-400">
                 {minerEnergy && minerEnergy.month.kwh > 0
-                  ? t(`aujourd’hui · ${fmtEur(minerEnergy.month.eur)} ce mois (${minerEnergy.month.kwh.toFixed(minerEnergy.month.kwh >= 100 ? 0 : 1)} kWh)`, `today · ${fmtEur(minerEnergy.month.eur)} this month (${minerEnergy.month.kwh.toFixed(minerEnergy.month.kwh >= 100 ? 0 : 1)} kWh)`)
+                  ? t(`aujourd’hui · ${fmtEur(minerEnergy.month.eur)} ce mois (${num(minerEnergy.month.kwh, minerEnergy.month.kwh >= 100 ? 0 : 1)} kWh)`, `today · ${fmtEur(minerEnergy.month.eur)} this month (${num(minerEnergy.month.kwh, minerEnergy.month.kwh >= 100 ? 0 : 1)} kWh)`)
                   : t('pas encore de consommation mesurée', 'no measured consumption yet')}
               </div>
             </div>
@@ -1019,7 +1026,7 @@ function MinerDetail({ id }: { id: string }) {
               </div>
               {uptime != null && (
                 <span className="text-[12px] text-slate-400">
-                  {t('Disponible', 'Available')} <span className={`font-mono font-semibold ${uptime >= 0.95 ? 'text-slate-100' : 'text-amber-400'}`}>{(uptime * 100).toFixed(1)} %</span> {t('sur 24 h', 'over 24 h')}
+                  {t('Disponible', 'Available')} <span className={`font-mono font-semibold ${uptime >= 0.95 ? 'text-slate-100' : 'text-amber-400'}`}>{num((uptime * 100), 1)} %</span> {t('sur 24 h', 'over 24 h')}
                 </span>
               )}
               {health != null && health > 0 && (
@@ -1330,6 +1337,8 @@ function MinerDetail({ id }: { id: string }) {
             </div>
           </div>
         )}
+
+        {tab === 'controls' && tunable && id && <TuningHistory minerId={id} />}
 
         {tab === 'controls' && (
           /* Advanced stats */
@@ -1647,10 +1656,10 @@ function MinerCharts({
                 <Stat label={t('Moyenne', 'Average')} value={mean != null ? fmtHash(mean) : '—'} />
                 <Stat
                   label={t('Rendement', 'Yield')}
-                  value={mean != null && meanExpected ? `${((mean / meanExpected) * 100).toFixed(0)} %` : '—'}
+                  value={mean != null && meanExpected ? `${num(((mean / meanExpected) * 100), 0)} %` : '—'}
                   sub={meanExpected ? t(`de ${fmtHash(meanExpected)} attendus`, `of ${fmtHash(meanExpected)} expected`) : t('attendu inconnu', 'expected unknown')}
                 />
-                <Stat label={t('Mesuré', 'Measured')} value={`${measuredHours.toFixed(measuredHours >= 10 ? 0 : 1)} h`} sub={t(`sur ${rangeText}`, `of ${rangeText}`)} />
+                <Stat label={t('Mesuré', 'Measured')} value={`${num(measuredHours, measuredHours >= 10 ? 0 : 1)} h`} sub={t(`sur ${rangeText}`, `of ${rangeText}`)} />
               </div>
             </>
           );
@@ -1697,20 +1706,20 @@ function MinerCharts({
                 ]}
                 markers={markers}
                 height={210}
-                endLabel={last != null ? `${last.toFixed(0)} °C` : undefined}
+                endLabel={last != null ? `${num(last, 0)} °C` : undefined}
                 columnTitle={(i) => {
                   const temp = curves.temp[i];
                   const reg = vr[i];
-                  return `${bucketLabel(h, i, lang)}\n${temp == null ? noData : `${t('puce', 'chip')} ${temp.toFixed(0)} °C${reg ? ` · ${t('régulateur', 'regulator')} ${reg.toFixed(0)} °C` : ''}`}`;
+                  return `${bucketLabel(h, i, lang)}\n${temp == null ? noData : `${t('puce', 'chip')} ${num(temp, 0)} °C${reg ? ` · ${t('régulateur', 'regulator')} ${num(reg, 0)} °C` : ''}`}`;
                 }}
                 gapLabel={noData}
                 ariaLabel={t(`Températures sur ${rangeText}`, `Temperatures over ${rangeText}`)}
                 lang={lang}
               />
               <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
-                <Stat label={t('Moyenne', 'Average')} value={`${(meanOf(curves.temp) ?? 0).toFixed(0)} °C`} />
-                <Stat label={t('Pic', 'Peak')} value={`${peak.toFixed(0)} °C`} sub={tempLevel(peak) === 'ok' ? t('sous le seuil d’attention', 'under the watch threshold') : tempLevel(peak) === 'warn' ? t('à surveiller', 'to watch') : t('critique', 'critical')} />
-                <Stat label={t('Régulateur', 'Regulator')} value={vrPeak != null ? `${vrPeak.toFixed(0)} °C` : '—'} sub={vrPeak != null ? t('pic', 'peak') : t('non publié', 'not reported')} />
+                <Stat label={t('Moyenne', 'Average')} value={`${num((meanOf(curves.temp) ?? 0), 0)} °C`} />
+                <Stat label={t('Pic', 'Peak')} value={`${num(peak, 0)} °C`} sub={tempLevel(peak) === 'ok' ? t('sous le seuil d’attention', 'under the watch threshold') : tempLevel(peak) === 'warn' ? t('à surveiller', 'to watch') : t('critique', 'critical')} />
+                <Stat label={t('Régulateur', 'Regulator')} value={vrPeak != null ? `${num(vrPeak, 0)} °C` : '—'} sub={vrPeak != null ? t('pic', 'peak') : t('non publié', 'not reported')} />
               </div>
             </>
           );
@@ -1747,7 +1756,7 @@ function MinerCharts({
                 columnTitle={(i) => {
                   const w = curves.power[i];
                   const hr = curves.hashrate[i];
-                  return `${bucketLabel(h, i, lang)}\n${w == null ? noData : `${Math.round(w)} W${hr ? ` · ${(w / hr).toFixed(1)} J/TH` : ''}`}`;
+                  return `${bucketLabel(h, i, lang)}\n${w == null ? noData : `${Math.round(w)} W${hr ? ` · ${num((w / hr), 1)} J/TH` : ''}`}`;
                 }}
                 gapLabel={noData}
                 ariaLabel={t(`Consommation sur ${rangeText}`, `Power draw over ${rangeText}`)}
@@ -1755,7 +1764,7 @@ function MinerCharts({
               />
               <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/[0.07]">
                 <Stat label={t('Moyenne', 'Average')} value={`${Math.round(meanOf(curves.power) ?? 0)} W`} />
-                <Stat label={t('Énergie', 'Energy')} value={`${kwh.toFixed(kwh >= 10 ? 1 : 2)} kWh`} sub={t(`sur ${rangeText}`, `over ${rangeText}`)} />
+                <Stat label={t('Énergie', 'Energy')} value={`${num(kwh, kwh >= 10 ? 1 : 2)} kWh`} sub={t(`sur ${rangeText}`, `over ${rangeText}`)} />
                 <Stat
                   label={t('Coût réel', 'Actual cost')}
                   value={energy && energy.month.kwh > 0 ? fmtEur(energy.today.eur) : '—'}

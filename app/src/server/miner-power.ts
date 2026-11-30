@@ -141,6 +141,8 @@ export function scheduledIdleEndsAt(
   minerId: string,
   now = new Date(),
   tempoIdle = false,
+  /** Fin de la veille Tempo en cours, quand elle n'est pas a 6 h (heures pleines seulement). */
+  tempoEndsAt?: number,
 ): number | null {
   const ends: number[] = [];
   const window = activeIdleWindow(power?.schedule, minerId, now);
@@ -150,7 +152,7 @@ export function scheduledIdleEndsAt(
       : nextLocalHour(now, window.endHour));
   }
   // Une journee Tempo court de 6 h a 6 h.
-  if (tempoIdle) ends.push(nextLocalHour(now, 6));
+  if (tempoIdle) ends.push(tempoEndsAt ?? nextLocalHour(now, 6));
   return ends.length ? Math.max(...ends) : null;
 }
 

@@ -21,8 +21,9 @@ import { ensureMinerProtocols } from '@/server/detect-protocols';
 import { enforceOcSchedule, activeTierForSchedule } from '@/server/overclock-scheduler';
 import { enforceOverclockGuard } from '@/server/overclock-guard';
 import { enforceTuningWatch, type TuningWatchState } from '@/server/tuning-watch';
-import { enforceMinerPower, desiredMode, type PowerRestorePoint } from '@/server/miner-power';
-import { tempoWantsIdle } from '@/server/tempo';
+import { enforceMinerPower, desiredMode, activeIdleWindow, scheduledIdleEndsAt, type PowerRestorePoint } from '@/server/miner-power';
+import type { IdleInfo } from '@/lib/idle-reason';
+import { tempoIdleStatus } from '@/server/tempo';
 import { executeMinerAction, isMinerActionSupported } from '@/server/miner-actions';
 import { appendMinerEvent } from '@/server/event-history';
 import { rememberChipType } from '@/server/hardware-limits';
@@ -315,11 +316,25 @@ async function buildFleetPayload(orgId: string) {
   const enabledMiners = await ensureMinerProtocols(orgId, config.miners.filter((m) => m.enabled));
 
   // Couleur Tempo du jour : elle decide de la veille et de l'etat affiche.
-  const tempoIdle = config.vacationMode?.enabled
-    ? false
-    : await tempoWantsIdle(config.minerPower?.tempo).catch(() => false);
+  const tempo = config.vacationMode?.enabled
+    ? null
+    : await tempoIdleStatus(config.minerPower?.tempo).catch(() => null);
+  const tempoIdle = Boolean(tempo?.idle);
   const now = new Date();
   const modeOf = (minerId: string) => desiredMode(minerId, config.minerPower, now, tempoIdle);
+  // Pourquoi ce mineur est en veille, et jusqu'a quand (lib/idle-reason).
+  const idleOf = (minerId: string): IdleInfo | undefined => {
+    const mode = modeOf(minerId);
+    if (mode === 'mining') return undefined;
+    if (mode === 'stopped') return { cause: 'stopped' };
+    const state = config.minerPower?.states?.[minerId];
+    if (state?.mode === 'idle' && state.by === 'user') return { cause: 'user' };
+    const until = scheduledIdleEndsAt(config.minerPower, minerId, now, tempoIdle, tempo?.until ?? undefined);
+    if (tempo?.idle) {
+      return { cause: 'tempo', colour: tempo.colour, peakOnly: tempo.peakOnly, nextColour: tempo.nextColour, again: tempo.thenIdleAgain, until };
+    }
+    return { cause: 'schedule', label: activeIdleWindow(config.minerPower?.schedule, minerId, now)?.label, until };
+  };
 
   // Tous les mineurs en parallele, chacun par son driver.
   markPolled(orgId);
@@ -412,6 +427,8 @@ async function buildFleetPayload(orgId: string) {
         // Veille, arret ou minage : l'etat voulu maintenant, creneaux et
         // Tempo compris.
         powerMode,
+        // Cause de la veille et heure de reprise ; absent quand il mine.
+        idle: idleOf(miner.id),
         // Puce en pause (AxeOS 2.15+) ; absent quand le firmware n'en a pas.
         miningPaused: live?.miningPaused,
         // Carte coupee (firmware NerdQAxe : commande d'arret ou surchauffe).
@@ -636,6 +653,7 @@ async function buildFleetPayload(orgId: string) {
     },
     nightModeActive,
     tempoIdle,
+    tempo: tempo ? { colour: tempo.colour, idle: tempo.idle, until: tempo.until, peakOnly: tempo.peakOnly } : null,
     ocScheduleEnabled: config.ocSchedule?.enabled || false,
     ocActiveTier: ocActive ? { tier: ocActive.tier, label: ocActive.label, source: ocActive.source } : null,
     vacationMode: config.vacationMode?.enabled || false,

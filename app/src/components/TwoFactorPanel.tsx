@@ -7,6 +7,8 @@
  * activée (server/saas-auth, orgHasTwoFactor).
  */
 import { useCallback, useEffect, useState } from 'react';
+import { useMemo } from 'react';
+import { qrMatrix, qrPath } from '@/lib/qr';
 import { ShieldCheck } from 'lucide-react';
 import { SettingSection } from '@/components/ui';
 import { useT } from '@/lib/i18n';
@@ -90,7 +92,8 @@ export default function TwoFactorPanel() {
             }}
           >
             <div className="text-[13.5px] text-slate-300 space-y-2">
-              <p>{t('1. Dans ton appli d’authentification (Aegis, 2FAS, Google Authenticator, Bitwarden…), ajoute un compte et saisis cette clé :', '1. In your authenticator app (Aegis, 2FAS, Google Authenticator, Bitwarden…), add an account and enter this key:')}</p>
+              <p>{t('1. Dans ton appli d’authentification (Aegis, 2FAS, Google Authenticator, Bitwarden…), ajoute un compte en scannant ce QR code, ou saisis la clé à la main :', '1. In your authenticator app (Aegis, 2FAS, Google Authenticator, Bitwarden…), add an account by scanning this QR code, or type the key by hand:')}</p>
+              <QrCode text={setup.uri} />
               <p className="font-mono text-[18px] font-semibold tracking-[0.12em] text-slate-100 break-all select-all">{spaced(setup.secret)}</p>
               <p>
                 {t('Sur ce téléphone, tu peux aussi ', 'On this phone, you can also ')}
@@ -196,5 +199,23 @@ export default function TwoFactorPanel() {
         )}
       </div>
     </SettingSection>
+  );
+}
+
+/**
+ * L'adresse otpauth en QR code, dessinée dans la page (lib/qr) : le secret ne
+ * part vers aucun service d'images. Fond blanc dans tous les thèmes, avec la
+ * marge de quatre modules que demandent les lecteurs.
+ */
+function QrCode({ text }: { text: string }) {
+  const modules = useMemo(() => {
+    try { return qrMatrix(text); } catch { return null; }
+  }, [text]);
+  if (!modules) return null;
+  const size = modules.length + 8;
+  return (
+    <svg role="img" aria-label="QR code" viewBox={`-4 -4 ${size} ${size}`} width={196} height={196} shapeRendering="crispEdges" style={{ background: '#fff', borderRadius: 6 }}>
+      <path d={qrPath(modules)} fill="#000" />
+    </svg>
   );
 }

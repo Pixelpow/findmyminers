@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { num } from '@/lib/format';
 import { FleetTabs } from '@/components/PageTabs';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -285,27 +286,27 @@ export default function TemperaturesPage() {
     if (cooled.length === 1) {
       const [row] = cooled;
       reading.push(t(
-        `${row.name} est plus froid que d’habitude : ${(-row.deviationNow).toFixed(1)} °C sous sa moyenne.`,
-        `${row.name} is cooler than usual: ${(-row.deviationNow).toFixed(1)} °C below its average.`,
+        `${row.name} est plus froid que d’habitude : ${num((-row.deviationNow), 1)} °C sous sa moyenne.`,
+        `${row.name} is cooler than usual: ${num((-row.deviationNow), 1)} °C below its average.`,
       ));
     } else if (cooled.length > 1) {
       const coldest = cooled.reduce((a, b) => (b.deviationNow < a.deviationNow ? b : a));
       const least = Math.min(...cooled.map((row) => -row.deviationNow));
       reading.push(t(
-        `${cooled.length} mineurs sont plus froids que d’habitude : de ${least.toFixed(1)} à ${(-coldest.deviationNow).toFixed(1)} °C sous leur moyenne (${coldest.name} le plus marqué).`,
-        `${cooled.length} miners are cooler than usual: ${least.toFixed(1)} to ${(-coldest.deviationNow).toFixed(1)} °C below average (${coldest.name} the most).`,
+        `${cooled.length} mineurs sont plus froids que d’habitude : de ${num(least, 1)} à ${num((-coldest.deviationNow), 1)} °C sous leur moyenne (${coldest.name} le plus marqué).`,
+        `${cooled.length} miners are cooler than usual: ${num(least, 1)} to ${num((-coldest.deviationNow), 1)} °C below average (${coldest.name} the most).`,
       ));
     }
     if (warmed.length) {
       const hottest = warmed.reduce((a, b) => (b.deviationNow > a.deviationNow ? b : a));
       reading.push(warmed.length === 1
         ? t(
-          `${hottest.name} chauffe plus que d’habitude : ${hottest.deviationNow.toFixed(1)} °C au-dessus de sa moyenne.`,
-          `${hottest.name} runs hotter than usual: ${hottest.deviationNow.toFixed(1)} °C above its average.`,
+          `${hottest.name} chauffe plus que d’habitude : ${num(hottest.deviationNow, 1)} °C au-dessus de sa moyenne.`,
+          `${hottest.name} runs hotter than usual: ${num(hottest.deviationNow, 1)} °C above its average.`,
         )
         : t(
-          `${warmed.length} mineurs chauffent plus que d’habitude, jusqu’à ${hottest.deviationNow.toFixed(1)} °C au-dessus de leur moyenne (${hottest.name}).`,
-          `${warmed.length} miners run hotter than usual, up to ${hottest.deviationNow.toFixed(1)} °C above average (${hottest.name}).`,
+          `${warmed.length} mineurs chauffent plus que d’habitude, jusqu’à ${num(hottest.deviationNow, 1)} °C au-dessus de leur moyenne (${hottest.name}).`,
+          `${warmed.length} miners run hotter than usual, up to ${num(hottest.deviationNow, 1)} °C above average (${hottest.name}).`,
         ));
     }
     if (!cooled.length && !warmed.length) {
@@ -317,12 +318,12 @@ export default function TemperaturesPage() {
     if (peakRow && margin !== null) {
       reading.push(margin > 0
         ? t(
-          `Pic de la période : ${peakRow.peak.toFixed(0)} °C sur ${peakRow.name} (${bucketLabel(history, peakRow.peakIndex, lang)}), ${margin.toFixed(0)} °C sous le seuil d’attention.`,
-          `Peak of the period: ${peakRow.peak.toFixed(0)} °C on ${peakRow.name} (${bucketLabel(history, peakRow.peakIndex, lang)}), ${margin.toFixed(0)} °C below the watch threshold.`,
+          `Pic de la période : ${num(peakRow.peak, 0)} °C sur ${peakRow.name} (${bucketLabel(history, peakRow.peakIndex, lang)}), ${num(margin, 0)} °C sous le seuil d’attention.`,
+          `Peak of the period: ${num(peakRow.peak, 0)} °C on ${peakRow.name} (${bucketLabel(history, peakRow.peakIndex, lang)}), ${num(margin, 0)} °C below the watch threshold.`,
         )
         : t(
-          `Pic de la période : ${peakRow.peak.toFixed(0)} °C sur ${peakRow.name} (${bucketLabel(history, peakRow.peakIndex, lang)}), au-delà du seuil d’attention de ${TEMP_WARN_C} °C.`,
-          `Peak of the period: ${peakRow.peak.toFixed(0)} °C on ${peakRow.name} (${bucketLabel(history, peakRow.peakIndex, lang)}), past the ${TEMP_WARN_C} °C watch threshold.`,
+          `Pic de la période : ${num(peakRow.peak, 0)} °C sur ${peakRow.name} (${bucketLabel(history, peakRow.peakIndex, lang)}), au-delà du seuil d’attention de ${TEMP_WARN_C} °C.`,
+          `Peak of the period: ${num(peakRow.peak, 0)} °C on ${peakRow.name} (${bucketLabel(history, peakRow.peakIndex, lang)}), past the ${TEMP_WARN_C} °C watch threshold.`,
         ));
     }
     const lastEvent = history.events[history.events.length - 1];
@@ -378,22 +379,22 @@ export default function TemperaturesPage() {
         <section className="grid grid-cols-2 lg:grid-cols-5 gap-4 stagger" aria-label={t('Repères de température', 'Temperature figures')}>
           <div className="kpi-card nova-glass p-5">
             <div className="kicker">{t('Moyenne flotte', 'Fleet average')}</div>
-            <div className="num-hero mt-4 flex items-baseline gap-1.5">{onlineTemps.length ? (onlineTemps.reduce((s, v) => s + v, 0) / onlineTemps.length).toFixed(1) : '—'}<span className="num-hero-unit">°C</span></div>
+            <div className="num-hero mt-4 flex items-baseline gap-1.5">{onlineTemps.length ? num(onlineTemps.reduce((s, v) => s + v, 0) / onlineTemps.length, 1) : '—'}<span className="num-hero-unit">°C</span></div>
             <div className="mt-2 text-[12px] text-slate-500">{t(`${onlineTemps.length} mineurs, maintenant`, `${onlineTemps.length} miners, now`)}</div>
           </div>
           <div className="kpi-card nova-glass p-5">
             <div className="kicker">{t('Plus chaud', 'Hottest')}</div>
-            <div className="num-hero mt-4 flex items-baseline gap-1.5">{nowMax !== null ? nowMax.toFixed(1) : '—'}<span className="num-hero-unit">°C</span></div>
+            <div className="num-hero mt-4 flex items-baseline gap-1.5">{nowMax !== null ? num(nowMax, 1) : '—'}<span className="num-hero-unit">°C</span></div>
             <div className="mt-2 text-[12px] text-slate-500 truncate" title={hottestNow.join(', ')}>{hottestNow.join(', ') || '—'}</div>
           </div>
           <div className="kpi-card nova-glass p-5">
             <div className="kicker">{t(`Pic sur ${rangeText}`, `Peak over ${rangeText}`)}</div>
-            <div className="num-hero mt-4 flex items-baseline gap-1.5">{peakRow ? peakRow.peak.toFixed(0) : '—'}<span className="num-hero-unit">°C</span></div>
+            <div className="num-hero mt-4 flex items-baseline gap-1.5">{peakRow ? num(peakRow.peak, 0) : '—'}<span className="num-hero-unit">°C</span></div>
             <div className="mt-2 text-[12px] text-slate-500 truncate">{peakRow && history ? `${peakRow.name} · ${bucketLabel(history, peakRow.peakIndex, lang)}` : '—'}</div>
           </div>
           <div className="kpi-card nova-glass p-5">
             <div className="kicker">{t(`Marge avant ${TEMP_WARN_C} °C`, `Margin to ${TEMP_WARN_C} °C`)}</div>
-            <div className={`num-hero mt-4 flex items-baseline gap-1.5 ${margin !== null && margin <= 2 ? 'text-amber-400' : ''}`}>{margin !== null ? Math.abs(margin).toFixed(0) : '—'}<span className="num-hero-unit">°C</span></div>
+            <div className={`num-hero mt-4 flex items-baseline gap-1.5 ${margin !== null && margin <= 2 ? 'text-amber-400' : ''}`}>{margin !== null ? num(Math.abs(margin), 0) : '—'}<span className="num-hero-unit">°C</span></div>
             <div className={`mt-2 text-[12px] ${margin !== null && margin < 0 ? 'text-amber-400' : 'text-slate-500'}`}>
               {margin !== null && margin < 0
                 ? t('au-dessus du seuil, au pire de la période', 'over the threshold, at the worst point')
@@ -441,7 +442,7 @@ export default function TemperaturesPage() {
                 history={history}
                 rows={rows}
                 color={(_, value) => heatColor(value, light)}
-                cellTitle={(row, i) => `${row.name} · ${bucketLabel(history, i, lang)} · ${row.temps[i] == null ? noData : `${(row.temps[i] as number).toFixed(1)} °C`}`}
+                cellTitle={(row, i) => `${row.name} · ${bucketLabel(history, i, lang)} · ${row.temps[i] == null ? noData : `${num((row.temps[i] as number), 1)} °C`}`}
                 summaryHeader={
                   <div className="grid grid-cols-[88px_76px] sm:grid-cols-[88px_140px_76px] gap-3">
                     <span className="text-right">{t('Maintenant', 'Now')}</span>
@@ -456,11 +457,11 @@ export default function TemperaturesPage() {
                     <div className="grid grid-cols-[88px_76px] sm:grid-cols-[88px_140px_76px] gap-3 items-center tabular-nums text-[13px]">
                       <span className="text-right"><TempValue celsius={row.now} decimals={1} /></span>
                       <span className="hidden sm:block">
-                        <RangeBullet row={row} label={t(`${row.name} : de ${row.low.toFixed(0)} à ${row.peak.toFixed(0)} °C sur la période, ${row.now.toFixed(1)} °C maintenant`, `${row.name}: ${row.low.toFixed(0)} to ${row.peak.toFixed(0)} °C over the period, ${row.now.toFixed(1)} °C now`)} />
+                        <RangeBullet row={row} label={t(`${row.name} : de ${num(row.low, 0)} à ${num(row.peak, 0)} °C sur la période, ${num(row.now, 1)} °C maintenant`, `${row.name}: ${num(row.low, 0)} to ${num(row.peak, 0)} °C over the period, ${num(row.now, 1)} °C now`)} />
                       </span>
                       <span className={`text-right ${rowMargin <= 2 ? 'font-bold text-amber-400' : 'text-slate-300'}`}>
                         {rowMargin <= 2 && <TriangleAlert className="inline w-3 h-3 mr-1 -mt-0.5" style={{ color: 'var(--warning)' }} aria-hidden="true" />}
-                        {rowMargin.toFixed(0)} °C
+                        {num(rowMargin, 0)} °C
                       </span>
                     </div>
                   );

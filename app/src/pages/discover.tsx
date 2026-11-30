@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { num } from '@/lib/format';
 import Head from 'next/head';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Check, Cpu, Loader2, RefreshCw, Search, ShieldCheck } from 'lucide-react';
@@ -396,9 +397,9 @@ export default function DiscoverPage() {
                       </div>
                       <div style={{ fontSize: 12.5, color: 'var(--muted)', display: 'flex', gap: 14, flexWrap: 'wrap' }}>
                         <span>{miner.ip}:{miner.port}</span>
-                        {miner.hashrateTHs != null && <span>{miner.hashrateTHs.toFixed(4)} TH/s</span>}
-                        {miner.tempC != null && <span>{miner.tempC.toFixed(0)}°C</span>}
-                        {miner.powerW != null && <span>{miner.powerW.toFixed(0)}W</span>}
+                        {miner.hashrateTHs != null && <span>{num(miner.hashrateTHs, 4)} TH/s</span>}
+                        {miner.tempC != null && <span>{num(miner.tempC, 0)}°C</span>}
+                        {miner.powerW != null && <span>{num(miner.powerW, 0)}W</span>}
                         {miner.poolUrl && <span>{miner.poolUrl}</span>}
                       </div>
                     </div>

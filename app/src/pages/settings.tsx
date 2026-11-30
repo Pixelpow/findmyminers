@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { num, fmtEur } from '@/lib/format';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -403,7 +404,7 @@ export default function SettingsPage() {
       // Le bandeau et le dashboard relisent la rentabilite sans attendre leur
       // prochain tour de boucle : le nouveau tarif s'applique sous les yeux.
       notifyConfigChanged();
-      toast('success', `${t('Tarif enregistré', 'Tariff saved')} — €${computed.toFixed(4)}/kWh`);
+      toast('success', `${t('Tarif enregistré', 'Tariff saved')} — ${fmtEur(computed, 4)}/kWh`);
     } catch {
       toast('error', t('Échec de l\u2019enregistrement', 'Save failed'));
     } finally {
@@ -745,7 +746,7 @@ export default function SettingsPage() {
                   <div className="pt-4 border-t border-white/[0.07]">
                     <div className="kicker-sm">{t('Prix moyen retenu', 'Effective price used')}</div>
                     <div className="flex items-baseline gap-2.5 mt-1">
-                      <span className="num-hero" style={{ fontSize: 32 }}>€{effectivePrice.toFixed(4)}</span>
+                      <span className="num-hero" style={{ fontSize: 32 }}>{fmtEur(effectivePrice, 4)}</span>
                       <span className="text-[13px] text-slate-400">/ kWh</span>
                       {savingTariff && <span className="text-[12px] text-slate-500">{t('enregistrement…', 'saving…')}</span>}
                     </div>
@@ -762,7 +763,7 @@ export default function SettingsPage() {
                         <div key={rate.labelEn} className="flex justify-between gap-3 text-[12.5px]">
                           <span className="text-slate-400">{t(rate.label, rate.labelEn)}</span>
                           <span className="font-mono text-slate-200">
-                            €{rate.eurKwh.toFixed(4)}
+                            {fmtEur(rate.eurKwh, 4)}
                             <span className="text-slate-500"> · {Math.round(rate.hoursPerYear).toLocaleString('fr-FR')} h/{t('an', 'yr')}</span>
                           </span>
                         </div>
@@ -989,7 +990,7 @@ export default function SettingsPage() {
                 <div key={wallet.address} className="flex items-center justify-between gap-3 px-4 py-3 rounded-md bg-white/[0.02] border border-white/[0.07]">
                   <div className="min-w-0">
                     <div className="text-[13px] text-slate-100 font-mono truncate">{wallet.address}</div>
-                    <div className={`text-[12.5px] ${wallet.error ? 'text-rose-400' : 'text-slate-400'}`}>{wallet.error || `${wallet.balanceBtc.toFixed(8)} BTC`}</div>
+                    <div className={`text-[12.5px] ${wallet.error ? 'text-rose-400' : 'text-slate-400'}`}>{wallet.error || `${num(wallet.balanceBtc, 8)} BTC`}</div>
                   </div>
                   <button
                     type="button"

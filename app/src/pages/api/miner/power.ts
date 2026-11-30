@@ -17,7 +17,7 @@ import { applyPowerMode, forgetAppliedState, scheduledIdleEndsAt, type MinerPowe
 import { activeTierForSchedule } from '@/server/overclock-scheduler';
 import { reportedChipType } from '@/server/hardware-limits';
 import { lastKnownPause, lastKnownSettings, lastKnownShutdown } from '@/server/fleet-service';
-import { tempoWantsIdle } from '@/server/tempo';
+import { tempoIdleStatus } from '@/server/tempo';
 import { appendMinerEvent } from '@/server/event-history';
 import { requireAuth } from '@/server/saas-auth';
 
@@ -93,8 +93,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // creneau (ou du jour Tempo) en cours, sinon le poll suivant la defaisait.
   let until: number | undefined;
   if (mode === 'mining') {
-    const tempoIdle = await tempoWantsIdle(config.minerPower?.tempo).catch(() => false);
-    until = scheduledIdleEndsAt(config.minerPower, minerId, new Date(), tempoIdle) ?? undefined;
+    const tempo = await tempoIdleStatus(config.minerPower?.tempo).catch(() => null);
+    until = scheduledIdleEndsAt(config.minerPower, minerId, new Date(), Boolean(tempo?.idle), tempo?.until ?? undefined) ?? undefined;
   }
 
   // Une pause ne touche pas aux reglages : rien a retenir, sauf ceux d'une

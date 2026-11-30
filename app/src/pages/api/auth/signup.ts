@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { signupAndCreateSession } from '@/server/saas-auth';
 import { isRateLimited } from '@/server/rate-limit';
+import { sendVerificationMail } from '@/server/mailer';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
@@ -19,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const body = req.body || {};
-    const payload = await signupAndCreateSession(
+    const { emailVerifyToken, ...payload } = await signupAndCreateSession(
       {
         name: typeof body.name === 'string' ? body.name : '',
         email: typeof body.email === 'string' ? body.email : '',
@@ -28,6 +29,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       },
       res,
     );
+    // Le lien de confirmation part par e-mail ; un envoi qui échoue ne bloque pas l'inscription.
+    void sendVerificationMail(payload.user.email, emailVerifyToken).catch(() => {});
     return res.status(200).json(payload);
   } catch (error: any) {
     return res.status(400).json({ error: error.message || 'Signup failed' });

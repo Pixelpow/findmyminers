@@ -9,6 +9,7 @@
  * found »…) : c'est par elles qu'on les retrouve.
  */
 import type { ChipReport } from '@/lib/chip-health';
+import { num } from '@/lib/format';
 
 /** A partir de 2 %, a surveiller ; de 5 %, quelque chose cloche (pool, reseau, reglage). */
 export const REJECT_WARN_PCT = 2;
@@ -63,6 +64,6 @@ export function rejectTone(pct: number | null): 'ok' | 'warn' | 'bad' {
  */
 export function rejectPctLabel(stats: ShareStats, t: (fr: string, en: string) => string): string {
   if (stats.pct === null) return '—';
-  const value = stats.refused === 0 ? '0' : stats.pct < 0.1 ? '< 0.1' : stats.pct.toFixed(1);
+  const value = stats.refused === 0 ? '0' : stats.pct < 0.1 ? '< 0.1' : num(stats.pct, 1);
   return t(`${value} %`, `${value}%`);
 }

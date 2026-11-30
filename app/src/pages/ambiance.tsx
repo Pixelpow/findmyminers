@@ -4,6 +4,7 @@
  * rien à cliquer. Lecture seule : la page ne fait qu'interroger la flotte.
  */
 import Head from 'next/head';
+import { num } from '@/lib/format';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useT } from '@/lib/i18n';
@@ -73,7 +74,7 @@ export default function AmbiancePage() {
           <div style={{ ...cell, flex: '2 1 360px' }}>
             <div style={label}>{t('Hashrate de la flotte', 'Fleet hashrate')}</div>
             <div style={{ ...big, fontSize: 'clamp(64px, 16vw, 240px)', marginTop: 8 }}>
-              {data ? data.totals.hashrateTHs.toFixed(2) : '—'}<span style={unit}>TH/s</span>
+              {data ? num(data.totals.hashrateTHs, 2) : '—'}<span style={unit}>TH/s</span>
             </div>
           </div>
           <div style={cell}>
@@ -108,13 +109,13 @@ export default function AmbiancePage() {
                   <span style={{ fontWeight: 600, color: 'var(--text-strong)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{names.get(m.id) ?? m.name}</span>
                 </div>
                 <div style={{ ...big, fontSize: 28, marginTop: 10, color: m.online ? 'var(--text-strong)' : 'var(--muted-3)' }}>
-                  {m.online ? (m.latest?.hashrateTHs ?? 0).toFixed(2) : '—'}<span style={{ ...unit, fontSize: 13 }}>TH/s</span>
+                  {m.online ? num((m.latest?.hashrateTHs ?? 0), 2) : '—'}<span style={{ ...unit, fontSize: 13 }}>TH/s</span>
                 </div>
                 <div style={{ marginTop: 6, fontSize: 13, color: 'var(--muted)' }}>
                   {state === 'down'
                     ? t('hors ligne', 'offline')
                     : state === 'warn'
-                      ? t(`${errors.toFixed(0)} % d’erreurs de puce`, `${errors.toFixed(0)}% chip errors`)
+                      ? t(`${num(errors, 0)} % d’erreurs de puce`, `${num(errors, 0)}% chip errors`)
                       : `${m.latest?.tempAvg ? Math.round(m.latest.tempAvg) : '—'} °C · ${m.latest?.powerW ? Math.round(m.latest.powerW) : '—'} W`}
                 </div>
               </div>
