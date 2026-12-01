@@ -24,7 +24,7 @@ app/src/server/drivers/      miner protocols, one file per family, + registry
 app/src/server/discovery/    mDNS and port-knock pre-scan
 app/src/server/              telemetry store, alerts, profitability, auth
 app/src/pages/api/miner/     discover / scan / fleet / control / batch-control
-app/src/pages/api/agent/     ingest / heartbeat / commands (agent channel)
+app/src/pages/api/agent/     pairing and fleet push (remote access channel)
 app/src/lib/                 formatting, i18n, overclock tiers, energy tariffs
 app/data/                    local data — never versioned
 ```
@@ -32,7 +32,7 @@ app/data/                    local data — never versioned
 ## The most useful contribution: a new driver
 
 If your miner isn't supported, add a driver. It's a single file, and everything
-else — discovery, fleet view, control, agent — picks it up automatically.
+else — discovery, fleet view, control, remote access — picks it up automatically.
 
 Start by reading `app/src/server/drivers/axeos-driver.ts` (HTTP) or
 `cgminer-driver.ts` (TCP), then follow the contract in `drivers/types.ts` and
@@ -45,7 +45,9 @@ register your file in `drivers/index.ts`.
 - `detect()` and `poll()` must never throw; `control()` should throw on failure.
 - Keep hashrate in TH/s, temperature in °C, power in W when filling a
   `MinerSnapshot`.
-- Run `npm run lint` and `npx tsc --noEmit` from `app/` before opening a PR.
+- Run `npm test`, `npm run lint` and `npx tsc --noEmit` from `app/` before
+  opening a PR. Tuning limits and alerts are covered by tests: extend them when
+  you touch that code.
 - Match the surrounding code style. No new formatter configs in a feature PR.
 
 ## Security

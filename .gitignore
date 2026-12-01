@@ -23,9 +23,12 @@ data/
 .env.*
 !.env.example
 
-# Sauvegardes de la session de re-theme du 17 septembre 2026
+# Sauvegardes locales d'anciens themes
 _backup-theme/
 
 # Divers
 Thumbs.db
 desktop.ini
+
+# Types generes par Next a chaque build
+next-env.d.ts

@@ -8,8 +8,9 @@
 #     http://<this-machine-ip>:3000. (Linux only.)
 #
 #  B) Dashboard hosted elsewhere:
-#     keep bridge networking (default below) and run the agent on the LAN
-#     (see agent/windows-miner-agent). Set AGENT_SHARED_KEY to authenticate it.
+#     keep bridge networking (default below), set LOCAL_MODE=0 and pair the
+#     install that sits on the mining LAN with this server, from its
+#     Settings > Remote access page.
 
 services:
   dashboard:
