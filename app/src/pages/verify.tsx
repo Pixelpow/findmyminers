@@ -14,15 +14,13 @@ export default function VerifyPage() {
   const t = useT();
   const router = useRouter();
   const token = typeof router.query.token === 'string' ? router.query.token : '';
-  const [state, setState] = useState<'pending' | 'done' | 'error'>('pending');
+  const [result, setState] = useState<'pending' | 'done' | 'error'>('pending');
+  // Sans jeton dans l'adresse, il n'y a rien a confirmer : c'est une erreur d'emblee.
+  const state = router.isReady && !token ? 'error' : result;
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!router.isReady) return;
-    if (!token) {
-      setState('error');
-      return;
-    }
+    if (!router.isReady || !token) return;
     let alive = true;
     void fetch('/api/auth/verify', {
       method: 'POST',

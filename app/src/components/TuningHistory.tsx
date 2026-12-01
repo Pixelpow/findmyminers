@@ -23,9 +23,8 @@ export default function TuningHistory({ minerId }: { minerId: string }) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    // Pas de remise a zero ici : la fiche remonte ce composant a chaque mineur (key).
     let alive = true;
-    setData(null);
-    setFailed(false);
     void fetch(`/api/miner/tuning-history?id=${encodeURIComponent(minerId)}`)
       .then(async (res) => {
         if (!res.ok) throw new Error(String(res.status));

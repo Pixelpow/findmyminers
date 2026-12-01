@@ -23,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
 
   if (body.resend === true) {
-    if (isRateLimited(req, { maxAttempts: 3, windowMs: 10 * 60_000 })) {
+    if (isRateLimited(req, { maxAttempts: 3, windowMs: 10 * 60_000, scope: 'resend' })) {
       return res.status(429).json({ error: 'Trop de demandes. Réessaie dans dix minutes.' });
     }
     const auth = await getAuthContext(req);

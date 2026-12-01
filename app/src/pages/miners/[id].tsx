@@ -1338,7 +1338,7 @@ function MinerDetail({ id }: { id: string }) {
           </div>
         )}
 
-        {tab === 'controls' && tunable && id && <TuningHistory minerId={id} />}
+        {tab === 'controls' && tunable && id && <TuningHistory key={id} minerId={id} />}
 
         {tab === 'controls' && (
           /* Advanced stats */

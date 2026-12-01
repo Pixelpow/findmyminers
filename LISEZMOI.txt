@@ -9,16 +9,30 @@ DEMARRAGE
   Tes mineurs doivent etre sur le meme reseau local que ce PC.
   Toutes les donnees (config, historique) restent dans le dossier app\data.
 
-LANGUE
-  L'interface est en anglais par defaut. Pour la passer en francais :
-  Parametres > Preferences > Langue > FR.
+PREMIERS PAS
+  Au premier lancement, la page d'accueil propose trois etapes :
+  ajouter tes mineurs (un scan les trouve sur le reseau), choisir un
+  pool, indiquer ton tarif d'electricite.
+
+LANGUE ET APPARENCE
+  L'interface suit la langue de ton navigateur (francais ou anglais).
+  Pour en changer : Parametres > Apparence > Langue. Le theme clair ou
+  sombre se regle au meme endroit, ou avec le bouton en haut a droite.
+
+DEMARRER AVEC WINDOWS (optionnel)
+  " Installer-demarrage-auto.bat " lance FindMyMiners a l'ouverture de
+  session, fenetre reduite. " Retirer-demarrage-auto.bat " l'annule.
+  " Installer-surveillance.bat " ajoute une tache qui relance
+  l'application si elle s'est arretee ; " Retirer-surveillance.bat "
+  l'enleve. Pense a empecher la mise en veille du PC : en veille,
+  alertes et planning ne tournent plus.
 
 PARE-FEU WINDOWS
   Au premier lancement, Windows peut demander une autorisation
   reseau pour node.exe : accepte (reseaux prives suffisant).
 
 TARIF D'ELECTRICITE
-  Parametres > Preferences > Tarif de l'electricite.
+  Parametres > Electricite.
   Choisis ton offre (EDF Base, Heures Pleines/Creuses, Tempo) et le
   prix moyen du kWh est calcule pour un fonctionnement 24h/24, pondere
   par les heures reellement passees dans chaque poste tarifaire.
@@ -32,15 +46,29 @@ ALERTES (optionnel)
     ALERT_WEBHOOK_URL=https://discord.com/api/webhooks/...
 
 MISE A JOUR
-  Telecharge le nouveau zip, dezippe-le, puis copie ton ancien
-  dossier app\data dans le nouveau avant de relancer.
+  Tes reglages, ton historique et tes cles sont dans app\data : c'est
+  le seul dossier a conserver.
+    1. Ferme la fenetre noire de FindMyMiners.
+    2. Telecharge le nouveau zip et dezippe-le dans un NOUVEAU dossier.
+    3. Copie ton ancien dossier app\data a la place du dossier app\data
+       (vide) du nouveau. Si tu avais cree un fichier app\.env,
+       copie-le aussi.
+    4. Lance " Demarrer-FindMyMiners.bat " du nouveau dossier.
+    5. Si tu avais installe le demarrage automatique ou la
+       surveillance, relance leur script d'installation depuis le
+       nouveau dossier : ils pointent encore sur l'ancien.
+  Garde l'ancien dossier quelques jours : pour revenir en arriere, il
+  suffit de le relancer.
+  La version installee s'affiche dans Parametres > Donnees.
 
 
 -----------------------------------------------------
 POUR MODIFIER LE CODE (optionnel)
 -----------------------------------------------------
   Cette partie ne sert que si tu veux toucher au code. Pour utiliser
-  l'application, la section DEMARRAGE ci-dessus suffit.
+  l'application, la section DEMARRAGE ci-dessus suffit. Le code source
+  et les deux scripts ci-dessous ne sont pas dans le zip : ils sont
+  dans le depot Git du projet.
 
   Il te faut Node.js installe sur la machine (le node.exe embarque
   dans le dossier node\ sert a executer l'appli, pas a la compiler).

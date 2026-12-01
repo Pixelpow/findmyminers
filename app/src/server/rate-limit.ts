@@ -7,7 +7,7 @@ const buckets = new Map<string, RateLimitEntry>();
 /** Simple in-memory rate limiter. Returns true if the request should be blocked. */
 export function isRateLimited(
   req: NextApiRequest,
-  { maxAttempts = 5, windowMs = 60_000 }: { maxAttempts?: number; windowMs?: number } = {},
+  { maxAttempts = 5, windowMs = 60_000, scope = '' }: { maxAttempts?: number; windowMs?: number; scope?: string } = {},
 ): boolean {
   const forwarded = req.headers['x-forwarded-for'];
   const ip = (typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim() : req.socket.remoteAddress) || 'unknown';
@@ -15,7 +15,9 @@ export function isRateLimited(
 
   // Un compteur par adresse ET par route : sinon s'inscrire, activer le second
   // facteur puis se connecter a la suite epuisait la limite de la connexion.
-  const key = `${ip}:${(req.url || '').split('?')[0]}`;
+  // `scope` separe deux usages d'une meme route (confirmer un lien, en
+  // demander un nouveau) : quelques liens perimes ne bloquent pas le renvoi.
+  const key = `${ip}:${(req.url || '').split('?')[0]}${scope ? `#${scope}` : ''}`;
   const entry = buckets.get(key);
   if (!entry || now > entry.resetAt) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });

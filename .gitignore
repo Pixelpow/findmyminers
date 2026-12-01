@@ -3,6 +3,9 @@ node_modules/
 .next/
 *.tsbuildinfo
 
+# Zip Windows produit par app/scripts/build-windows.ps1
+release/
+
 # Serveur standalone genere par `next build`, embarque dans le zip Windows
 app/server.js
 
